@@ -82,11 +82,11 @@ where
         self.source.block_position()
     }
 
-    async fn next_block(&mut self) -> Option<&'a Self::Block> {
+    async fn next_block(&mut self) -> Option<Self::Block> {
         self.source.next_block().await
     }
 
-    async fn advance(&mut self, target: DocId) -> Option<&'a Self::Block> {
+    async fn advance(&mut self, target: DocId) -> Option<Self::Block> {
         let current_span = self.source.span_position();
         if current_span >= self.num_spans {
             return None;
@@ -112,7 +112,7 @@ where
         self.source.skip_spans(num);
     }
 
-    async fn advance_in_span(&mut self, target: DocId) -> Option<&'a Self::Block> {
+    async fn advance_in_span(&mut self, target: DocId) -> Option<Self::Block> {
         self.source.advance_in_span(target).await
     }
 }
@@ -173,19 +173,19 @@ mod tests {
     }
 
     impl<'a, 'd: 'a> PostingIter<'a> for TestIter<'a, 'd> {
-        type Block = &'d [DocId];
+        type Block = &'a &'d [DocId];
 
         fn block_position(&self) -> u64 {
             self.position as u64
         }
 
-        async fn next_block(&mut self) -> Option<&'a Self::Block> {
+        async fn next_block(&mut self) -> Option<Self::Block> {
             let block = self.source.blocks.get(self.position)?;
             self.position += 1;
             Some(block)
         }
 
-        async fn advance(&mut self, target: DocId) -> Option<&'a Self::Block> {
+        async fn advance(&mut self, target: DocId) -> Option<Self::Block> {
             if self.source.seek {
                 while let Some(block) = self.source.blocks.get(self.position) {
                     if PostingBlock::last(block) >= target {
@@ -217,7 +217,7 @@ mod tests {
             }
         }
 
-        async fn advance_in_span(&mut self, target: DocId) -> Option<&'a Self::Block> {
+        async fn advance_in_span(&mut self, target: DocId) -> Option<Self::Block> {
             let end = *self.source.span_ends.get(self.span_position() as usize)?;
             while self.position + 1 < end
                 && PostingBlock::last(&self.source.blocks[self.position]) < target

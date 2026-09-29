@@ -1,7 +1,7 @@
 use crate::{
     core::DocId,
     index::{
-        block_iter::{AdvanceDoc, AdvanceResult, PostingBlock, PostingBlockIter},
+        block_iter::{AdvanceDoc, AdvanceResult, PostingBlockHandle, PostingBlockIter},
         source_iter::{PostingIter, PostingIterSkipSpans},
     },
 };
@@ -9,7 +9,8 @@ use crate::{
 /// Document cursor that loads and seeks across posting blocks automatically.
 pub struct AutoIterator<'a, S: PostingIter<'a>> {
     source_iter: S,
-    block_iter: Option<<S::Block as PostingBlock>::Iterator<'a>>,
+    _lifetime: std::marker::PhantomData<&'a ()>,
+    block_iter: Option<<S::Block as PostingBlockHandle>::Iterator>,
 }
 
 pub struct AutoAdvanceStats<D> {
@@ -29,6 +30,7 @@ where
     pub fn new(source_iter: S) -> Self {
         Self {
             source_iter,
+            _lifetime: std::marker::PhantomData,
             block_iter: None,
         }
     }
@@ -48,7 +50,7 @@ where
             .map_or(0, PostingBlockIter::document_offset)
     }
 
-    pub async fn next(&mut self) -> Option<<S::Block as PostingBlock>::D> {
+    pub async fn next(&mut self) -> Option<<S::Block as PostingBlockHandle>::D> {
         loop {
             if let Some(block_iter) = self.block_iter.as_mut() {
                 if let Some(doc) = block_iter.next() {
@@ -57,7 +59,7 @@ where
             }
             self.block_iter = None;
             let block = self.source_iter.next_block().await?;
-            self.block_iter = Some(block.iter());
+            self.block_iter = Some(block.into_iter());
         }
     }
 
@@ -66,7 +68,7 @@ where
     pub async fn advance_details(
         &mut self,
         target: DocId,
-    ) -> AutoAdvanceStats<<S::Block as PostingBlock>::D> {
+    ) -> AutoAdvanceStats<<S::Block as PostingBlockHandle>::D> {
         let mut stats = AutoAdvanceStats {
             num_blocks_loaded: 0,
             last_block_result: AdvanceResult {
@@ -86,11 +88,14 @@ where
                 return stats;
             };
             stats.num_blocks_loaded += 1;
-            self.block_iter = Some(block.iter());
+            self.block_iter = Some(block.into_iter());
         }
     }
 
-    pub async fn advance(&mut self, target: DocId) -> AdvanceDoc<<S::Block as PostingBlock>::D> {
+    pub async fn advance(
+        &mut self,
+        target: DocId,
+    ) -> AdvanceDoc<<S::Block as PostingBlockHandle>::D> {
         self.advance_details(target).await.last_block_result.result
     }
 }
@@ -114,7 +119,10 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::index::{block_iter::tests::OwnedBlock, source_iter::PostingSource};
+    use crate::index::{
+        block_iter::{PostingBlock, tests::OwnedBlock},
+        source_iter::PostingSource,
+    };
     use std::{
         pin::pin,
         task::{Context, Poll, Waker},
@@ -127,7 +135,7 @@ mod tests {
     }
 
     impl<'a> PostingIter<'a> for Blocks<'a> {
-        type Block = OwnedBlock;
+        type Block = &'a OwnedBlock;
 
         fn block_position(&self) -> u64 {
             self.position as u64
@@ -354,5 +362,82 @@ mod tests {
             (iter.block_position(), iter.block_document_offset()),
             (2, 0)
         );
+    }
+
+    struct LoadedBlocks<'a> {
+        blocks: &'a [&'a [DocId]],
+        position: usize,
+        loaded: &'a std::sync::Mutex<Vec<std::sync::Weak<[DocId]>>>,
+    }
+
+    impl<'a> PostingIter<'a> for LoadedBlocks<'a> {
+        type Block = std::sync::Arc<[DocId]>;
+
+        fn block_position(&self) -> u64 {
+            self.position as u64
+        }
+
+        async fn next_block(&mut self) -> Option<Self::Block> {
+            let docs = *self.blocks.get(self.position)?;
+            let block = std::sync::Arc::<[DocId]>::from(docs);
+            self.loaded
+                .lock()
+                .unwrap()
+                .push(std::sync::Arc::downgrade(&block));
+            self.position += 1;
+            Some(block)
+        }
+
+        async fn advance(&mut self, _: DocId) -> Option<Self::Block> {
+            self.next_block().await
+        }
+    }
+
+    #[test]
+    fn loaded_blocks_are_released_when_replaced_or_cursor_dropped() {
+        let loaded = std::sync::Mutex::new(Vec::new());
+        let mut iter = AutoIterator::new(LoadedBlocks {
+            blocks: &[&[1, 3], &[5, 7]],
+            position: 0,
+            loaded: &loaded,
+        });
+        assert_eq!(ready(iter.next()), Some(1));
+        assert!(loaded.lock().unwrap()[0].upgrade().is_some());
+        assert!(matches!(ready(iter.advance(5)), AdvanceDoc::Found(5)));
+        assert_eq!(iter.block_position(), 1);
+        assert_eq!(iter.block_document_offset(), 0);
+        assert!(loaded.lock().unwrap()[0].upgrade().is_none());
+        assert!(loaded.lock().unwrap()[1].upgrade().is_some());
+        drop(iter);
+        assert!(loaded.lock().unwrap()[1].upgrade().is_none());
+
+        let mut iter = AutoIterator::new(LoadedBlocks {
+            blocks: &[&[1], &[3]],
+            position: 0,
+            loaded: &loaded,
+        });
+        assert_eq!(ready(iter.next()), Some(1));
+        assert_eq!(ready(iter.next()), Some(3));
+        assert!(loaded.lock().unwrap()[2].upgrade().is_none());
+        assert_eq!(ready(iter.next()), None);
+        assert!(loaded.lock().unwrap()[3].upgrade().is_none());
+    }
+
+    #[test]
+    fn loaded_handle_can_outlive_its_source_iterator() {
+        let loaded = std::sync::Mutex::new(Vec::new());
+        let handle = {
+            let mut source = LoadedBlocks {
+                blocks: &[&[1, 3]],
+                position: 0,
+                loaded: &loaded,
+            };
+            ready(source.next_block()).unwrap()
+        };
+        let mut cursor = PostingBlockHandle::into_iter(handle);
+        assert_eq!(cursor.next(), Some(1));
+        assert!(loaded.lock().unwrap()[0].upgrade().is_some());
+        drop(cursor);
+        assert!(loaded.lock().unwrap()[0].upgrade().is_none());
     }
 }

@@ -1,20 +1,20 @@
 use crate::core::DocId;
 
-use super::block_iter::PostingBlock;
+use super::block_iter::{PostingBlock, PostingBlockHandle};
 
 /// Asyncronous iterator over index blocks, possibly stored on disk.
 /// Fetching a block may require IO.
 pub trait PostingIter<'a>: Send {
     /// The type of the block that is returned by the iterator
-    type Block: PostingBlock + 'a;
+    type Block: PostingBlockHandle + 'a;
 
     /// Zero-based ordinal of the next unread block, or the total number of
     /// blocks when exhausted. Must stay current after every operation.
     fn block_position(&self) -> u64;
 
-    /// Get the next block and advance the iterator. The returned block borrows
-    /// the source, independently of the mutable borrow of this iterator.
-    fn next_block(&mut self) -> impl Future<Output = Option<&'a Self::Block>> + Send;
+    /// Get the next block handle and advance the iterator. The handle may
+    /// borrow the source or own its storage, independently of this iterator.
+    fn next_block(&mut self) -> impl Future<Output = Option<Self::Block>> + Send;
 
     /// Advance the iterator to the next block that MAY contain a document with
     /// id greater than or equal to the target, and advance the iterator to that
@@ -27,7 +27,7 @@ pub trait PostingIter<'a>: Send {
     ///
     /// Returns None only when exhausted. Consumed blocks, including the
     /// returned block, are reflected in `block_position()`.
-    fn advance(&mut self, target: DocId) -> impl Future<Output = Option<&'a Self::Block>> + Send;
+    fn advance(&mut self, target: DocId) -> impl Future<Output = Option<Self::Block>> + Send;
 }
 
 pub trait PostingSource {
@@ -82,7 +82,7 @@ pub trait PostingIterSkipSpans<'a>: PostingIter<'a> {
     fn advance_in_span(
         &mut self,
         target: DocId,
-    ) -> impl Future<Output = Option<&'a Self::Block>> + Send;
+    ) -> impl Future<Output = Option<Self::Block>> + Send;
 }
 
 /// Iterator over a single block.
@@ -122,17 +122,17 @@ impl<'a, T: PostingBlock + 'a> PostingSourceSkipSpans<'a> for T {
 }
 
 impl<'a, T: PostingBlock + 'a> PostingIter<'a> for SingleBlockIndexIter<'a, T> {
-    type Block = T;
+    type Block = &'a T;
 
     fn block_position(&self) -> u64 {
         u64::from(self.block.is_none())
     }
 
-    async fn next_block(&mut self) -> Option<&'a Self::Block> {
+    async fn next_block(&mut self) -> Option<Self::Block> {
         self.block.take()
     }
 
-    async fn advance(&mut self, _: DocId) -> Option<&'a Self::Block> {
+    async fn advance(&mut self, _: DocId) -> Option<Self::Block> {
         self.next_block().await
     }
 }
@@ -148,7 +148,7 @@ impl<'a, T: PostingBlock + 'a> PostingIterSkipSpans<'a> for SingleBlockIndexIter
         }
     }
 
-    async fn advance_in_span(&mut self, target: DocId) -> Option<&'a Self::Block> {
+    async fn advance_in_span(&mut self, target: DocId) -> Option<Self::Block> {
         self.advance(target).await
     }
 }

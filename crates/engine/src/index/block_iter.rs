@@ -40,6 +40,40 @@ pub trait PostingBlock: Send + Sync {
     }
 }
 
+/// A borrowed or owned block handle that transfers its storage lifetime to a
+/// cursor. No cloning or reference counting is required for borrowed handles.
+pub trait PostingBlockHandle: Send {
+    type D: DocStep;
+    type Iterator: PostingBlockIter<D = Self::D>;
+
+    fn into_iter(self) -> Self::Iterator;
+}
+
+impl<B: PostingBlock + ?Sized> PostingBlock for &B {
+    type D = B::D;
+    type Iterator<'a>
+        = B::Iterator<'a>
+    where
+        Self: 'a;
+
+    fn iter(&self) -> Self::Iterator<'_> {
+        B::iter(*self)
+    }
+
+    fn len(&self) -> u64 {
+        B::len(*self)
+    }
+}
+
+impl<'a, B: PostingBlock + ?Sized> PostingBlockHandle for &'a B {
+    type D = B::D;
+    type Iterator = B::Iterator<'a>;
+
+    fn into_iter(self) -> Self::Iterator {
+        self.iter()
+    }
+}
+
 pub enum AdvanceDoc<D> {
     /// The document was found after advancing.
     Found(D),
