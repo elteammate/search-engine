@@ -9,15 +9,15 @@ use crate::{
 /// A skip-list layer whose index contains the last document of every source
 /// skip span, in order. Documents and span boundaries must be strictly ordered.
 /// Every index block except the final block has `index.block_size()` entries.
-pub struct SkipListStorage<Source, Index> {
-    source: Source,
+pub struct SkipListStorage<'src, Source, Index> {
+    source: &'src Source,
     index: Index,
 }
 
-impl<Source, Index> SkipListStorage<Source, Index> {
+impl<'src, Source, Index> SkipListStorage<'src, Source, Index> {
     /// `index` must contain one entry per source span, obtained from `last()`
     /// on that span's final block.
-    pub fn new(source: Source, index: Index) -> Self {
+    pub fn new(source: &'src Source, index: Index) -> Self {
         Self { source, index }
     }
 
@@ -286,7 +286,7 @@ mod tests {
         // Exercise both an index that skips whole blocks and one that returns
         // blocks below the target, including a short final index block.
         for seek in [false, true] {
-            let storage = SkipListStorage::new(sample_source(), index(&ends, seek));
+            let storage = SkipListStorage::new(&source, index(&ends, seek));
             for prefix in 0..=storage.source.blocks.len() {
                 for target in 0..=44 {
                     let mut iter = storage.posting_iter();
@@ -324,7 +324,7 @@ mod tests {
             .iter()
             .map(|&end| PostingBlock::last(&source.blocks[end - 1]))
             .collect();
-        let storage = SkipListStorage::new(source, index(&ends, true));
+        let storage = SkipListStorage::new(&source, index(&ends, true));
         let returned = {
             let mut iter = storage.posting_iter();
             let first = ready(iter.next_block()).unwrap();
@@ -357,7 +357,8 @@ mod tests {
 
     #[test]
     fn empty_source_is_exhausted() {
-        let storage = SkipListStorage::new(index(&[], true), index(&[], true));
+        let source = index(&[], true);
+        let storage = SkipListStorage::new(&source, index(&[], true));
         let mut iter = storage.posting_iter();
         assert!(ready(iter.advance(0)).is_none());
         assert!(ready(iter.next_block()).is_none());
