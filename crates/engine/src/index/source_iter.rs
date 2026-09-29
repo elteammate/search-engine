@@ -60,13 +60,13 @@ pub trait PostingSourceFixedBlock: PostingSource {
 /// sources that themselves contain non-static references.
 pub trait PostingSourceSkipSpans<'a>: PostingSource + 'a
 where
-    Self::Iterator<'a>: PostingSourceSkipSpansIter<'a>,
+    Self::Iterator<'a>: PostingIterSkipSpans<'a>,
 {
     /// Returns the total number of nonempty skip spans in the source.
     fn num_skip_spans(&self) -> u64;
 }
 
-pub trait PostingSourceSkipSpansIter<'a>: PostingIter<'a> {
+pub trait PostingIterSkipSpans<'a>: PostingIter<'a> {
     /// Zero-based span containing the next unread block, or the total number
     /// of spans when exhausted. Must stay current after every operation.
     fn span_position(&self) -> u64;
@@ -137,7 +137,7 @@ impl<'a, T: PostingBlock + 'a> PostingIter<'a> for SingleBlockIndexIter<'a, T> {
     }
 }
 
-impl<'a, T: PostingBlock + 'a> PostingSourceSkipSpansIter<'a> for SingleBlockIndexIter<'a, T> {
+impl<'a, T: PostingBlock + 'a> PostingIterSkipSpans<'a> for SingleBlockIndexIter<'a, T> {
     fn span_position(&self) -> u64 {
         self.block_position()
     }
@@ -218,7 +218,7 @@ mod tests {
     fn borrowed_slice_supports_skip_spans_without_static_lifetime() {
         fn skip_one<'a, S: PostingSourceSkipSpans<'a>>(source: &'a S) -> S::Iterator<'a>
         where
-            S::Iterator<'a>: PostingSourceSkipSpansIter<'a>,
+            S::Iterator<'a>: PostingIterSkipSpans<'a>,
         {
             let mut iter = source.posting_iter();
             iter.skip_spans(1);

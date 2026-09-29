@@ -3,8 +3,8 @@ use crate::{
     index::{
         block_iter::{AdvanceDoc, PostingBlock, PostingBlockIter},
         source_iter::{
-            PostingIter, PostingSource, PostingSourceFixedBlock, PostingSourceSkipSpans,
-            PostingSourceSkipSpansIter,
+            PostingIter, PostingIterSkipSpans, PostingSource, PostingSourceFixedBlock,
+            PostingSourceSkipSpans,
         },
     },
 };
@@ -27,7 +27,7 @@ impl<'src, Source, Index> SkipListStorage<'src, Source, Index> {
     pub fn posting_iter<'a>(&'a self) -> SkipListStorageIter<'a, Source, Index>
     where
         Source: PostingSourceSkipSpans<'a>,
-        Source::Iterator<'a>: PostingSourceSkipSpansIter<'a>,
+        Source::Iterator<'a>: PostingIterSkipSpans<'a>,
         Index: PostingSourceFixedBlock + 'a,
     {
         let num_spans = self.source.num_skip_spans();
@@ -86,7 +86,7 @@ where
 impl<'a, Source, Index> PostingIter<'a> for SkipListStorageIter<'a, Source, Index>
 where
     Source: PostingSourceSkipSpans<'a>,
-    Source::Iterator<'a>: PostingSourceSkipSpansIter<'a>,
+    Source::Iterator<'a>: PostingIterSkipSpans<'a>,
     Index: PostingSourceFixedBlock + 'a,
 {
     type Block = <Source::Iterator<'a> as PostingIter<'a>>::Block;
@@ -111,10 +111,10 @@ where
     }
 }
 
-impl<'a, Source, Index> PostingSourceSkipSpansIter<'a> for SkipListStorageIter<'a, Source, Index>
+impl<'a, Source, Index> PostingIterSkipSpans<'a> for SkipListStorageIter<'a, Source, Index>
 where
     Source: PostingSourceSkipSpans<'a>,
-    Source::Iterator<'a>: PostingSourceSkipSpansIter<'a>,
+    Source::Iterator<'a>: PostingIterSkipSpans<'a>,
     Index: PostingSourceFixedBlock + 'a,
 {
     fn span_position(&self) -> u64 {
@@ -210,7 +210,7 @@ mod tests {
         }
     }
 
-    impl<'a, 'd: 'a> PostingSourceSkipSpansIter<'a> for TestIter<'a, 'd> {
+    impl<'a, 'd: 'a> PostingIterSkipSpans<'a> for TestIter<'a, 'd> {
         fn span_position(&self) -> u64 {
             self.source
                 .span_ends
