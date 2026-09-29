@@ -1,7 +1,8 @@
 use crate::{
     core::DocId,
     index::{
-        block_iter::{AdvanceDoc, PostingBlock, PostingBlockIter},
+        auto_iter::AutoIterator,
+        block_iter::AdvanceDoc,
         source_iter::{
             PostingIter, PostingIterSkipSpans, PostingSource, PostingSourceFixedBlock,
             PostingSourceSkipSpans,
@@ -35,9 +36,7 @@ impl<'src, Source, Index> SkipListStorage<'src, Source, Index> {
         assert!(num_spans == 0 || self.index.block_size() > 0);
         SkipListStorageIter {
             source: self.source.posting_iter(),
-            index: self.index.posting_iter(),
-            index_docs: None,
-            index_span: 0,
+            index: AutoIterator::new(self.index.posting_iter()),
             index_block_size: self.index.block_size(),
             num_spans,
         }
@@ -50,11 +49,7 @@ where
     Index: PostingSource + 'a,
 {
     source: Source::Iterator<'a>,
-    index: Index::Iterator<'a>,
-    index_docs:
-        Option<<<Index::Iterator<'a> as PostingIter<'a>>::Block as PostingBlock>::Iterator<'a>>,
-    // Span corresponding to the next unread entry in index_docs.
-    index_span: u64,
+    index: AutoIterator<'a, Index::Iterator<'a>>,
     index_block_size: u64,
     num_spans: u64,
 }
@@ -65,20 +60,12 @@ where
     Index: PostingSource + 'a,
 {
     async fn target_span(&mut self, target: DocId) -> u64 {
-        loop {
-            if let Some(docs) = &mut self.index_docs {
-                let result = docs.advance(target);
-                self.index_span += result.skipped;
-                if !matches!(result.result, AdvanceDoc::End) {
-                    return self.index_span;
-                }
+        match self.index.advance(target).await {
+            AdvanceDoc::End => self.num_spans,
+            AdvanceDoc::Found(_) | AdvanceDoc::NotFound(_) => {
+                self.index.block_position() * self.index_block_size
+                    + self.index.block_document_offset()
             }
-
-            let Some(block) = self.index.advance(target).await else {
-                return self.num_spans;
-            };
-            self.index_span = (self.index.block_position() - 1) * self.index_block_size;
-            self.index_docs = Some(block.iter());
         }
     }
 }
@@ -133,6 +120,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::index::block_iter::PostingBlock;
     use std::{
         pin::pin,
         task::{Context, Poll, Waker},

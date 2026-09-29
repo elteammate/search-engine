@@ -33,6 +33,21 @@ where
         }
     }
 
+    /// Zero-based ordinal of the buffered block, or the source's next unread
+    /// block when none is buffered. At exhaustion this is the total block count.
+    /// A drained block remains buffered until the next read or seek.
+    pub fn block_position(&self) -> u64 {
+        self.source_iter.block_position() - u64::from(self.block_iter.is_some())
+    }
+
+    /// Offset of the next unread document in the buffered block. Equals the
+    /// block's length when drained, and zero when no block is buffered.
+    pub fn block_document_offset(&self) -> u64 {
+        self.block_iter
+            .as_ref()
+            .map_or(0, PostingBlockIter::document_offset)
+    }
+
     pub async fn next(&mut self) -> Option<<S::Block as PostingBlock>::D> {
         loop {
             if let Some(block_iter) = self.block_iter.as_mut() {
@@ -48,7 +63,6 @@ where
 
     /// Seek without consuming the matching or next greater document.
     /// Retries when the source returns a block below the target.
-
     pub async fn advance_details(
         &mut self,
         target: DocId,
@@ -192,6 +206,10 @@ mod tests {
                 seek,
             });
             let stats = ready(iter.advance_details(9));
+            assert_eq!(
+                (iter.block_position(), iter.block_document_offset()),
+                (2, 1)
+            );
             assert_eq!(stats.num_blocks_loaded, if seek { 1 } else { 3 });
             assert_eq!(stats.last_block_result.skipped, 1);
             assert!(matches!(
@@ -199,6 +217,10 @@ mod tests {
                 AdvanceDoc::NotFound(10)
             ));
             let stats = ready(iter.advance_details(10));
+            assert_eq!(
+                (iter.block_position(), iter.block_document_offset()),
+                (2, 1)
+            );
             assert_eq!(stats.num_blocks_loaded, 0);
             assert_eq!(stats.last_block_result.skipped, 0);
             assert!(matches!(
@@ -207,7 +229,15 @@ mod tests {
             ));
             assert!(matches!(ready(iter.advance(0)), AdvanceDoc::NotFound(10)));
             assert_eq!(ready(iter.next()), Some(10));
+            assert_eq!(
+                (iter.block_position(), iter.block_document_offset()),
+                (2, 2)
+            );
             assert_eq!(ready(iter.next()), None);
+            assert_eq!(
+                (iter.block_position(), iter.block_document_offset()),
+                (3, 0)
+            );
         }
     }
 
@@ -251,10 +281,78 @@ mod tests {
         let mut iter = AutoIterator::new(block.posting_iter());
         iter.skip_spans(0);
         assert_eq!(ready(iter.next()), Some(1));
+        assert_eq!(
+            (iter.block_position(), iter.block_document_offset()),
+            (0, 1)
+        );
         iter.skip_spans(0);
+        assert_eq!(
+            (iter.block_position(), iter.block_document_offset()),
+            (0, 1)
+        );
         assert_eq!(ready(iter.next()), Some(3));
         iter.skip_spans(1);
+        assert_eq!(
+            (iter.block_position(), iter.block_document_offset()),
+            (1, 0)
+        );
         assert_eq!(ready(iter.next()), None);
         assert!(matches!(ready(iter.advance(0)), AdvanceDoc::End));
+    }
+
+    #[test]
+    fn positions_follow_reads_seeks_and_block_transitions() {
+        let blocks = [OwnedBlock(vec![1, 3, 5, 7]), OwnedBlock(vec![9, 11])];
+        let mut iter = AutoIterator::new(Blocks {
+            blocks: &blocks,
+            position: 0,
+            seek: true,
+        });
+        assert_eq!(
+            (iter.block_position(), iter.block_document_offset()),
+            (0, 0)
+        );
+        assert_eq!(ready(iter.next()), Some(1));
+        assert!(matches!(ready(iter.advance(5)), AdvanceDoc::Found(5)));
+        assert_eq!(
+            (iter.block_position(), iter.block_document_offset()),
+            (0, 2)
+        );
+        assert!(matches!(ready(iter.advance(7)), AdvanceDoc::Found(7)));
+        assert_eq!(
+            (iter.block_position(), iter.block_document_offset()),
+            (0, 3)
+        );
+        assert_eq!(ready(iter.next()), Some(7));
+        assert_eq!(
+            (iter.block_position(), iter.block_document_offset()),
+            (0, 4)
+        );
+        assert_eq!(ready(iter.next()), Some(9));
+        assert_eq!(
+            (iter.block_position(), iter.block_document_offset()),
+            (1, 1)
+        );
+        assert!(matches!(ready(iter.advance(12)), AdvanceDoc::End));
+        assert_eq!(
+            (iter.block_position(), iter.block_document_offset()),
+            (2, 0)
+        );
+
+        // Construction can start from an already advanced source cursor.
+        let mut iter = AutoIterator::new(Blocks {
+            blocks: &blocks,
+            position: 1,
+            seek: true,
+        });
+        assert_eq!(
+            (iter.block_position(), iter.block_document_offset()),
+            (1, 0)
+        );
+        assert!(matches!(ready(iter.advance(12)), AdvanceDoc::End));
+        assert_eq!(
+            (iter.block_position(), iter.block_document_offset()),
+            (2, 0)
+        );
     }
 }

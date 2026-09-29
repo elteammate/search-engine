@@ -57,6 +57,10 @@ pub struct AdvanceResult<D> {
 pub trait PostingBlockIter: Send {
     type D: DocStep;
 
+    /// Zero-based offset of the next unread document, or the block's length
+    /// when exhausted. Must stay current after next, advance, and skip.
+    fn document_offset(&self) -> u64;
+
     /// Check the next document without advancing the iterator.
     fn peek(&mut self) -> Option<Self::D>;
 
@@ -102,10 +106,14 @@ pub(super) mod tests {
 
     pub(crate) struct OwnedBlock(pub(crate) Vec<DocId>);
 
-    pub(crate) struct BorrowedIter<'a>(std::slice::Iter<'a, DocId>);
+    pub(crate) struct BorrowedIter<'a>(std::slice::Iter<'a, DocId>, usize);
 
     impl PostingBlockIter for BorrowedIter<'_> {
         type D = DocId;
+
+        fn document_offset(&self) -> u64 {
+            (self.1 - self.0.len()) as u64
+        }
 
         fn peek(&mut self) -> Option<DocId> {
             self.0.as_slice().first().copied()
@@ -121,7 +129,7 @@ pub(super) mod tests {
         type Iterator<'a> = BorrowedIter<'a>;
 
         fn iter(&self) -> Self::Iterator<'_> {
-            BorrowedIter(self.0.as_slice().iter())
+            BorrowedIter(self.0.as_slice().iter(), self.0.len())
         }
 
         fn len(&self) -> u64 {
@@ -133,20 +141,26 @@ pub(super) mod tests {
     fn default_advance_counts_only_consumed_documents() {
         let block = OwnedBlock(vec![1, 3, 5]);
         let mut iter = block.iter();
+        assert_eq!(iter.document_offset(), 0);
         let result = iter.advance(3);
         assert_eq!(result.skipped, 1);
         assert!(matches!(result.result, AdvanceDoc::Found(3)));
         assert_eq!(iter.peek(), Some(3));
+        assert_eq!(iter.document_offset(), 1);
         let result = iter.advance(4);
         assert_eq!(result.skipped, 1);
         assert!(matches!(result.result, AdvanceDoc::NotFound(5)));
         assert_eq!(iter.peek(), Some(5));
+        assert_eq!(iter.document_offset(), 2);
         let result = iter.advance(6);
         assert_eq!(result.skipped, 1);
         assert!(matches!(result.result, AdvanceDoc::End));
+        assert_eq!(iter.document_offset(), 3);
         let result = iter.advance(6);
         assert_eq!(result.skipped, 0);
         assert!(matches!(result.result, AdvanceDoc::End));
+        iter.skip(2);
+        assert_eq!(iter.document_offset(), 3);
     }
 
     #[test]
