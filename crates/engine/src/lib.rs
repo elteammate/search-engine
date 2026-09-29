@@ -5,6 +5,7 @@ use std::io::{self, BufRead};
 
 pub mod core;
 pub mod index;
+pub mod tracing;
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Document {
