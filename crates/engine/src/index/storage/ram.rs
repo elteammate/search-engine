@@ -1,7 +1,7 @@
 use crate::{
     core::DocId,
     index::{
-        iter::{AdvanceDoc, AdvanceResult, PostingBlock, PostingBlockIter},
+        block_iter::{AdvanceDoc, AdvanceResult, PostingBlock, PostingBlockIter},
         storage::StoredDoc,
     },
 };

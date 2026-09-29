@@ -1,8 +1,11 @@
 use crate::{
     core::DocId,
-    index::iter::{
-        AdvanceDoc, PostingBlock, PostingBlockIter, PostingIter, PostingSource,
-        PostingSourceFixedBlock, PostingSourceSkipSpans, PostingSourceSkipSpansIter,
+    index::{
+        block_iter::{AdvanceDoc, PostingBlock, PostingBlockIter},
+        source_iter::{
+            PostingIter, PostingSource, PostingSourceFixedBlock, PostingSourceSkipSpans,
+            PostingSourceSkipSpansIter,
+        },
     },
 };
 

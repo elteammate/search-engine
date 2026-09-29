@@ -1,4 +1,4 @@
-use crate::{core::DocId, index::iter::DocStep};
+use crate::{core::DocId, index::block_iter::DocStep};
 
 pub mod ram;
 pub mod skip_list;
