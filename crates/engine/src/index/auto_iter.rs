@@ -2,18 +2,23 @@ use crate::{
     core::DocId,
     index::{
         block_iter::{AdvanceDoc, AdvanceResult, PostingBlock, PostingBlockIter},
-        source_iter::{self, PostingIter, PostingIterSkipSpans, PostingSource},
+        source_iter::{PostingIter, PostingIterSkipSpans},
     },
 };
 
+/// Document cursor that loads and seeks across posting blocks automatically.
 pub struct AutoIterator<'a, S: PostingIter<'a>> {
     source_iter: S,
     block_iter: Option<<S::Block as PostingBlock>::Iterator<'a>>,
-    _phantom: std::marker::PhantomData<&'a ()>,
 }
 
 pub struct AutoAdvanceStats<D> {
+    /// Blocks returned by the source during this call, excluding blocks skipped
+    /// without loading and the block already buffered before the call.
     pub num_blocks_loaded: usize,
+    /// Result of the last block-level advance in this call. `skipped` is local
+    /// to that attempt, not a total across blocks. If no block was examined,
+    /// this is End with zero skipped documents.
     pub last_block_result: AdvanceResult<D>,
 }
 
@@ -25,30 +30,50 @@ where
         Self {
             source_iter,
             block_iter: None,
-            _phantom: std::marker::PhantomData,
         }
     }
 
     pub async fn next(&mut self) -> Option<<S::Block as PostingBlock>::D> {
-        if let Some(block_iter) = self.block_iter.as_mut() {
-            if let Some(doc) = block_iter.next() {
-                return Some(doc);
+        loop {
+            if let Some(block_iter) = self.block_iter.as_mut() {
+                if let Some(doc) = block_iter.next() {
+                    return Some(doc);
+                }
             }
-        }
-
-        if let Some(block) = self.source_iter.next_block().await {
+            self.block_iter = None;
+            let block = self.source_iter.next_block().await?;
             self.block_iter = Some(block.iter());
-            self.next().await
-        } else {
-            None
         }
     }
+
+    /// Seek without consuming the matching or next greater document.
+    /// Retries when the source returns a block below the target.
 
     pub async fn advance_details(
         &mut self,
         target: DocId,
     ) -> AutoAdvanceStats<<S::Block as PostingBlock>::D> {
-        todo!();
+        let mut stats = AutoAdvanceStats {
+            num_blocks_loaded: 0,
+            last_block_result: AdvanceResult {
+                skipped: 0,
+                result: AdvanceDoc::End,
+            },
+        };
+        loop {
+            if let Some(block_iter) = self.block_iter.as_mut() {
+                stats.last_block_result = block_iter.advance(target);
+                if !matches!(stats.last_block_result.result, AdvanceDoc::End) {
+                    return stats;
+                }
+            }
+            self.block_iter = None;
+            let Some(block) = self.source_iter.advance(target).await else {
+                return stats;
+            };
+            stats.num_blocks_loaded += 1;
+            self.block_iter = Some(block.iter());
+        }
     }
 
     pub async fn advance(&mut self, target: DocId) -> AdvanceDoc<<S::Block as PostingBlock>::D> {
@@ -60,8 +85,176 @@ impl<'a, S> AutoIterator<'a, S>
 where
     S: PostingIterSkipSpans<'a>,
 {
+    /// Discard the buffered block and skip spans starting at the source's next
+    /// unread block. That block may already belong to the following span.
+    /// Skipping zero spans leaves both cursors unchanged.
     pub fn skip_spans(&mut self, num: u64) {
+        if num == 0 {
+            return;
+        }
         self.source_iter.skip_spans(num);
         self.block_iter = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::index::{block_iter::tests::OwnedBlock, source_iter::PostingSource};
+    use std::{
+        pin::pin,
+        task::{Context, Poll, Waker},
+    };
+
+    struct Blocks<'a> {
+        blocks: &'a [OwnedBlock],
+        position: usize,
+        seek: bool,
+    }
+
+    impl<'a> PostingIter<'a> for Blocks<'a> {
+        type Block = OwnedBlock;
+
+        fn block_position(&self) -> u64 {
+            self.position as u64
+        }
+
+        async fn next_block(&mut self) -> Option<&'a OwnedBlock> {
+            let block = self.blocks.get(self.position)?;
+            self.position += 1;
+            Some(block)
+        }
+
+        async fn advance(&mut self, target: DocId) -> Option<&'a OwnedBlock> {
+            if self.seek {
+                while self
+                    .blocks
+                    .get(self.position)
+                    .is_some_and(|b| b.last() < target)
+                {
+                    self.position += 1;
+                }
+            }
+            self.next_block().await
+        }
+    }
+
+    fn ready<F: Future>(future: F) -> F::Output {
+        match pin!(future)
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+        {
+            Poll::Ready(value) => value,
+            Poll::Pending => panic!("in-memory iterator should be ready immediately"),
+        }
+    }
+
+    #[test]
+    fn next_crosses_blocks_and_handles_empty_sources() {
+        let blocks = [
+            OwnedBlock(vec![1, 3]),
+            OwnedBlock(vec![5]),
+            OwnedBlock(vec![8, 10]),
+        ];
+        let mut iter = AutoIterator::new(Blocks {
+            blocks: &blocks,
+            position: 0,
+            seek: false,
+        });
+        for doc in [1, 3, 5, 8, 10] {
+            assert_eq!(ready(iter.next()), Some(doc));
+        }
+        assert_eq!(ready(iter.next()), None);
+        assert!(matches!(ready(iter.advance(0)), AdvanceDoc::End));
+        let mut empty = AutoIterator::new(Blocks {
+            blocks: &[],
+            position: 0,
+            seek: true,
+        });
+        let stats = ready(empty.advance_details(0));
+        assert_eq!(stats.num_blocks_loaded, 0);
+        assert_eq!(stats.last_block_result.skipped, 0);
+        assert!(matches!(stats.last_block_result.result, AdvanceDoc::End));
+        assert_eq!(ready(empty.next()), None);
+    }
+
+    #[test]
+    fn advance_retries_lower_blocks_and_does_not_consume_the_result() {
+        let blocks = [
+            OwnedBlock(vec![1, 3]),
+            OwnedBlock(vec![5]),
+            OwnedBlock(vec![8, 10]),
+        ];
+        for seek in [false, true] {
+            let mut iter = AutoIterator::new(Blocks {
+                blocks: &blocks,
+                position: 0,
+                seek,
+            });
+            let stats = ready(iter.advance_details(9));
+            assert_eq!(stats.num_blocks_loaded, if seek { 1 } else { 3 });
+            assert_eq!(stats.last_block_result.skipped, 1);
+            assert!(matches!(
+                stats.last_block_result.result,
+                AdvanceDoc::NotFound(10)
+            ));
+            let stats = ready(iter.advance_details(10));
+            assert_eq!(stats.num_blocks_loaded, 0);
+            assert_eq!(stats.last_block_result.skipped, 0);
+            assert!(matches!(
+                stats.last_block_result.result,
+                AdvanceDoc::Found(10)
+            ));
+            assert!(matches!(ready(iter.advance(0)), AdvanceDoc::NotFound(10)));
+            assert_eq!(ready(iter.next()), Some(10));
+            assert_eq!(ready(iter.next()), None);
+        }
+    }
+
+    #[test]
+    fn advance_details_reports_only_the_last_block_attempt() {
+        let blocks = [OwnedBlock(vec![1, 3]), OwnedBlock(vec![5, 7, 9])];
+        let mut iter = AutoIterator::new(Blocks {
+            blocks: &blocks,
+            position: 0,
+            seek: false,
+        });
+        assert_eq!(ready(iter.next()), Some(1));
+        let stats = ready(iter.advance_details(8));
+        assert_eq!(stats.num_blocks_loaded, 1);
+        assert_eq!(stats.last_block_result.skipped, 2);
+        assert!(matches!(
+            stats.last_block_result.result,
+            AdvanceDoc::NotFound(9)
+        ));
+        let stats = ready(iter.advance_details(10));
+        assert_eq!(stats.num_blocks_loaded, 0);
+        assert_eq!(stats.last_block_result.skipped, 1);
+        assert!(matches!(stats.last_block_result.result, AdvanceDoc::End));
+        let stats = ready(iter.advance_details(10));
+        assert_eq!(stats.last_block_result.skipped, 0);
+
+        let mut iter = AutoIterator::new(Blocks {
+            blocks: &blocks,
+            position: 0,
+            seek: true,
+        });
+        let stats = ready(iter.advance_details(10));
+        assert_eq!(stats.num_blocks_loaded, 0);
+        assert_eq!(stats.last_block_result.skipped, 0);
+        assert!(matches!(stats.last_block_result.result, AdvanceDoc::End));
+    }
+
+    #[test]
+    fn skip_zero_preserves_buffer_and_positive_skip_discards_it() {
+        let block = OwnedBlock(vec![1, 3, 5]);
+        let mut iter = AutoIterator::new(block.posting_iter());
+        iter.skip_spans(0);
+        assert_eq!(ready(iter.next()), Some(1));
+        iter.skip_spans(0);
+        assert_eq!(ready(iter.next()), Some(3));
+        iter.skip_spans(1);
+        assert_eq!(ready(iter.next()), None);
+        assert!(matches!(ready(iter.advance(0)), AdvanceDoc::End));
     }
 }
