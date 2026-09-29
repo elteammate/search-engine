@@ -2,8 +2,8 @@ use crate::{
     core::DocId,
     index::{
         auto_iter::AutoIterator,
-        block_iter::AdvanceDoc,
-        source_iter::{
+        block::AdvanceDoc,
+        source::{
             PostingIter, PostingIterSkipSpans, PostingSource, PostingSourceFixedBlock,
             PostingSourceSkipSpans,
         },
@@ -120,7 +120,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::index::block_iter::PostingBlock;
+    use crate::index::block::PostingBlock;
     use std::{
         pin::pin,
         task::{Context, Poll, Waker},

@@ -1,6 +1,6 @@
 use crate::core::DocId;
 
-use super::block_iter::{PostingBlock, PostingBlockHandle};
+use super::block::{PostingBlock, PostingBlockHandle};
 
 /// Asyncronous iterator over index blocks, possibly stored on disk.
 /// Fetching a block may require IO.
@@ -156,7 +156,7 @@ impl<'a, T: PostingBlock + 'a> PostingIterSkipSpans<'a> for SingleBlockIndexIter
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::index::block_iter::{PostingBlockIter, tests::OwnedBlock};
+    use crate::index::block::{PostingBlockIter, tests::OwnedBlock};
     use std::{
         pin::pin,
         task::{Context, Poll, Waker},

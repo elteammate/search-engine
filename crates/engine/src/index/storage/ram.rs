@@ -3,9 +3,7 @@ use std::{marker::PhantomData, sync::Arc};
 use crate::{
     core::DocId,
     index::{
-        block_iter::{
-            AdvanceDoc, AdvanceResult, PostingBlock, PostingBlockHandle, PostingBlockIter,
-        },
+        block::{AdvanceDoc, AdvanceResult, PostingBlock, PostingBlockHandle, PostingBlockIter},
         storage::StoredDoc,
     },
 };

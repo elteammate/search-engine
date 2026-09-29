@@ -1,8 +1,8 @@
 use crate::{
     core::DocId,
     index::{
-        block_iter::{AdvanceDoc, AdvanceResult, PostingBlockHandle, PostingBlockIter},
-        source_iter::{PostingIter, PostingIterSkipSpans},
+        block::{AdvanceDoc, AdvanceResult, PostingBlockHandle, PostingBlockIter},
+        source::{PostingIter, PostingIterSkipSpans},
     },
 };
 
@@ -120,8 +120,8 @@ where
 mod tests {
     use super::*;
     use crate::index::{
-        block_iter::{PostingBlock, tests::OwnedBlock},
-        source_iter::PostingSource,
+        block::{PostingBlock, tests::OwnedBlock},
+        source::PostingSource,
     };
     use std::{
         pin::pin,
