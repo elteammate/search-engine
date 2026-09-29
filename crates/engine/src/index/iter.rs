@@ -27,6 +27,13 @@ pub trait PostingBlock: Send + Sync {
 
     fn len(&self) -> u64;
 
+    fn last(&self) -> Self::D {
+        let mut iter = self.iter();
+        iter.skip(self.len() - 1);
+        // The block cannot be empty by contract.
+        iter.next().unwrap()
+    }
+
     fn first(&self) -> Self::D {
         // SAFETY: The block cannot be empty by contract.
         self.iter().next().unwrap()
@@ -91,32 +98,34 @@ pub trait PostingBlockIter: Send {
 
 /// Asyncronous iterator over index blocks, possibly stored on disk.
 /// Fetching a block may require IO.
-pub trait PostingIter: Send {
+pub trait PostingIter<'a>: Send {
     /// The type of the block that is returned by the iterator
-    type Block: PostingBlock;
+    type Block: PostingBlock + 'a;
 
-    /// Get the next block and advance the iterator.
-    fn next_block(&mut self) -> impl Future<Output = Option<&Self::Block>> + Send;
+    /// Zero-based ordinal of the next unread block, or the total number of
+    /// blocks when exhausted. Must stay current after every operation.
+    fn block_position(&self) -> u64;
+
+    /// Get the next block and advance the iterator. The returned block borrows
+    /// the source, independently of the mutable borrow of this iterator.
+    fn next_block(&mut self) -> impl Future<Output = Option<&'a Self::Block>> + Send;
 
     /// Advance the iterator to the next block that MAY contain a document with
     /// id greater than or equal to the target, and advance the iterator to that
     /// block. It MAY return blocks that do not contain any such document.
     /// It is guaranteed to:
     /// 1. Advance the iterator to AT LEAST the next block
-    /// 2. Don't overstep the target.
+    /// 2. Never skip a block whose last document is >= the target.
     ///
     /// Should only be called if block's `advance` is exhausted.
     ///
-    /// Returns the number of blocks consumed (including the returned block)
-    /// and the block. At exhaustion, counts any remaining blocks consumed.
-    fn advance(
-        &mut self,
-        target: DocId,
-    ) -> impl Future<Output = (u64, Option<&Self::Block>)> + Send;
+    /// Returns None only when exhausted. Consumed blocks, including the
+    /// returned block, are reflected in `block_position()`.
+    fn advance(&mut self, target: DocId) -> impl Future<Output = Option<&'a Self::Block>> + Send;
 }
 
 pub trait PostingSource {
-    type Iterator<'a>: PostingIter + 'a
+    type Iterator<'a>: PostingIter<'a> + 'a
     where
         Self: 'a;
 
@@ -145,29 +154,29 @@ pub trait PostingSourceFixedBlock: PostingSource {
 /// sources that themselves contain non-static references.
 pub trait PostingSourceSkipSpans<'a>: PostingSource + 'a
 where
-    Self::Iterator<'a>: PostingSourceSkipSpansIter,
+    Self::Iterator<'a>: PostingSourceSkipSpansIter<'a>,
 {
     /// Returns the total number of nonempty skip spans in the source.
     fn num_skip_spans(&self) -> u64;
 }
 
-pub trait PostingSourceSkipSpansIter: PostingIter {
+pub trait PostingSourceSkipSpansIter<'a>: PostingIter<'a> {
     /// Zero-based span containing the next unread block, or the total number
     /// of spans when exhausted. Must stay current after every operation.
     fn span_position(&self) -> u64;
 
     /// Skip the remainder of the current span and then subsequent spans.
-    /// Returns the actual number of blocks consumed, clamping at exhaustion.
+    /// Clamps at exhaustion and updates both block and span positions.
     /// Skipping zero spans leaves the iterator unchanged.
-    fn skip_spans(&mut self, num: u64) -> u64;
+    fn skip_spans(&mut self, num: u64);
 
     /// Like `advance`, but cannot leave the span containing the next unread
     /// block. Consumes at least one block unless already exhausted; may return
-    /// a block below the target. The count includes the returned block.
+    /// a block below the target. Updates both block and span positions.
     fn advance_in_span(
         &mut self,
         target: DocId,
-    ) -> impl Future<Output = (u64, Option<&Self::Block>)> + Send;
+    ) -> impl Future<Output = Option<&'a Self::Block>> + Send;
 }
 
 /// Iterator over a single block.
@@ -206,36 +215,34 @@ impl<'a, T: PostingBlock + 'a> PostingSourceSkipSpans<'a> for T {
     }
 }
 
-impl<T: PostingBlock> PostingIter for SingleBlockIndexIter<'_, T> {
+impl<'a, T: PostingBlock + 'a> PostingIter<'a> for SingleBlockIndexIter<'a, T> {
     type Block = T;
 
-    fn next_block(&mut self) -> impl Future<Output = Option<&Self::Block>> + Send {
-        let block = self.block.take();
-        async move { block }
-    }
-
-    async fn advance(&mut self, _: DocId) -> (u64, Option<&Self::Block>) {
-        match self.block {
-            Some(_) => (1, self.next_block().await),
-            None => (0, None),
-        }
-    }
-}
-
-impl<T: PostingBlock> PostingSourceSkipSpansIter for SingleBlockIndexIter<'_, T> {
-    fn span_position(&self) -> u64 {
+    fn block_position(&self) -> u64 {
         u64::from(self.block.is_none())
     }
 
-    fn skip_spans(&mut self, num: u64) -> u64 {
-        if num > 0 && self.block.take().is_some() {
-            1
-        } else {
-            0
+    async fn next_block(&mut self) -> Option<&'a Self::Block> {
+        self.block.take()
+    }
+
+    async fn advance(&mut self, _: DocId) -> Option<&'a Self::Block> {
+        self.next_block().await
+    }
+}
+
+impl<'a, T: PostingBlock + 'a> PostingSourceSkipSpansIter<'a> for SingleBlockIndexIter<'a, T> {
+    fn span_position(&self) -> u64 {
+        self.block_position()
+    }
+
+    fn skip_spans(&mut self, num: u64) {
+        if num > 0 {
+            self.block = None;
         }
     }
 
-    async fn advance_in_span(&mut self, target: DocId) -> (u64, Option<&Self::Block>) {
+    async fn advance_in_span(&mut self, target: DocId) -> Option<&'a Self::Block> {
         self.advance(target).await
     }
 }
@@ -317,21 +324,52 @@ mod tests {
         assert_eq!(first.next(), Some(3));
         assert_eq!(second.next(), Some(1));
         assert_eq!(block.first(), 1);
+        assert_eq!(block.last(), 5);
+        assert_eq!(OwnedBlock(vec![7]).last(), 7);
 
         let mut first = block.posting_iter();
         let mut second = block.posting_iter();
         assert!(std::ptr::eq(ready(first.next_block()).unwrap(), &block));
         assert!(ready(first.next_block()).is_none());
-        assert!(std::ptr::eq(ready(second.advance(1)).1.unwrap(), &block));
+        assert!(std::ptr::eq(ready(second.advance(1)).unwrap(), &block));
         assert!(ready(second.next_block()).is_none());
         assert!(ready(block.posting_iter().next_block()).is_some());
+    }
+
+    #[test]
+    fn returned_block_outlives_iterator_and_positions_follow_every_operation() {
+        let block = OwnedBlock(vec![1, 3, 5]);
+        let returned = {
+            let mut iter = block.posting_iter();
+            assert_eq!((iter.block_position(), iter.span_position()), (0, 0));
+            iter.skip_spans(0);
+            assert_eq!((iter.block_position(), iter.span_position()), (0, 0));
+            let returned = ready(iter.next_block()).unwrap();
+            assert_eq!((iter.block_position(), iter.span_position()), (1, 1));
+            assert!(ready(iter.advance(5)).is_none());
+            iter.skip_spans(u64::MAX);
+            assert_eq!((iter.block_position(), iter.span_position()), (1, 1));
+            returned
+        };
+        assert_eq!(returned.last(), 5);
+
+        let mut iter = block.posting_iter();
+        assert!(ready(iter.advance(3)).is_some());
+        assert_eq!((iter.block_position(), iter.span_position()), (1, 1));
+        let mut iter = block.posting_iter();
+        assert!(ready(iter.advance_in_span(3)).is_some());
+        assert_eq!((iter.block_position(), iter.span_position()), (1, 1));
+        let mut iter = block.posting_iter();
+        iter.skip_spans(u64::MAX);
+        assert_eq!((iter.block_position(), iter.span_position()), (1, 1));
+        assert!(ready(iter.next_block()).is_none());
     }
 
     #[test]
     fn borrowed_slice_supports_skip_spans_without_static_lifetime() {
         fn skip_one<'a, S: PostingSourceSkipSpans<'a>>(source: &'a S) -> S::Iterator<'a>
         where
-            S::Iterator<'a>: PostingSourceSkipSpansIter,
+            S::Iterator<'a>: PostingSourceSkipSpansIter<'a>,
         {
             let mut iter = source.posting_iter();
             iter.skip_spans(1);

@@ -1,12 +1,12 @@
 use crate::{
     core::DocId,
     index::iter::{
-        DocStep, PostingBlock, PostingBlockIter, PostingIter, PostingSource,
+        AdvanceDoc, PostingBlock, PostingBlockIter, PostingIter, PostingSource,
         PostingSourceFixedBlock, PostingSourceSkipSpans, PostingSourceSkipSpansIter,
     },
 };
 
-/// A skip-list layer whose index contains the first document of every source
+/// A skip-list layer whose index contains the last document of every source
 /// skip span, in order. Documents and span boundaries must be strictly ordered.
 /// Every index block except the final block has `index.block_size()` entries.
 pub struct SkipListStorage<Source, Index> {
@@ -15,6 +15,8 @@ pub struct SkipListStorage<Source, Index> {
 }
 
 impl<Source, Index> SkipListStorage<Source, Index> {
+    /// `index` must contain one entry per source span, obtained from `last()`
+    /// on that span's final block.
     pub fn new(source: Source, index: Index) -> Self {
         Self { source, index }
     }
@@ -22,7 +24,7 @@ impl<Source, Index> SkipListStorage<Source, Index> {
     pub fn posting_iter<'a>(&'a self) -> SkipListStorageIter<'a, Source, Index>
     where
         Source: PostingSourceSkipSpans<'a>,
-        Source::Iterator<'a>: PostingSourceSkipSpansIter,
+        Source::Iterator<'a>: PostingSourceSkipSpansIter<'a>,
         Index: PostingSourceFixedBlock + 'a,
     {
         let num_spans = self.source.num_skip_spans();
@@ -31,11 +33,9 @@ impl<Source, Index> SkipListStorage<Source, Index> {
         SkipListStorageIter {
             source: self.source.posting_iter(),
             index: self.index.posting_iter(),
-            index_docs: Vec::new(),
-            index_block_start: 0,
-            index_blocks_consumed: 0,
+            index_docs: None,
+            index_span: 0,
             index_block_size: self.index.block_size(),
-            index_exhausted: num_spans == 0,
             num_spans,
         }
     }
@@ -48,13 +48,11 @@ where
 {
     source: Source::Iterator<'a>,
     index: Index::Iterator<'a>,
-    // Own only the current index block's IDs. A borrowing block iterator cannot
-    // be stored beside the posting iterator that owns its block.
-    index_docs: Vec<DocId>,
-    index_block_start: u64,
-    index_blocks_consumed: u64,
+    index_docs:
+        Option<<<Index::Iterator<'a> as PostingIter<'a>>::Block as PostingBlock>::Iterator<'a>>,
+    // Span corresponding to the next unread entry in index_docs.
+    index_span: u64,
     index_block_size: u64,
-    index_exhausted: bool,
     num_spans: u64,
 }
 
@@ -65,68 +63,305 @@ where
 {
     async fn target_span(&mut self, target: DocId) -> u64 {
         loop {
-            let upper = self.index_docs.partition_point(|&doc| doc <= target);
-            if !self.index_docs.is_empty() {
-                if upper == 0 {
-                    // The target lies before this block, so retain the previous
-                    // span: it may contain the target even across index blocks.
-                    return self.index_block_start.saturating_sub(1);
+            if let Some(docs) = &mut self.index_docs {
+                let result = docs.advance(target);
+                self.index_span += result.skipped;
+                if !matches!(result.result, AdvanceDoc::End) {
+                    return self.index_span;
                 }
-                if upper < self.index_docs.len()
-                    || self.index_docs[upper - 1] == target
-                    || self.index_exhausted
-                {
-                    return self.index_block_start + upper as u64 - 1;
-                }
-            }
-            if self.index_exhausted {
-                return self.num_spans.saturating_sub(1);
             }
 
-            let (consumed, block) = self.index.advance(target).await;
-            self.index_blocks_consumed += consumed;
-            let Some(block) = block else {
-                self.index_exhausted = true;
-                // The index may have consumed its remaining blocks without
-                // returning one. All their entries precede the target.
-                return self.num_spans.saturating_sub(1);
+            let Some(block) = self.index.advance(target).await else {
+                return self.num_spans;
             };
-            assert!(
-                consumed > 0,
-                "index advance must consume its returned block"
-            );
-            self.index_block_start = (self.index_blocks_consumed - 1) * self.index_block_size;
-            self.index_docs.clear();
-            let mut iter = block.iter();
-            while let Some(doc) = iter.next() {
-                self.index_docs.push(doc.doc());
-            }
+            self.index_span = (self.index.block_position() - 1) * self.index_block_size;
+            self.index_docs = Some(block.iter());
         }
     }
 }
 
-impl<'a, Source, Index> PostingIter for SkipListStorageIter<'a, Source, Index>
+impl<'a, Source, Index> PostingIter<'a> for SkipListStorageIter<'a, Source, Index>
 where
     Source: PostingSourceSkipSpans<'a>,
-    Source::Iterator<'a>: PostingSourceSkipSpansIter,
+    Source::Iterator<'a>: PostingSourceSkipSpansIter<'a>,
     Index: PostingSourceFixedBlock + 'a,
 {
-    type Block = <Source::Iterator<'a> as PostingIter>::Block;
+    type Block = <Source::Iterator<'a> as PostingIter<'a>>::Block;
 
-    async fn next_block(&mut self) -> Option<&Self::Block> {
+    fn block_position(&self) -> u64 {
+        self.source.block_position()
+    }
+
+    async fn next_block(&mut self) -> Option<&'a Self::Block> {
         self.source.next_block().await
     }
 
-    async fn advance(&mut self, target: DocId) -> (u64, Option<&Self::Block>) {
+    async fn advance(&mut self, target: DocId) -> Option<&'a Self::Block> {
         let current_span = self.source.span_position();
         if current_span >= self.num_spans {
-            return (0, None);
+            return None;
         }
         let target_span = self.target_span(target).await;
-        let skipped = self
-            .source
+        self.source
             .skip_spans(target_span.saturating_sub(current_span));
-        let (consumed, block) = self.source.advance_in_span(target).await;
-        (skipped + consumed, block)
+        self.source.advance_in_span(target).await
+    }
+}
+
+impl<'a, Source, Index> PostingSourceSkipSpansIter<'a> for SkipListStorageIter<'a, Source, Index>
+where
+    Source: PostingSourceSkipSpans<'a>,
+    Source::Iterator<'a>: PostingSourceSkipSpansIter<'a>,
+    Index: PostingSourceFixedBlock + 'a,
+{
+    fn span_position(&self) -> u64 {
+        self.source.span_position()
+    }
+
+    fn skip_spans(&mut self, num: u64) {
+        self.source.skip_spans(num);
+    }
+
+    async fn advance_in_span(&mut self, target: DocId) -> Option<&'a Self::Block> {
+        self.source.advance_in_span(target).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        pin::pin,
+        task::{Context, Poll, Waker},
+    };
+
+    struct TestSource<'d> {
+        blocks: Vec<&'d [DocId]>,
+        span_ends: Vec<usize>,
+        block_size: u64,
+        seek: bool,
+    }
+
+    struct TestIter<'a, 'd> {
+        source: &'a TestSource<'d>,
+        position: usize,
+    }
+
+    impl<'d> PostingSource for TestSource<'d> {
+        type Iterator<'a>
+            = TestIter<'a, 'd>
+        where
+            Self: 'a;
+
+        fn posting_iter(&self) -> Self::Iterator<'_> {
+            TestIter {
+                source: self,
+                position: 0,
+            }
+        }
+
+        fn num_docs(&self) -> u64 {
+            self.blocks.iter().map(|block| block.len() as u64).sum()
+        }
+
+        fn num_blocks(&self) -> u64 {
+            self.blocks.len() as u64
+        }
+    }
+
+    impl PostingSourceFixedBlock for TestSource<'_> {
+        fn block_size(&self) -> u64 {
+            self.block_size
+        }
+    }
+
+    impl<'a, 'd: 'a> PostingSourceSkipSpans<'a> for TestSource<'d> {
+        fn num_skip_spans(&self) -> u64 {
+            self.span_ends.len() as u64
+        }
+    }
+
+    impl<'a, 'd: 'a> PostingIter<'a> for TestIter<'a, 'd> {
+        type Block = &'d [DocId];
+
+        fn block_position(&self) -> u64 {
+            self.position as u64
+        }
+
+        async fn next_block(&mut self) -> Option<&'a Self::Block> {
+            let block = self.source.blocks.get(self.position)?;
+            self.position += 1;
+            Some(block)
+        }
+
+        async fn advance(&mut self, target: DocId) -> Option<&'a Self::Block> {
+            if self.source.seek {
+                while let Some(block) = self.source.blocks.get(self.position) {
+                    if PostingBlock::last(block) >= target {
+                        break;
+                    }
+                    self.position += 1;
+                }
+            }
+            self.next_block().await
+        }
+    }
+
+    impl<'a, 'd: 'a> PostingSourceSkipSpansIter<'a> for TestIter<'a, 'd> {
+        fn span_position(&self) -> u64 {
+            self.source
+                .span_ends
+                .partition_point(|&end| end <= self.position) as u64
+        }
+
+        fn skip_spans(&mut self, num: u64) {
+            if num > 0 {
+                let end = self
+                    .span_position()
+                    .saturating_add(num)
+                    .min(self.source.span_ends.len() as u64);
+                if end > 0 {
+                    self.position = self.source.span_ends[end as usize - 1];
+                }
+            }
+        }
+
+        async fn advance_in_span(&mut self, target: DocId) -> Option<&'a Self::Block> {
+            let end = *self.source.span_ends.get(self.span_position() as usize)?;
+            while self.position + 1 < end
+                && PostingBlock::last(&self.source.blocks[self.position]) < target
+            {
+                self.position += 1;
+            }
+            self.next_block().await
+        }
+    }
+
+    fn ready<F: Future>(future: F) -> F::Output {
+        match pin!(future)
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+        {
+            Poll::Ready(value) => value,
+            Poll::Pending => panic!("in-memory iterator should be ready immediately"),
+        }
+    }
+
+    fn sample_source() -> TestSource<'static> {
+        TestSource {
+            blocks: vec![
+                &[1, 3],
+                &[5, 7],
+                &[10, 13],
+                &[16, 18],
+                &[20, 23],
+                &[27, 29],
+                &[32, 35],
+                &[39, 41],
+            ],
+            span_ends: vec![2, 3, 5, 6, 8],
+            block_size: 2,
+            seek: true,
+        }
+    }
+
+    fn index<'d>(ends: &'d [DocId], seek: bool) -> TestSource<'d> {
+        let blocks: Vec<_> = ends.chunks(2).collect();
+        TestSource {
+            span_ends: (1..=blocks.len()).collect(),
+            blocks,
+            block_size: 2,
+            seek,
+        }
+    }
+
+    #[test]
+    fn span_end_boundaries_work_after_sequential_reads_and_repeated_seeks() {
+        let source = sample_source();
+        let ends: Vec<_> = source
+            .span_ends
+            .iter()
+            .map(|&end| PostingBlock::last(&source.blocks[end - 1]))
+            .collect();
+        // Exercise both an index that skips whole blocks and one that returns
+        // blocks below the target, including a short final index block.
+        for seek in [false, true] {
+            let storage = SkipListStorage::new(sample_source(), index(&ends, seek));
+            for prefix in 0..=storage.source.blocks.len() {
+                for target in 0..=44 {
+                    let mut iter = storage.posting_iter();
+                    for _ in 0..prefix {
+                        ready(iter.next_block()).unwrap();
+                    }
+                    // Repeat and decrease targets as well as moving forwards.
+                    for target in [target, target, target / 2, 44] {
+                        let start = iter.block_position() as usize;
+                        let expected = (start..storage.source.blocks.len())
+                            .find(|&i| PostingBlock::last(&storage.source.blocks[i]) >= target);
+                        let block = ready(iter.advance(target));
+                        assert_eq!(block.copied(), expected.map(|i| storage.source.blocks[i]));
+                        let position = expected.map_or(storage.source.blocks.len(), |i| i + 1);
+                        assert_eq!(iter.block_position(), position as u64);
+                        assert_eq!(
+                            iter.span_position(),
+                            storage
+                                .source
+                                .span_ends
+                                .partition_point(|&end| end <= position)
+                                as u64
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn positions_and_borrowed_blocks_survive_mixed_operations() {
+        let source = sample_source();
+        let ends: Vec<_> = source
+            .span_ends
+            .iter()
+            .map(|&end| PostingBlock::last(&source.blocks[end - 1]))
+            .collect();
+        let storage = SkipListStorage::new(source, index(&ends, true));
+        let returned = {
+            let mut iter = storage.posting_iter();
+            let first = ready(iter.next_block()).unwrap();
+            assert_eq!((iter.block_position(), iter.span_position()), (1, 0));
+            iter.skip_spans(0);
+            assert_eq!((iter.block_position(), iter.span_position()), (1, 0));
+            iter.skip_spans(1);
+            assert_eq!((iter.block_position(), iter.span_position()), (2, 1));
+            let found = ready(iter.advance(18)).unwrap();
+            assert_eq!(*found, &[16, 18]);
+            assert_eq!((iter.block_position(), iter.span_position()), (4, 2));
+            // Even a target beyond this span must return its final block.
+            assert_eq!(*ready(iter.advance_in_span(100)).unwrap(), &[20, 23]);
+            assert_eq!((iter.block_position(), iter.span_position()), (5, 3));
+            assert_eq!(*ready(iter.next_block()).unwrap(), &[27, 29]);
+            assert_eq!((iter.block_position(), iter.span_position()), (6, 4));
+            assert_eq!(*ready(iter.advance(0)).unwrap(), &[32, 35]);
+            assert_eq!((iter.block_position(), iter.span_position()), (7, 4));
+            iter.skip_spans(u64::MAX);
+            assert_eq!((iter.block_position(), iter.span_position()), (8, 5));
+            assert!(ready(iter.next_block()).is_none());
+            assert!(ready(iter.advance(0)).is_none());
+            assert!(ready(iter.advance_in_span(0)).is_none());
+            assert_eq!((iter.block_position(), iter.span_position()), (8, 5));
+            (first, found)
+        };
+        assert_eq!(*returned.0, &[1, 3]);
+        assert_eq!(*returned.1, &[16, 18]);
+    }
+
+    #[test]
+    fn empty_source_is_exhausted() {
+        let storage = SkipListStorage::new(index(&[], true), index(&[], true));
+        let mut iter = storage.posting_iter();
+        assert!(ready(iter.advance(0)).is_none());
+        assert!(ready(iter.next_block()).is_none());
+        iter.skip_spans(u64::MAX);
+        assert_eq!((iter.block_position(), iter.span_position()), (0, 0));
     }
 }
