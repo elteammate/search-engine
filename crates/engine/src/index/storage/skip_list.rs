@@ -1,12 +1,12 @@
 use crate::{
     core::DocId,
     index::{
-        auto_iter::AutoIterator,
         block::AdvanceDoc,
         source::{
             PostingIter, PostingIterSkipSpans, PostingSource, PostingSourceFixedBlock,
             PostingSourceSkipSpans,
         },
+        source_cursor::SourceCursor,
     },
 };
 
@@ -36,7 +36,7 @@ impl<'src, Source, Index> SkipListStorage<'src, Source, Index> {
         assert!(num_spans == 0 || self.index.block_size() > 0);
         SkipListStorageIter {
             source: self.source.posting_iter(),
-            index: AutoIterator::new(self.index.posting_iter()),
+            index: SourceCursor::new(self.index.posting_iter()),
             index_block_size: self.index.block_size(),
             num_spans,
         }
@@ -49,7 +49,7 @@ where
     Index: PostingSource + 'a,
 {
     source: Source::Iterator<'a>,
-    index: AutoIterator<'a, Index::Iterator<'a>>,
+    index: SourceCursor<'a, Index::Iterator<'a>>,
     index_block_size: u64,
     num_spans: u64,
 }

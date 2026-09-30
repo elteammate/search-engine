@@ -8,6 +8,15 @@ pub trait PostingIter<'a>: Send {
     /// The type of the block that is returned by the iterator
     type Block: PostingBlockHandle + 'a;
 
+    /// Flatten this source into a poll-based document cursor. Block loading
+    /// remains asynchronous; resident document operations do not box futures.
+    fn into_cursor(self) -> super::source_cursor::SourceCursor<'a, Self>
+    where
+        Self: Sized + 'a,
+    {
+        super::source_cursor::SourceCursor::new(self)
+    }
+
     /// Zero-based ordinal of the next unread block, or the total number of
     /// blocks when exhausted. Must stay current after every operation.
     fn block_position(&self) -> u64;

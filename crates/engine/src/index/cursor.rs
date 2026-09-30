@@ -1,0 +1,270 @@
+//! Document-level execution interface for direct (queue-free) composition.
+//!
+//! Storage sources still load blocks asynchronously. Operators and pipeline
+//! pipes can implement this interface without exposing their future types.
+//! Pinning permits implementations to retain suspended state. No allocation
+//! is required by either poll method or the async convenience methods.
+//!
+//! ```
+//! use std::pin::Pin;
+//! use engine::{core::DocId, index::{
+//!     cursor::{Cursor, CursorExt},
+//!     source::{PostingIter, PostingSource},
+//! }};
+//!
+//! # async fn example() {
+//! let docs: Vec<DocId> = vec![1, 3, 5];
+//! let block = docs.as_slice();
+//! let mut cursor: Pin<Box<dyn Cursor<D = DocId> + '_>> =
+//!     Box::pin(block.posting_iter().into_cursor());
+//! cursor.advance(3).await;
+//! assert_eq!(cursor.next().await, Some(3));
+//! # }
+//! ```
+
+use std::{
+    future::poll_fn,
+    ops::DerefMut,
+    pin::Pin,
+    task::{Context, Poll},
+};
+
+use super::block::{AdvanceDoc, DocStep, PostingBlockIter};
+use crate::core::DocId;
+
+/// A forward-only document cursor, usable as `dyn Cursor<D = ...>`.
+///
+/// Documents are strictly ordered by ID. `next` consumes one document;
+/// `advance` skips smaller documents but leaves its result unread. Seeking
+/// backwards never rewinds. Exhaustion is permanent for both operations.
+///
+/// On `Pending`, retain progress and arrange to wake the most recently supplied
+/// waker when another poll can make progress. The caller must resume the same
+/// operation (and the same seek target) until it returns `Ready`. Dropping an
+/// async convenience future does not cancel the operation: resume it with a
+/// new future or drop the cursor. Implementations may reject switching a
+/// pending operation. Dropping the cursor drops its locally owned work.
+pub trait Cursor: Send {
+    type D: DocStep;
+
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::D>>;
+
+    /// Return `Found` for an exact match, `NotFound` with the next greater ID,
+    /// or `End`. A subsequent `next` consumes the positioned document.
+    fn poll_advance(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        target: DocId,
+    ) -> Poll<AdvanceDoc<Self::D>>;
+}
+
+/// Async syntax over polling, without boxing a future per operation.
+///
+/// For a `!Unpin` cursor, use a pinned reference or `Pin<Box<_>>`; both forward
+/// `Cursor`, including when their target is a trait object.
+pub trait CursorExt: Cursor {
+    fn next(&mut self) -> impl Future<Output = Option<Self::D>> + Send
+    where
+        Self: Unpin,
+    {
+        poll_fn(|cx| Pin::new(&mut *self).poll_next(cx))
+    }
+
+    fn advance(&mut self, target: DocId) -> impl Future<Output = AdvanceDoc<Self::D>> + Send
+    where
+        Self: Unpin,
+    {
+        poll_fn(move |cx| Pin::new(&mut *self).poll_advance(cx, target))
+    }
+}
+
+impl<I: Cursor + ?Sized> CursorExt for I {}
+
+impl<P> Cursor for Pin<P>
+where
+    P: DerefMut + Unpin + Send,
+    P::Target: Cursor,
+{
+    type D = <P::Target as Cursor>::D;
+
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::D>> {
+        self.get_mut().as_mut().poll_next(cx)
+    }
+
+    fn poll_advance(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        target: DocId,
+    ) -> Poll<AdvanceDoc<Self::D>> {
+        self.get_mut().as_mut().poll_advance(cx, target)
+    }
+}
+
+impl<I: Cursor + Unpin + ?Sized> Cursor for Box<I> {
+    type D = I::D;
+
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::D>> {
+        Pin::new(&mut **self.get_mut()).poll_next(cx)
+    }
+
+    fn poll_advance(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        target: DocId,
+    ) -> Poll<AdvanceDoc<Self::D>> {
+        Pin::new(&mut **self.get_mut()).poll_advance(cx, target)
+    }
+}
+
+/// Expose a synchronous resident-block cursor through the document interface.
+pub struct BlockCursor<I>(I);
+
+impl<I: PostingBlockIter> BlockCursor<I> {
+    pub fn new(iter: I) -> Self {
+        Self(iter)
+    }
+}
+
+// The wrapped synchronous cursor is never structurally pinned.
+impl<I> Unpin for BlockCursor<I> {}
+
+impl<I: PostingBlockIter> Cursor for BlockCursor<I> {
+    type D = I::D;
+
+    fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::D>> {
+        Poll::Ready(self.get_mut().0.next())
+    }
+
+    fn poll_advance(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+        target: DocId,
+    ) -> Poll<AdvanceDoc<Self::D>> {
+        Poll::Ready(self.get_mut().0.advance(target).result)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::index::{block::PostingBlockHandle, source::PostingSource};
+    use std::task::Waker;
+
+    fn ready<F: Future>(future: F) -> F::Output {
+        match std::pin::pin!(future)
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+        {
+            Poll::Ready(value) => value,
+            Poll::Pending => panic!("resident operation unexpectedly suspended"),
+        }
+    }
+
+    // An operator can hold a runtime-selected child and expose richer metadata,
+    // without queues or boxing any per-document future.
+    struct WithMetadata<I>(I);
+
+    struct Step {
+        id: DocId,
+        label: &'static str,
+    }
+    impl DocStep for Step {
+        fn doc(&self) -> DocId {
+            self.id
+        }
+    }
+
+    impl<I: Cursor<D = DocId> + Unpin> Cursor for WithMetadata<I> {
+        type D = Step;
+
+        fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Step>> {
+            Pin::new(&mut self.get_mut().0).poll_next(cx).map(|doc| {
+                doc.map(|id| Step {
+                    id,
+                    label: "matched",
+                })
+            })
+        }
+
+        fn poll_advance(
+            self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            target: DocId,
+        ) -> Poll<AdvanceDoc<Step>> {
+            Pin::new(&mut self.get_mut().0)
+                .poll_advance(cx, target)
+                .map(|result| match result {
+                    AdvanceDoc::Found(id) => AdvanceDoc::Found(Step {
+                        id,
+                        label: "matched",
+                    }),
+                    AdvanceDoc::NotFound(id) => AdvanceDoc::NotFound(id),
+                    AdvanceDoc::End => AdvanceDoc::End,
+                })
+        }
+    }
+
+    #[test]
+    fn runtime_selected_children_compose_directly_and_preserve_metadata() {
+        let docs = vec![1, 3, 5];
+        let slice = docs.as_slice();
+        // Both a resident block and a source-backed cursor have the same erased interface.
+        for source_backed in [false, true] {
+            let child: Pin<Box<dyn Cursor<D = DocId> + '_>> = if source_backed {
+                use crate::index::source::PostingIter;
+                Box::pin(slice.posting_iter().into_cursor())
+            } else {
+                Box::pin(BlockCursor::new(PostingBlockHandle::into_iter(slice)))
+            };
+            let mut parent: Box<dyn Cursor<D = Step> + Unpin + '_> = Box::new(WithMetadata(child));
+            let step = ready(parent.next()).unwrap();
+            assert_eq!((step.doc(), step.label), (1, "matched"));
+            assert!(matches!(ready(parent.advance(2)), AdvanceDoc::NotFound(3)));
+            let AdvanceDoc::Found(step) = ready(parent.advance(3)) else {
+                panic!("expected exact match")
+            };
+            assert_eq!((step.doc(), step.label), (3, "matched"));
+            assert_eq!(ready(parent.next()).unwrap().doc(), 3);
+            assert_eq!(ready(parent.next()).unwrap().doc(), 5);
+            assert!(ready(parent.next()).is_none());
+            assert!(matches!(ready(parent.advance(0)), AdvanceDoc::End));
+        }
+    }
+
+    struct PinnedCursor {
+        inner: std::cell::RefCell<BlockCursor<<Vec<DocId> as PostingBlockHandle>::Iterator>>,
+        _pinned: std::marker::PhantomPinned,
+    }
+
+    impl Cursor for PinnedCursor {
+        type D = DocId;
+        fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<DocId>> {
+            let mut inner = self.as_ref().get_ref().inner.borrow_mut();
+            Pin::new(&mut *inner).poll_next(cx)
+        }
+        fn poll_advance(
+            self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            target: DocId,
+        ) -> Poll<AdvanceDoc<DocId>> {
+            let mut inner = self.as_ref().get_ref().inner.borrow_mut();
+            Pin::new(&mut *inner).poll_advance(cx, target)
+        }
+    }
+
+    #[test]
+    fn async_helpers_support_pinned_references_to_non_unpin_dyn_cursors() {
+        let cursor = PinnedCursor {
+            inner: std::cell::RefCell::new(BlockCursor::new(PostingBlockHandle::into_iter(vec![
+                2, 4,
+            ]))),
+            _pinned: std::marker::PhantomPinned,
+        };
+        let mut pinned = std::pin::pin!(cursor);
+        let mut erased: Pin<&mut dyn Cursor<D = DocId>> = pinned.as_mut();
+        assert!(matches!(ready(erased.advance(2)), AdvanceDoc::Found(2)));
+        assert_eq!(ready(erased.next()), Some(2));
+        assert_eq!(ready(erased.next()), Some(4));
+        assert_eq!(ready(erased.next()), None);
+    }
+}
