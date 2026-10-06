@@ -59,14 +59,19 @@ where
     Source: PostingSource + 'a,
     Index: PostingSource + 'a,
 {
-    async fn target_span(&mut self, target: DocId) -> u64 {
-        match self.index.advance(target).await {
-            AdvanceDoc::End => self.num_spans,
-            AdvanceDoc::Found(_) | AdvanceDoc::NotFound(_) => {
-                self.index.block_position() * self.index_block_size
-                    + self.index.block_document_offset()
-            }
-        }
+    fn target_span(&mut self, target: DocId) -> impl Future<Output = u64> + Send + '_ {
+        std::future::poll_fn(move |cx| {
+            use crate::index::cursor::Cursor;
+            std::pin::Pin::new(&mut self.index)
+                .poll_advance(cx, target)
+                .map(|result| match result {
+                    AdvanceDoc::End => self.num_spans,
+                    AdvanceDoc::Found(_) | AdvanceDoc::NotFound(_) => {
+                        self.index.block_position() * self.index_block_size
+                            + self.index.block_document_offset()
+                    }
+                })
+        })
     }
 }
 
@@ -139,6 +144,8 @@ mod tests {
     }
 
     impl<'d> PostingSource for TestSource<'d> {
+        type D = DocId;
+
         type Iterator<'a>
             = TestIter<'a, 'd>
         where

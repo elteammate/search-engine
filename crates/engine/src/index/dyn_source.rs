@@ -1,0 +1,155 @@
+//! Type erasure at the source-to-execution boundary.
+//!
+//! Any `PostingSource` can be used as `dyn DynPostingSource<D = ...>` via the
+//! blanket implementation. Storage iterators and block handles remain concrete
+//! inside each `SourceCursor`; only the document cursor is erased. This does
+//! not expose storage-specific capabilities such as skipping spans.
+
+use std::pin::Pin;
+
+use super::{
+    block::DocStep,
+    cursor::Cursor,
+    source::{PostingIter, PostingSource},
+};
+
+/// Dyn-compatible view of a posting source. Heterogeneous sources must share
+/// one document-step type; metadata is preserved rather than erased to DocId.
+///
+/// Each call to `cursor` creates an independent traversal borrowing the source.
+/// The source itself may contain non-static references. Boxed trait objects
+/// containing such sources must use an explicit object lifetime (`+ 'a`).
+/// Add `Send + Sync` to the source trait object if sharing it between threads
+/// is required; returned cursors already implement `Send`.
+pub trait DynPostingSource {
+    type D: DocStep;
+
+    fn cursor(&self) -> Pin<Box<dyn Cursor<D = Self::D> + '_>>;
+
+    fn num_docs(&self) -> u64;
+
+    fn num_blocks(&self) -> u64;
+}
+
+impl<S: PostingSource + ?Sized> DynPostingSource for S {
+    type D = S::D;
+
+    fn cursor(&self) -> Pin<Box<dyn Cursor<D = Self::D> + '_>> {
+        Box::pin(self.posting_iter().into_cursor())
+    }
+
+    fn num_docs(&self) -> u64 {
+        PostingSource::num_docs(self)
+    }
+
+    fn num_blocks(&self) -> u64 {
+        PostingSource::num_blocks(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        core::DocId,
+        index::{block::AdvanceDoc, cursor::CursorExt},
+    };
+    use std::{
+        sync::Arc,
+        task::{Context, Poll, Waker},
+    };
+
+    // A source with owned block handles, unlike the borrowed single-block source.
+    struct SharedBlocks(Vec<Arc<[DocId]>>);
+    struct SharedIter<'a> {
+        source: &'a SharedBlocks,
+        position: usize,
+    }
+
+    impl PostingSource for SharedBlocks {
+        type D = DocId;
+        type Iterator<'a> = SharedIter<'a>;
+        fn posting_iter(&self) -> Self::Iterator<'_> {
+            SharedIter {
+                source: self,
+                position: 0,
+            }
+        }
+        fn num_docs(&self) -> u64 {
+            self.0.iter().map(|b| b.len() as u64).sum()
+        }
+        fn num_blocks(&self) -> u64 {
+            self.0.len() as u64
+        }
+    }
+
+    impl<'a> PostingIter<'a> for SharedIter<'a> {
+        type Block = Arc<[DocId]>;
+        fn block_position(&self) -> u64 {
+            self.position as u64
+        }
+        async fn next_block(&mut self) -> Option<Self::Block> {
+            let block = self.source.0.get(self.position)?.clone();
+            self.position += 1;
+            Some(block)
+        }
+        async fn advance(&mut self, _: DocId) -> Option<Self::Block> {
+            self.next_block().await
+        }
+    }
+
+    fn ready<F: Future>(future: F) -> F::Output {
+        match std::pin::pin!(future)
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+        {
+            Poll::Ready(value) => value,
+            Poll::Pending => panic!("in-memory test source suspended"),
+        }
+    }
+
+    #[test]
+    fn mixed_sources_preserve_counts_borrows_and_independent_seekable_cursors() {
+        let docs: Vec<DocId> = vec![1, 3, 5];
+        let sources: Vec<Box<dyn DynPostingSource<D = DocId> + '_>> = vec![
+            Box::new(docs.as_slice()),
+            Box::new(SharedBlocks(vec![Arc::from([1, 3]), Arc::from([5])])),
+            Box::new(SharedBlocks(vec![])),
+        ];
+        for (i, source) in sources[..2].iter().enumerate() {
+            assert_eq!(source.num_docs(), 3);
+            assert_eq!(source.num_blocks(), i as u64 + 1);
+            let mut first = source.cursor();
+            let mut second = source.cursor();
+            assert!(matches!(ready(first.advance(4)), AdvanceDoc::NotFound(5)));
+            assert_eq!(ready(second.next()), Some(1));
+            assert!(matches!(ready(first.advance(5)), AdvanceDoc::Found(5)));
+            assert_eq!(ready(first.next()), Some(5));
+            assert_eq!(ready(first.next()), None);
+            assert!(matches!(ready(first.advance(0)), AdvanceDoc::End));
+            assert_eq!(ready(second.next()), Some(3));
+            assert_eq!(ready(second.next()), Some(5));
+            assert_eq!(ready(second.next()), None);
+            assert_eq!(ready(source.cursor().next()), Some(1));
+        }
+        assert_eq!((sources[2].num_docs(), sources[2].num_blocks()), (0, 0));
+        let mut empty = sources[2].cursor();
+        assert_eq!(ready(empty.next()), None);
+        assert!(matches!(ready(empty.advance(0)), AdvanceDoc::End));
+    }
+
+    #[test]
+    fn dropping_erased_cursor_releases_its_loaded_handle() {
+        let block: Arc<[DocId]> = Arc::from([1, 3]);
+        let source: Box<dyn DynPostingSource<D = DocId> + Send + Sync> =
+            Box::new(SharedBlocks(vec![block.clone()]));
+        assert_eq!(Arc::strong_count(&block), 2);
+        let mut cursor = source.cursor();
+        assert_eq!(ready(cursor.next()), Some(1));
+        assert_eq!(Arc::strong_count(&block), 3);
+        drop(cursor);
+        assert_eq!(Arc::strong_count(&block), 2);
+        drop(source);
+        assert_eq!(Arc::strong_count(&block), 1);
+    }
+}

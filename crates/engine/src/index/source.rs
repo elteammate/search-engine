@@ -1,6 +1,6 @@
 use crate::core::DocId;
 
-use super::block::{PostingBlock, PostingBlockHandle};
+use super::block::{DocStep, PostingBlock, PostingBlockHandle};
 
 /// Asyncronous iterator over index blocks, possibly stored on disk.
 /// Fetching a block may require IO.
@@ -40,7 +40,10 @@ pub trait PostingIter<'a>: Send {
 }
 
 pub trait PostingSource {
-    type Iterator<'a>: PostingIter<'a> + 'a
+    /// Document-step type shared by all cursors and blocks from this source.
+    type D: DocStep;
+
+    type Iterator<'a>: PostingIter<'a, Block: PostingBlockHandle<D = Self::D>> + 'a
     where
         Self: 'a;
 
@@ -100,6 +103,8 @@ pub struct SingleBlockIndexIter<'a, T: PostingBlock> {
 }
 
 impl<T: PostingBlock> PostingSource for T {
+    type D = T::D;
+
     type Iterator<'a>
         = SingleBlockIndexIter<'a, T>
     where
