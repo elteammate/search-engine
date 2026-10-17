@@ -47,6 +47,54 @@ use crate::core::DocId;
 pub trait Cursor: Send {
     type D: DocStep;
 
+    /// Read up to `out.len()` documents into its prefix. Returns the number
+    /// written; untouched slots retain their previous values. Empty output is
+    /// a no-op. Nonempty output returns zero only at exhaustion.
+    ///
+    /// `Pending` writes nothing. A short successful batch may leave a scalar
+    /// read pending: resume reading before seeking, as in `poll_next`'s
+    /// cancellation contract. This permits returning progress before I/O is
+    /// ready without retaining the caller's buffer inside the cursor.
+    fn poll_next_n(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        out: &mut [Option<Self::D>],
+    ) -> Poll<usize> {
+        for (i, slot) in out.iter_mut().enumerate() {
+            match self.as_mut().poll_next(cx) {
+                Poll::Ready(Some(doc)) => *slot = Some(doc),
+                Poll::Ready(None) => return Poll::Ready(i),
+                Poll::Pending if i == 0 => return Poll::Pending,
+                Poll::Pending => return Poll::Ready(i),
+            }
+        }
+        Poll::Ready(out.len())
+    }
+
+    /// Seek in input order, writing one result per completed target, including
+    /// `End`. Processes at most `min(targets.len(), out.len())` targets and
+    /// leaves positioned documents unread. Repeated/decreasing targets retain
+    /// scalar forward-only semantics.
+    ///
+    /// `Pending` writes nothing. After `Ready(n)` with fewer results than the
+    /// capacity, resume with `targets[n..]`: its first target may be pending
+    /// and must not be replaced. Output beyond the written prefix is unchanged.
+    fn poll_advance_batch(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        targets: &[DocId],
+        out: &mut [Option<AdvanceDoc<Self::D>>],
+    ) -> Poll<usize> {
+        for (i, (&target, slot)) in targets.iter().zip(out.iter_mut()).enumerate() {
+            match self.as_mut().poll_advance(cx, target) {
+                Poll::Ready(result) => *slot = Some(result),
+                Poll::Pending if i == 0 => return Poll::Pending,
+                Poll::Pending => return Poll::Ready(i),
+            }
+        }
+        Poll::Ready(targets.len().min(out.len()))
+    }
+
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::D>>;
 
     /// Return `Found` for an exact match, `NotFound` with the next greater ID,
@@ -63,6 +111,27 @@ pub trait Cursor: Send {
 /// For a `!Unpin` cursor, use a pinned reference or `Pin<Box<_>>`; both forward
 /// `Cursor`, including when their target is a trait object.
 pub trait CursorExt: Cursor {
+    /// Await one batch, possibly short. See `Cursor::poll_next_n` for the
+    /// pending-operation contract when resuming a short batch.
+    fn next_n(&mut self, out: &mut [Option<Self::D>]) -> impl Future<Output = usize> + Send
+    where
+        Self: Unpin,
+    {
+        poll_fn(|cx| Pin::new(&mut *self).poll_next_n(cx, out))
+    }
+
+    /// Await one batch of seeks. Resume with the unprocessed suffix after a
+    /// short result, as specified by `Cursor::poll_advance_batch`.
+    fn advance_batch(
+        &mut self,
+        targets: &[DocId],
+        out: &mut [Option<AdvanceDoc<Self::D>>],
+    ) -> impl Future<Output = usize> + Send
+    where
+        Self: Unpin,
+    {
+        poll_fn(|cx| Pin::new(&mut *self).poll_advance_batch(cx, targets, out))
+    }
     fn next(&mut self) -> impl Future<Output = Option<Self::D>> + Send
     where
         Self: Unpin,
@@ -87,6 +156,23 @@ where
 {
     type D = <P::Target as Cursor>::D;
 
+    fn poll_next_n(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        out: &mut [Option<Self::D>],
+    ) -> Poll<usize> {
+        self.get_mut().as_mut().poll_next_n(cx, out)
+    }
+
+    fn poll_advance_batch(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        targets: &[DocId],
+        out: &mut [Option<AdvanceDoc<Self::D>>],
+    ) -> Poll<usize> {
+        self.get_mut().as_mut().poll_advance_batch(cx, targets, out)
+    }
+
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::D>> {
         self.get_mut().as_mut().poll_next(cx)
     }
@@ -102,6 +188,23 @@ where
 
 impl<I: Cursor + Unpin + ?Sized> Cursor for Box<I> {
     type D = I::D;
+
+    fn poll_next_n(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        out: &mut [Option<Self::D>],
+    ) -> Poll<usize> {
+        Pin::new(&mut **self.get_mut()).poll_next_n(cx, out)
+    }
+
+    fn poll_advance_batch(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        targets: &[DocId],
+        out: &mut [Option<AdvanceDoc<Self::D>>],
+    ) -> Poll<usize> {
+        Pin::new(&mut **self.get_mut()).poll_advance_batch(cx, targets, out)
+    }
 
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::D>> {
         Pin::new(&mut **self.get_mut()).poll_next(cx)
@@ -130,6 +233,14 @@ impl<I> Unpin for BlockCursor<I> {}
 
 impl<I: PostingBlockIter> Cursor for BlockCursor<I> {
     type D = I::D;
+
+    fn poll_next_n(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+        out: &mut [Option<Self::D>],
+    ) -> Poll<usize> {
+        Poll::Ready(self.get_mut().0.next_n(out))
+    }
 
     fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::D>> {
         Poll::Ready(self.get_mut().0.next())

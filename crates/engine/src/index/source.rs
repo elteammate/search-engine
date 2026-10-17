@@ -25,6 +25,43 @@ pub trait PostingIter<'a>: Send {
     /// borrow the source or own its storage, independently of this iterator.
     fn next_block(&mut self) -> impl Future<Output = Option<Self::Block>> + Send;
 
+    /// Fill a prefix with block handles, returning its length. Empty output
+    /// does no work; unwritten slots are unchanged. This is an overridable
+    /// storage operation, allowing implementations to coalesce block I/O.
+    /// Dropping this future may leave completed blocks in `out`; cancellation
+    /// of an in-flight load follows the scalar iterator's contract.
+    fn next_n(&mut self, out: &mut [Option<Self::Block>]) -> impl Future<Output = usize> + Send {
+        async move {
+            for (i, slot) in out.iter_mut().enumerate() {
+                let Some(block) = self.next_block().await else {
+                    return i;
+                };
+                *slot = Some(block);
+            }
+            out.len()
+        }
+    }
+
+    /// Consume one candidate block per target in input order, writing `None`
+    /// for exhaustion. Returns the number of targets processed (not blocks).
+    /// Processes the smaller slice length; other slots remain unchanged.
+    /// As with `advance`, callers must ensure discarding the remaining
+    /// documents of each previously returned block is appropriate. These are
+    /// candidate blocks, not resolved document seeks. Cancellation is as in
+    /// `next_n`; completed results remain in the output buffer.
+    fn advance_batch(
+        &mut self,
+        targets: &[DocId],
+        out: &mut [Option<Self::Block>],
+    ) -> impl Future<Output = usize> + Send {
+        async move {
+            for (&target, slot) in targets.iter().zip(out.iter_mut()) {
+                *slot = self.advance(target).await;
+            }
+            targets.len().min(out.len())
+        }
+    }
+
     /// Advance the iterator to the next block that MAY contain a document with
     /// id greater than or equal to the target, and advance the iterator to that
     /// block. It MAY return blocks that do not contain any such document.
@@ -79,6 +116,23 @@ where
 }
 
 pub trait PostingIterSkipSpans<'a>: PostingIter<'a> {
+    /// Batch the scalar span-constrained seek. Each target uses the span at
+    /// the start of that individual seek; consuming its last block moves the
+    /// next seek to the next span. Returns the processed target count, including
+    /// exhausted results, and follows `advance_batch`'s buffer/cancellation rules.
+    fn advance_in_span_batch(
+        &mut self,
+        targets: &[DocId],
+        out: &mut [Option<Self::Block>],
+    ) -> impl Future<Output = usize> + Send {
+        async move {
+            for (&target, slot) in targets.iter().zip(out.iter_mut()) {
+                *slot = self.advance_in_span(target).await;
+            }
+            targets.len().min(out.len())
+        }
+    }
+
     /// Zero-based span containing the next unread block, or the total number
     /// of spans when exhausted. Must stay current after every operation.
     fn span_position(&self) -> u64;

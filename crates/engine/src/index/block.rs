@@ -101,6 +101,31 @@ pub trait PostingBlockIter: Send {
     /// Get the next document and advance the iterator.
     fn next(&mut self) -> Option<Self::D>;
 
+    /// Fill a prefix of `out`, returning the number of documents consumed.
+    /// Empty output is a no-op. Unwritten slots are unchanged. Implementations
+    /// may override this method to decode/copy multiple documents at once.
+    fn next_n(&mut self, out: &mut [Option<Self::D>]) -> usize {
+        for (i, slot) in out.iter_mut().enumerate() {
+            let Some(doc) = self.next() else { return i };
+            *slot = Some(doc);
+        }
+        out.len()
+    }
+
+    /// Seek once per target, in order, retaining scalar seek semantics and
+    /// per-target skip counts. Processes `min(targets.len(), out.len())`
+    /// targets, including after exhaustion. Unwritten slots are unchanged.
+    fn advance_batch(
+        &mut self,
+        targets: &[DocId],
+        out: &mut [Option<AdvanceResult<Self::D>>],
+    ) -> usize {
+        for (&target, slot) in targets.iter().zip(out.iter_mut()) {
+            *slot = Some(self.advance(target));
+        }
+        targets.len().min(out.len())
+    }
+
     /// Advance the iterator to the next document that is greater than or equal
     /// to the target. If the document is present, return it. If the document is
     /// not present, return the next document that is greater than the target. If
