@@ -17,11 +17,12 @@
 //! let block = docs.as_slice();
 //! let mut cursor: Pin<Box<dyn Cursor<D = DocId> + '_>> =
 //!     Box::pin(block.posting_iter().into_cursor());
-//! cursor.advance(3).await;
-//! assert_eq!(cursor.next().await, Some(3));
+//! cursor.advance(3).await.unwrap();
+//! assert_eq!(cursor.next().await.unwrap(), Some(3));
 //! # }
 //! ```
 
+use std::io;
 use std::{
     future::poll_fn,
     ops::DerefMut,
@@ -44,7 +45,13 @@ use crate::core::DocId;
 /// async convenience future does not cancel the operation: resume it with a
 /// new future or drop the cursor. Implementations may reject switching a
 /// pending operation. Dropping the cursor drops its locally owned work.
-pub trait Cursor: Send {
+///
+/// Futures and cursors may be thread-local (e.g. Monoio file I/O). Storage
+/// failures are returned as `io::Error`, never exhaustion. On a batch error,
+/// the output may contain a completed prefix but no count is returned: discard
+/// that batch and abort the traversal. Source-backed cursors retain a terminal
+/// failure and report it on subsequent reads/seeks.
+pub trait Cursor {
     type D: DocStep;
 
     /// Read up to `out.len()` documents into its prefix. Returns the number
@@ -59,16 +66,17 @@ pub trait Cursor: Send {
         mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
         out: &mut [Option<Self::D>],
-    ) -> Poll<usize> {
+    ) -> Poll<io::Result<usize>> {
         for (i, slot) in out.iter_mut().enumerate() {
             match self.as_mut().poll_next(cx) {
-                Poll::Ready(Some(doc)) => *slot = Some(doc),
-                Poll::Ready(None) => return Poll::Ready(i),
+                Poll::Ready(Ok(Some(doc))) => *slot = Some(doc),
+                Poll::Ready(Ok(None)) => return Poll::Ready(Ok(i)),
+                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
                 Poll::Pending if i == 0 => return Poll::Pending,
-                Poll::Pending => return Poll::Ready(i),
+                Poll::Pending => return Poll::Ready(Ok(i)),
             }
         }
-        Poll::Ready(out.len())
+        Poll::Ready(Ok(out.len()))
     }
 
     /// Seek in input order, writing one result per completed target, including
@@ -76,7 +84,7 @@ pub trait Cursor: Send {
     /// leaves positioned documents unread. Repeated/decreasing targets retain
     /// scalar forward-only semantics.
     ///
-    /// `Pending` writes nothing. After `Ready(n)` with fewer results than the
+    /// `Pending` writes nothing. After `Ready(Ok(n))` with fewer results than the
     /// capacity, resume with `targets[n..]`: its first target may be pending
     /// and must not be replaced. Output beyond the written prefix is unchanged.
     fn poll_advance_batch(
@@ -84,18 +92,19 @@ pub trait Cursor: Send {
         cx: &mut Context<'_>,
         targets: &[DocId],
         out: &mut [Option<AdvanceDoc<Self::D>>],
-    ) -> Poll<usize> {
+    ) -> Poll<io::Result<usize>> {
         for (i, (&target, slot)) in targets.iter().zip(out.iter_mut()).enumerate() {
             match self.as_mut().poll_advance(cx, target) {
-                Poll::Ready(result) => *slot = Some(result),
+                Poll::Ready(Ok(result)) => *slot = Some(result),
+                Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
                 Poll::Pending if i == 0 => return Poll::Pending,
-                Poll::Pending => return Poll::Ready(i),
+                Poll::Pending => return Poll::Ready(Ok(i)),
             }
         }
-        Poll::Ready(targets.len().min(out.len()))
+        Poll::Ready(Ok(targets.len().min(out.len())))
     }
 
-    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::D>>;
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>>;
 
     /// Return `Found` for an exact match, `NotFound` with the next greater ID,
     /// or `End`. A subsequent `next` consumes the positioned document.
@@ -103,7 +112,7 @@ pub trait Cursor: Send {
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
         target: DocId,
-    ) -> Poll<AdvanceDoc<Self::D>>;
+    ) -> Poll<io::Result<AdvanceDoc<Self::D>>>;
 }
 
 /// Async syntax over polling, without boxing a future per operation.
@@ -113,7 +122,7 @@ pub trait Cursor: Send {
 pub trait CursorExt: Cursor {
     /// Await one batch, possibly short. See `Cursor::poll_next_n` for the
     /// pending-operation contract when resuming a short batch.
-    fn next_n(&mut self, out: &mut [Option<Self::D>]) -> impl Future<Output = usize> + Send
+    fn next_n(&mut self, out: &mut [Option<Self::D>]) -> impl Future<Output = io::Result<usize>>
     where
         Self: Unpin,
     {
@@ -126,20 +135,20 @@ pub trait CursorExt: Cursor {
         &mut self,
         targets: &[DocId],
         out: &mut [Option<AdvanceDoc<Self::D>>],
-    ) -> impl Future<Output = usize> + Send
+    ) -> impl Future<Output = io::Result<usize>>
     where
         Self: Unpin,
     {
         poll_fn(|cx| Pin::new(&mut *self).poll_advance_batch(cx, targets, out))
     }
-    fn next(&mut self) -> impl Future<Output = Option<Self::D>> + Send
+    fn next(&mut self) -> impl Future<Output = io::Result<Option<Self::D>>>
     where
         Self: Unpin,
     {
         poll_fn(|cx| Pin::new(&mut *self).poll_next(cx))
     }
 
-    fn advance(&mut self, target: DocId) -> impl Future<Output = AdvanceDoc<Self::D>> + Send
+    fn advance(&mut self, target: DocId) -> impl Future<Output = io::Result<AdvanceDoc<Self::D>>>
     where
         Self: Unpin,
     {
@@ -151,7 +160,7 @@ impl<I: Cursor + ?Sized> CursorExt for I {}
 
 impl<P> Cursor for Pin<P>
 where
-    P: DerefMut + Unpin + Send,
+    P: DerefMut + Unpin,
     P::Target: Cursor,
 {
     type D = <P::Target as Cursor>::D;
@@ -160,7 +169,7 @@ where
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
         out: &mut [Option<Self::D>],
-    ) -> Poll<usize> {
+    ) -> Poll<io::Result<usize>> {
         self.get_mut().as_mut().poll_next_n(cx, out)
     }
 
@@ -169,11 +178,11 @@ where
         cx: &mut Context<'_>,
         targets: &[DocId],
         out: &mut [Option<AdvanceDoc<Self::D>>],
-    ) -> Poll<usize> {
+    ) -> Poll<io::Result<usize>> {
         self.get_mut().as_mut().poll_advance_batch(cx, targets, out)
     }
 
-    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::D>> {
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>> {
         self.get_mut().as_mut().poll_next(cx)
     }
 
@@ -181,7 +190,7 @@ where
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
         target: DocId,
-    ) -> Poll<AdvanceDoc<Self::D>> {
+    ) -> Poll<io::Result<AdvanceDoc<Self::D>>> {
         self.get_mut().as_mut().poll_advance(cx, target)
     }
 }
@@ -193,7 +202,7 @@ impl<I: Cursor + Unpin + ?Sized> Cursor for Box<I> {
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
         out: &mut [Option<Self::D>],
-    ) -> Poll<usize> {
+    ) -> Poll<io::Result<usize>> {
         Pin::new(&mut **self.get_mut()).poll_next_n(cx, out)
     }
 
@@ -202,11 +211,11 @@ impl<I: Cursor + Unpin + ?Sized> Cursor for Box<I> {
         cx: &mut Context<'_>,
         targets: &[DocId],
         out: &mut [Option<AdvanceDoc<Self::D>>],
-    ) -> Poll<usize> {
+    ) -> Poll<io::Result<usize>> {
         Pin::new(&mut **self.get_mut()).poll_advance_batch(cx, targets, out)
     }
 
-    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Self::D>> {
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>> {
         Pin::new(&mut **self.get_mut()).poll_next(cx)
     }
 
@@ -214,7 +223,7 @@ impl<I: Cursor + Unpin + ?Sized> Cursor for Box<I> {
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
         target: DocId,
-    ) -> Poll<AdvanceDoc<Self::D>> {
+    ) -> Poll<io::Result<AdvanceDoc<Self::D>>> {
         Pin::new(&mut **self.get_mut()).poll_advance(cx, target)
     }
 }
@@ -238,20 +247,20 @@ impl<I: PostingBlockIter> Cursor for BlockCursor<I> {
         self: Pin<&mut Self>,
         _: &mut Context<'_>,
         out: &mut [Option<Self::D>],
-    ) -> Poll<usize> {
-        Poll::Ready(self.get_mut().0.next_n(out))
+    ) -> Poll<io::Result<usize>> {
+        Poll::Ready(Ok(self.get_mut().0.next_n(out)))
     }
 
-    fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::D>> {
-        Poll::Ready(self.get_mut().0.next())
+    fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>> {
+        Poll::Ready(Ok(self.get_mut().0.next()))
     }
 
     fn poll_advance(
         self: Pin<&mut Self>,
         _: &mut Context<'_>,
         target: DocId,
-    ) -> Poll<AdvanceDoc<Self::D>> {
-        Poll::Ready(self.get_mut().0.advance(target).result)
+    ) -> Poll<io::Result<AdvanceDoc<Self::D>>> {
+        Poll::Ready(Ok(self.get_mut().0.advance(target).result))
     }
 }
 
@@ -261,12 +270,12 @@ mod tests {
     use crate::index::{block::PostingBlockHandle, source::PostingSource};
     use std::task::Waker;
 
-    fn ready<F: Future>(future: F) -> F::Output {
+    fn ready<T, F: Future<Output = io::Result<T>>>(future: F) -> T {
         match std::pin::pin!(future)
             .as_mut()
             .poll(&mut Context::from_waker(Waker::noop()))
         {
-            Poll::Ready(value) => value,
+            Poll::Ready(value) => value.unwrap(),
             Poll::Pending => panic!("resident operation unexpectedly suspended"),
         }
     }
@@ -288,11 +297,13 @@ mod tests {
     impl<I: Cursor<D = DocId> + Unpin> Cursor for WithMetadata<I> {
         type D = Step;
 
-        fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<Step>> {
+        fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<Step>>> {
             Pin::new(&mut self.get_mut().0).poll_next(cx).map(|doc| {
-                doc.map(|id| Step {
-                    id,
-                    label: "matched",
+                doc.map(|doc| {
+                    doc.map(|id| Step {
+                        id,
+                        label: "matched",
+                    })
                 })
             })
         }
@@ -301,16 +312,18 @@ mod tests {
             self: Pin<&mut Self>,
             cx: &mut Context<'_>,
             target: DocId,
-        ) -> Poll<AdvanceDoc<Step>> {
+        ) -> Poll<io::Result<AdvanceDoc<Step>>> {
             Pin::new(&mut self.get_mut().0)
                 .poll_advance(cx, target)
-                .map(|result| match result {
-                    AdvanceDoc::Found(id) => AdvanceDoc::Found(Step {
-                        id,
-                        label: "matched",
-                    }),
-                    AdvanceDoc::NotFound(id) => AdvanceDoc::NotFound(id),
-                    AdvanceDoc::End => AdvanceDoc::End,
+                .map(|result| {
+                    result.map(|result| match result {
+                        AdvanceDoc::Found(id) => AdvanceDoc::Found(Step {
+                            id,
+                            label: "matched",
+                        }),
+                        AdvanceDoc::NotFound(id) => AdvanceDoc::NotFound(id),
+                        AdvanceDoc::End => AdvanceDoc::End,
+                    })
                 })
         }
     }
@@ -349,7 +362,10 @@ mod tests {
 
     impl Cursor for PinnedCursor {
         type D = DocId;
-        fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<DocId>> {
+        fn poll_next(
+            self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+        ) -> Poll<io::Result<Option<DocId>>> {
             let mut inner = self.as_ref().get_ref().inner.borrow_mut();
             Pin::new(&mut *inner).poll_next(cx)
         }
@@ -357,7 +373,7 @@ mod tests {
             self: Pin<&mut Self>,
             cx: &mut Context<'_>,
             target: DocId,
-        ) -> Poll<AdvanceDoc<DocId>> {
+        ) -> Poll<io::Result<AdvanceDoc<DocId>>> {
             let mut inner = self.as_ref().get_ref().inner.borrow_mut();
             Pin::new(&mut *inner).poll_advance(cx, target)
         }

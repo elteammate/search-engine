@@ -20,7 +20,7 @@ use super::{
 /// The source itself may contain non-static references. Boxed trait objects
 /// containing such sources must use an explicit object lifetime (`+ 'a`).
 /// Add `Send + Sync` to the source trait object if sharing it between threads
-/// is required; returned cursors already implement `Send`.
+/// is required; returned cursors are thread-local and do not require `Send`.
 pub trait DynPostingSource {
     type D: DocStep;
 
@@ -54,6 +54,7 @@ mod tests {
         core::DocId,
         index::{block::AdvanceDoc, cursor::CursorExt},
     };
+    use std::io;
     use std::{
         sync::Arc,
         task::{Context, Poll, Waker},
@@ -88,22 +89,24 @@ mod tests {
         fn block_position(&self) -> u64 {
             self.position as u64
         }
-        async fn next_block(&mut self) -> Option<Self::Block> {
-            let block = self.source.0.get(self.position)?.clone();
+        async fn next_block(&mut self) -> io::Result<Option<Self::Block>> {
+            let Some(block) = self.source.0.get(self.position).cloned() else {
+                return Ok(None);
+            };
             self.position += 1;
-            Some(block)
+            Ok(Some(block))
         }
-        async fn advance(&mut self, _: DocId) -> Option<Self::Block> {
+        async fn advance(&mut self, _: DocId) -> io::Result<Option<Self::Block>> {
             self.next_block().await
         }
     }
 
-    fn ready<F: Future>(future: F) -> F::Output {
+    fn ready<T, F: Future<Output = io::Result<T>>>(future: F) -> T {
         match std::pin::pin!(future)
             .as_mut()
             .poll(&mut Context::from_waker(Waker::noop()))
         {
-            Poll::Ready(value) => value,
+            Poll::Ready(value) => value.unwrap(),
             Poll::Pending => panic!("in-memory test source suspended"),
         }
     }

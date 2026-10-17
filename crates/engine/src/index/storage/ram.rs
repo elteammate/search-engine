@@ -14,9 +14,7 @@ pub struct UncompressedSliceIter<T, Storage> {
     offset: usize,
 }
 
-impl<T: StoredDoc, Storage: AsRef<[T]> + Send> PostingBlockIter
-    for UncompressedSliceIter<T, Storage>
-{
+impl<T: StoredDoc, Storage: AsRef<[T]>> PostingBlockIter for UncompressedSliceIter<T, Storage> {
     type D = T::D;
 
     fn document_offset(&self) -> u64 {
@@ -66,7 +64,7 @@ impl<T: StoredDoc, Storage: AsRef<[T]> + Send> PostingBlockIter
     }
 }
 
-impl<T: StoredDoc + Send + Sync> PostingBlock for [T] {
+impl<T: StoredDoc> PostingBlock for [T] {
     type D = T::D;
     type Iterator<'a>
         = UncompressedSliceIter<T, &'a [T]>

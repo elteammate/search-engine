@@ -4,7 +4,7 @@ use crate::core::DocId;
 
 /// A trait for document ids in the inversed index with additional metadata
 /// that can be extracted.
-pub trait DocStep: Send {
+pub trait DocStep {
     fn doc(&self) -> DocId;
 }
 
@@ -16,7 +16,7 @@ impl DocStep for DocId {
 
 /// Index blocks are units of storage in inverted index that can be iterated
 /// over synchronously. Blocks cannot be empty.
-pub trait PostingBlock: Send + Sync {
+pub trait PostingBlock {
     type D: DocStep;
     type Iterator<'a>: PostingBlockIter<D = Self::D> + 'a
     where
@@ -42,7 +42,7 @@ pub trait PostingBlock: Send + Sync {
 
 /// A borrowed or owned block handle that transfers its storage lifetime to a
 /// cursor. No cloning or reference counting is required for borrowed handles.
-pub trait PostingBlockHandle: Send {
+pub trait PostingBlockHandle {
     type D: DocStep;
     type Iterator: PostingBlockIter<D = Self::D>;
 
@@ -88,7 +88,7 @@ pub struct AdvanceResult<D> {
     pub result: AdvanceDoc<D>,
 }
 
-pub trait PostingBlockIter: Send {
+pub trait PostingBlockIter {
     type D: DocStep;
 
     /// Zero-based offset of the next unread document, or the block's length

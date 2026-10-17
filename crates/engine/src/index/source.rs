@@ -1,10 +1,14 @@
 use crate::core::DocId;
+use std::io;
 
 use super::block::{DocStep, PostingBlock, PostingBlockHandle};
 
-/// Asyncronous iterator over index blocks, possibly stored on disk.
-/// Fetching a block may require IO.
-pub trait PostingIter<'a>: Send {
+/// Asynchronous iterator over index blocks, possibly stored on disk.
+/// Fetching a block may require I/O. Iterators and their futures may be
+/// thread-local; runtime choice belongs to the concrete storage implementation.
+/// On a batch error, output may contain a completed prefix; discard the batch
+/// and abort traversal. `Ok(None)` means exhaustion, never a storage failure.
+pub trait PostingIter<'a> {
     /// The type of the block that is returned by the iterator
     type Block: PostingBlockHandle + 'a;
 
@@ -23,22 +27,25 @@ pub trait PostingIter<'a>: Send {
 
     /// Get the next block handle and advance the iterator. The handle may
     /// borrow the source or own its storage, independently of this iterator.
-    fn next_block(&mut self) -> impl Future<Output = Option<Self::Block>> + Send;
+    fn next_block(&mut self) -> impl Future<Output = io::Result<Option<Self::Block>>>;
 
     /// Fill a prefix with block handles, returning its length. Empty output
     /// does no work; unwritten slots are unchanged. This is an overridable
     /// storage operation, allowing implementations to coalesce block I/O.
     /// Dropping this future may leave completed blocks in `out`; cancellation
     /// of an in-flight load follows the scalar iterator's contract.
-    fn next_n(&mut self, out: &mut [Option<Self::Block>]) -> impl Future<Output = usize> + Send {
+    fn next_n(
+        &mut self,
+        out: &mut [Option<Self::Block>],
+    ) -> impl Future<Output = io::Result<usize>> {
         async move {
             for (i, slot) in out.iter_mut().enumerate() {
-                let Some(block) = self.next_block().await else {
-                    return i;
+                let Some(block) = self.next_block().await? else {
+                    return Ok(i);
                 };
                 *slot = Some(block);
             }
-            out.len()
+            Ok(out.len())
         }
     }
 
@@ -53,12 +60,12 @@ pub trait PostingIter<'a>: Send {
         &mut self,
         targets: &[DocId],
         out: &mut [Option<Self::Block>],
-    ) -> impl Future<Output = usize> + Send {
+    ) -> impl Future<Output = io::Result<usize>> {
         async move {
             for (&target, slot) in targets.iter().zip(out.iter_mut()) {
-                *slot = self.advance(target).await;
+                *slot = self.advance(target).await?;
             }
-            targets.len().min(out.len())
+            Ok(targets.len().min(out.len()))
         }
     }
 
@@ -73,7 +80,7 @@ pub trait PostingIter<'a>: Send {
     ///
     /// Returns None only when exhausted. Consumed blocks, including the
     /// returned block, are reflected in `block_position()`.
-    fn advance(&mut self, target: DocId) -> impl Future<Output = Option<Self::Block>> + Send;
+    fn advance(&mut self, target: DocId) -> impl Future<Output = io::Result<Option<Self::Block>>>;
 }
 
 pub trait PostingSource {
@@ -124,12 +131,12 @@ pub trait PostingIterSkipSpans<'a>: PostingIter<'a> {
         &mut self,
         targets: &[DocId],
         out: &mut [Option<Self::Block>],
-    ) -> impl Future<Output = usize> + Send {
+    ) -> impl Future<Output = io::Result<usize>> {
         async move {
             for (&target, slot) in targets.iter().zip(out.iter_mut()) {
-                *slot = self.advance_in_span(target).await;
+                *slot = self.advance_in_span(target).await?;
             }
-            targets.len().min(out.len())
+            Ok(targets.len().min(out.len()))
         }
     }
 
@@ -148,7 +155,7 @@ pub trait PostingIterSkipSpans<'a>: PostingIter<'a> {
     fn advance_in_span(
         &mut self,
         target: DocId,
-    ) -> impl Future<Output = Option<Self::Block>> + Send;
+    ) -> impl Future<Output = io::Result<Option<Self::Block>>>;
 }
 
 /// Iterator over a single block.
@@ -196,11 +203,11 @@ impl<'a, T: PostingBlock + 'a> PostingIter<'a> for SingleBlockIndexIter<'a, T> {
         u64::from(self.block.is_none())
     }
 
-    async fn next_block(&mut self) -> Option<Self::Block> {
-        self.block.take()
+    async fn next_block(&mut self) -> io::Result<Option<Self::Block>> {
+        Ok(self.block.take())
     }
 
-    async fn advance(&mut self, _: DocId) -> Option<Self::Block> {
+    async fn advance(&mut self, _: DocId) -> io::Result<Option<Self::Block>> {
         self.next_block().await
     }
 }
@@ -216,7 +223,7 @@ impl<'a, T: PostingBlock + 'a> PostingIterSkipSpans<'a> for SingleBlockIndexIter
         }
     }
 
-    async fn advance_in_span(&mut self, target: DocId) -> Option<Self::Block> {
+    async fn advance_in_span(&mut self, target: DocId) -> io::Result<Option<Self::Block>> {
         self.advance(target).await
     }
 }
@@ -230,13 +237,13 @@ mod tests {
         task::{Context, Poll, Waker},
     };
 
-    fn ready<F: Future>(future: F) -> F::Output {
+    fn ready<T, F: Future<Output = io::Result<T>>>(future: F) -> T {
         let mut future = pin!(future);
         match future
             .as_mut()
             .poll(&mut Context::from_waker(Waker::noop()))
         {
-            Poll::Ready(value) => value,
+            Poll::Ready(value) => value.unwrap(),
             Poll::Pending => panic!("in-memory iterator should be ready immediately"),
         }
     }

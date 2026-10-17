@@ -9,6 +9,7 @@ use crate::{
         source_cursor::SourceCursor,
     },
 };
+use std::io;
 
 /// A skip-list layer whose index contains the last document of every source
 /// skip span, in order. Documents and span boundaries must be strictly ordered.
@@ -59,17 +60,19 @@ where
     Source: PostingSource + 'a,
     Index: PostingSource + 'a,
 {
-    fn target_span(&mut self, target: DocId) -> impl Future<Output = u64> + Send + '_ {
+    fn target_span(&mut self, target: DocId) -> impl Future<Output = io::Result<u64>> + '_ {
         std::future::poll_fn(move |cx| {
             use crate::index::cursor::Cursor;
             std::pin::Pin::new(&mut self.index)
                 .poll_advance(cx, target)
-                .map(|result| match result {
-                    AdvanceDoc::End => self.num_spans,
-                    AdvanceDoc::Found(_) | AdvanceDoc::NotFound(_) => {
-                        self.index.block_position() * self.index_block_size
-                            + self.index.block_document_offset()
-                    }
+                .map(|result| {
+                    result.map(|result| match result {
+                        AdvanceDoc::End => self.num_spans,
+                        AdvanceDoc::Found(_) | AdvanceDoc::NotFound(_) => {
+                            self.index.block_position() * self.index_block_size
+                                + self.index.block_document_offset()
+                        }
+                    })
                 })
         })
     }
@@ -87,16 +90,16 @@ where
         self.source.block_position()
     }
 
-    async fn next_block(&mut self) -> Option<Self::Block> {
+    async fn next_block(&mut self) -> io::Result<Option<Self::Block>> {
         self.source.next_block().await
     }
 
-    async fn advance(&mut self, target: DocId) -> Option<Self::Block> {
+    async fn advance(&mut self, target: DocId) -> io::Result<Option<Self::Block>> {
         let current_span = self.source.span_position();
         if current_span >= self.num_spans {
-            return None;
+            return Ok(None);
         }
-        let target_span = self.target_span(target).await;
+        let target_span = self.target_span(target).await?;
         self.source
             .skip_spans(target_span.saturating_sub(current_span));
         self.source.advance_in_span(target).await
@@ -117,7 +120,7 @@ where
         self.source.skip_spans(num);
     }
 
-    async fn advance_in_span(&mut self, target: DocId) -> Option<Self::Block> {
+    async fn advance_in_span(&mut self, target: DocId) -> io::Result<Option<Self::Block>> {
         self.source.advance_in_span(target).await
     }
 }
@@ -186,13 +189,15 @@ mod tests {
             self.position as u64
         }
 
-        async fn next_block(&mut self) -> Option<Self::Block> {
-            let block = self.source.blocks.get(self.position)?;
+        async fn next_block(&mut self) -> io::Result<Option<Self::Block>> {
+            let Some(block) = self.source.blocks.get(self.position) else {
+                return Ok(None);
+            };
             self.position += 1;
-            Some(block)
+            Ok(Some(block))
         }
 
-        async fn advance(&mut self, target: DocId) -> Option<Self::Block> {
+        async fn advance(&mut self, target: DocId) -> io::Result<Option<Self::Block>> {
             if self.source.seek {
                 while let Some(block) = self.source.blocks.get(self.position) {
                     if PostingBlock::last(block) >= target {
@@ -224,8 +229,10 @@ mod tests {
             }
         }
 
-        async fn advance_in_span(&mut self, target: DocId) -> Option<Self::Block> {
-            let end = *self.source.span_ends.get(self.span_position() as usize)?;
+        async fn advance_in_span(&mut self, target: DocId) -> io::Result<Option<Self::Block>> {
+            let Some(&end) = self.source.span_ends.get(self.span_position() as usize) else {
+                return Ok(None);
+            };
             while self.position + 1 < end
                 && PostingBlock::last(&self.source.blocks[self.position]) < target
             {
@@ -235,12 +242,12 @@ mod tests {
         }
     }
 
-    fn ready<F: Future>(future: F) -> F::Output {
+    fn ready<T, F: Future<Output = io::Result<T>>>(future: F) -> T {
         match pin!(future)
             .as_mut()
             .poll(&mut Context::from_waker(Waker::noop()))
         {
-            Poll::Ready(value) => value,
+            Poll::Ready(value) => value.unwrap(),
             Poll::Pending => panic!("in-memory iterator should be ready immediately"),
         }
     }

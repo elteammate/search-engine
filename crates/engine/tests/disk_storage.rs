@@ -1,0 +1,265 @@
+use engine::index::builder::DiskIndexWriter;
+use engine::index::format::{BLOCK_SIZE, DOCS_PER_BLOCK};
+use engine::index::{
+    block::AdvanceDoc,
+    cursor::CursorExt,
+    ii::{PostingKind, PostingSource},
+};
+use std::{
+    io,
+    path::PathBuf,
+    sync::atomic::{AtomicU64, Ordering},
+};
+
+struct Temp(PathBuf);
+impl Temp {
+    fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let directory = std::env::temp_dir().join(format!(
+            "engine-disk-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        std::fs::create_dir(&directory).unwrap();
+        Self(directory.join("index.bin"))
+    }
+}
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(self.0.parent().unwrap());
+    }
+}
+fn run(future: impl Future<Output = ()>) {
+    monoio::RuntimeBuilder::<monoio::FusionDriver>::new()
+        .build()
+        .unwrap()
+        .block_on(future);
+}
+
+#[test]
+fn roundtrip_boundaries_metadata_and_independent_dyn_cursors() {
+    let path = Temp::new();
+    run(async {
+        let mut writer = DiskIndexWriter::create(&path.0).await.unwrap();
+        for n in [0, 1, 511, 512, 513, 1537] {
+            writer
+                .append(n.to_string(), (0..n).map(|i| i * 2))
+                .await
+                .unwrap();
+        }
+        writer.append("café/数字", [0, u64::MAX]).await.unwrap();
+        writer.finish().await.unwrap();
+        let index = engine::index::loader::open(&path.0).await.unwrap();
+        assert!(index.get("missing").is_none());
+        for n in [0u64, 1, 511, 512, 513, 1537] {
+            let key = n.to_string();
+            let metadata = index.get(&key).unwrap().metadata();
+            assert_eq!(metadata.key, key);
+            assert_eq!(metadata.num_docs, n);
+            assert_eq!(metadata.num_blocks, n.div_ceil(DOCS_PER_BLOCK as u64));
+            let PostingSource::DocId(source) = index.source(&key, PostingKind::DocId).unwrap();
+            let mut cursor = source.cursor();
+            let mut other = source.cursor();
+            let mut actual = Vec::new();
+            let mut buffer = [None; 77];
+            loop {
+                let count = cursor.next_n(&mut buffer).await.unwrap();
+                if count == 0 {
+                    break;
+                }
+                actual.extend(buffer[..count].iter().map(|v| v.unwrap()));
+            }
+            assert_eq!(actual, (0..n).map(|i| i * 2).collect::<Vec<_>>());
+            assert_eq!(other.next().await.unwrap(), (n > 0).then_some(0));
+            assert!(matches!(cursor.advance(0).await.unwrap(), AdvanceDoc::End));
+        }
+        let PostingSource::DocId(source) = index.source("café/数字", PostingKind::DocId).unwrap();
+        let mut cursor = source.cursor();
+        assert_eq!(cursor.next().await.unwrap(), Some(0));
+        assert_eq!(cursor.next().await.unwrap(), Some(u64::MAX));
+        assert_eq!(cursor.next().await.unwrap(), None);
+    });
+}
+
+#[test]
+fn seeks_cross_blocks_and_batch_resumption_preserves_targets() {
+    let path = Temp::new();
+    run(async {
+        let mut writer = DiskIndexWriter::create(&path.0).await.unwrap();
+        writer
+            .append("term", (0..1600).map(|i| i * 2))
+            .await
+            .unwrap();
+        writer.finish().await.unwrap();
+        let index = engine::index::loader::open(&path.0).await.unwrap();
+        let PostingSource::DocId(source) = index.source("term", PostingKind::DocId).unwrap();
+        let mut cursor = source.cursor();
+        let targets = [1023, 1024, 0, 2400, 9000, 0];
+        let mut results = std::array::from_fn::<_, 6, _>(|_| None);
+        let mut done = 0;
+        while done < targets.len() {
+            let count = cursor
+                .advance_batch(&targets[done..], &mut results[done..])
+                .await
+                .unwrap();
+            assert!(count > 0);
+            done += count;
+        }
+        assert!(matches!(results[0], Some(AdvanceDoc::NotFound(1024))));
+        assert!(matches!(results[1], Some(AdvanceDoc::Found(1024))));
+        assert!(matches!(results[2], Some(AdvanceDoc::NotFound(1024))));
+        assert!(matches!(results[3], Some(AdvanceDoc::Found(2400))));
+        assert!(matches!(results[4], Some(AdvanceDoc::End)));
+        assert!(matches!(results[5], Some(AdvanceDoc::End)));
+        let mut cursor = source.cursor();
+        assert!(matches!(
+            cursor.advance(2400).await.unwrap(),
+            AdvanceDoc::Found(2400)
+        ));
+        assert_eq!(cursor.next().await.unwrap(), Some(2400));
+    });
+}
+
+#[test]
+fn layout_reserves_blocks_and_places_directory_at_end() {
+    let path = Temp::new();
+    run(async {
+        let mut writer = DiskIndexWriter::create(&path.0).await.unwrap();
+        writer.append("empty", []).await.unwrap();
+        writer.append("one", [0x0102030405060708]).await.unwrap();
+        writer.finish().await.unwrap();
+    });
+    let bytes = std::fs::read(&path.0).unwrap();
+    assert_eq!(&bytes[..8], b"SEIDX001");
+    let offset = u64::from_le_bytes(bytes[16..24].try_into().unwrap()) as usize;
+    let length = u64::from_le_bytes(bytes[24..32].try_into().unwrap()) as usize;
+    assert_eq!(offset, BLOCK_SIZE * 3);
+    assert_eq!(offset + length, bytes.len());
+    assert!(bytes[BLOCK_SIZE..2 * BLOCK_SIZE].iter().all(|&b| b == 0));
+    assert_eq!(
+        &bytes[2 * BLOCK_SIZE..2 * BLOCK_SIZE + 8],
+        &[8, 7, 6, 5, 4, 3, 2, 1]
+    );
+}
+
+#[test]
+fn empty_index_and_writer_rejections() {
+    let path = Temp::new();
+    run(async {
+        DiskIndexWriter::create(&path.0)
+            .await
+            .unwrap()
+            .finish()
+            .await
+            .unwrap();
+        assert!(
+            engine::index::loader::open(&path.0)
+                .await
+                .unwrap()
+                .get("anything")
+                .is_none()
+        );
+        assert!(DiskIndexWriter::create(&path.0).await.is_err());
+    });
+    assert_eq!(std::fs::metadata(&path.0).unwrap().len(), BLOCK_SIZE as u64);
+    let path = Temp::new();
+    run(async {
+        let mut writer = DiskIndexWriter::create(&path.0).await.unwrap();
+        writer.append("one", [1]).await.unwrap();
+        assert!(writer.append("one", [2]).await.is_err());
+        assert!(writer.append("bad", [3, 3]).await.is_err());
+        assert!(writer.append("later", [4]).await.is_err());
+        assert!(writer.finish().await.is_err());
+        assert!(engine::index::loader::open(&path.0).await.is_err());
+    });
+}
+
+#[test]
+fn corrupt_headers_directories_and_payloads_are_rejected() {
+    let original = Temp::new();
+    run(async {
+        let mut writer = DiskIndexWriter::create(&original.0).await.unwrap();
+        writer.append("key", [1, 3]).await.unwrap();
+        writer.finish().await.unwrap();
+    });
+    let bytes = std::fs::read(&original.0).unwrap();
+    let directory = 2 * BLOCK_SIZE;
+    for at in [
+        0,
+        8,
+        12,
+        16,
+        24,
+        32,
+        40,
+        directory,
+        directory + 4,
+        directory + 8,
+        directory + 16,
+        directory + 25,
+        directory + 32,
+    ] {
+        let path = Temp::new();
+        let mut corrupted = bytes.clone();
+        corrupted[at] ^= 0x80;
+        std::fs::write(&path.0, corrupted).unwrap();
+        run(async {
+            assert!(
+                engine::index::loader::open(&path.0).await.is_err(),
+                "accepted corruption at {at}"
+            );
+        });
+    }
+    for at in [BLOCK_SIZE + 8, BLOCK_SIZE + 16] {
+        let path = Temp::new();
+        let mut corrupted = bytes.clone();
+        corrupted[at..at + 8].copy_from_slice(&1u64.to_le_bytes());
+        std::fs::write(&path.0, corrupted).unwrap();
+        run(async {
+            let index = engine::index::loader::open(&path.0).await.unwrap();
+            let PostingSource::DocId(source) = index.source("key", PostingKind::DocId).unwrap();
+            let mut cursor = source.cursor();
+            assert_eq!(
+                cursor.next().await.unwrap_err().kind(),
+                io::ErrorKind::InvalidData
+            );
+            // A failed cursor never masquerades as EOF, even when switching operations.
+            assert!(cursor.advance(0).await.is_err());
+        });
+    }
+    for length in [0, BLOCK_SIZE - 1, bytes.len() - 1] {
+        let path = Temp::new();
+        std::fs::write(&path.0, &bytes[..length]).unwrap();
+        run(async {
+            assert!(engine::index::loader::open(&path.0).await.is_err());
+        });
+    }
+}
+
+#[test]
+fn read_errors_propagate_through_dynamic_cursor_and_batches() {
+    let path = Temp::new();
+    run(async {
+        let mut writer = DiskIndexWriter::create(&path.0).await.unwrap();
+        writer.append("key", [1, 3]).await.unwrap();
+        writer.finish().await.unwrap();
+        let index = engine::index::loader::open(&path.0).await.unwrap();
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path.0)
+            .unwrap()
+            .set_len(BLOCK_SIZE as u64)
+            .unwrap();
+        let PostingSource::DocId(source) = index.source("key", PostingKind::DocId).unwrap();
+        let mut cursor = source.cursor();
+        assert_eq!(
+            cursor.next().await.unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+        assert_eq!(
+            cursor.next_n(&mut [None; 2]).await.unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
+        assert!(cursor.advance(3).await.is_err());
+    });
+}

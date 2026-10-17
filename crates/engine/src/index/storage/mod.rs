@@ -1,12 +1,13 @@
 use crate::{core::DocId, index::block::DocStep};
 
 pub mod ram;
+pub mod seq_docids;
 pub mod skip_list;
 
 /// A trait that represents a document stored somewhere with its additional
 /// metadata in that same place. This generalizes the way inverted index stores
 /// documents to support additional structures like coordinates.
-pub trait StoredDoc: Send + Sync {
+pub trait StoredDoc {
     type D: DocStep;
 
     fn doc(&self) -> DocId;

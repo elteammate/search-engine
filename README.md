@@ -41,6 +41,43 @@ cargo clippy --workspace --all-targets -- -D warnings
 python3 -m unittest discover -s scripts -p 'test_*.py'
 ```
 
+## Disk storage
+
+The experimental posting-list storage lives in
+`crates/engine/src/index/storage/seq_docids.rs`. It uses Monoio and can be exercised
+independently of the existing Tokio/Axum search UI:
+
+```sh
+# The destination must not already exist.
+cargo run -p engine --example disk_index -- /tmp/example-index.bin
+```
+
+`engine::index::builder::DiskIndexWriter::append(key, ids)` streams strictly increasing document IDs
+into 4 KiB blocks of little-endian u64 values (512 IDs per full block).
+Every list reserves at least one block, including empty lists. `finish()`
+appends the token directory, syncs the data, then writes and syncs the first
+block containing the format version and directory location. The exact version-1
+layout is documented in `engine::index::format`. File construction lives in
+`index::builder`, opening and directory validation in `index::loader`, and
+list operations in `index::storage::seq_docids`.
+
+`engine::index::loader::open()` loads the directory into an `InvertedIndex`; posting metadata
+includes its key. Sources retain the file and load blocks lazily through the
+existing dynamic cursor API. Asynchronous iterator and cursor operations return
+`io::Result`; in-memory block operations remain synchronous. Engine futures and
+cursors no longer require `Send`, so file-backed queries must stay on the
+Monoio runtime that opened the file. The example uses `FusionDriver`, which
+selects io_uring when available and otherwise uses Monoio's legacy driver.
+
+This first format supports sequential reads/seeks and block-sized skip spans,
+but does not yet persist a skip index or use compression. Skipping spans does
+no I/O; skipped blocks are not validated. It validates structure, bounds,
+ordering of read IDs, and padding, but has no
+checksums. Keys are UTF-8 strings (up to 1 MiB); the directory is limited to
+256 MiB and kept in RAM. Files are immutable after completion. WAL, online
+merging, crash recovery, and atomic generation publication are still future
+work; the writer must not be used to overwrite a live index.
+
 ## Data
 
 `data/` is gitignored. By default, the downloader streams the start of the

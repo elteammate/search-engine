@@ -26,23 +26,25 @@ impl PostingSource<'_> {
 
 /// Logical list metadata; physical offsets and codec details belong to the
 /// eventual file format. Counts are captured when the list is constructed.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PostingListMetadata {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PostingListMetadata<K> {
+    pub key: K,
     pub num_docs: u64,
     pub num_blocks: u64,
 }
 
 /// A posting source together with metadata describing its immutable snapshot.
 /// Replace the entry when publishing an updated list.
-pub struct PostingList<'a> {
-    metadata: PostingListMetadata,
+pub struct PostingList<'a, K> {
+    metadata: PostingListMetadata<K>,
     source: PostingSource<'a>,
 }
 
-impl<'a> PostingList<'a> {
-    pub fn new(source: PostingSource<'a>) -> Self {
+impl<'a, K> PostingList<'a, K> {
+    pub fn new(key: K, source: PostingSource<'a>) -> Self {
         let metadata = match &source {
             PostingSource::DocId(source) => PostingListMetadata {
+                key,
                 num_docs: source.num_docs(),
                 num_blocks: source.num_blocks(),
             },
@@ -50,7 +52,7 @@ impl<'a> PostingList<'a> {
         Self { metadata, source }
     }
 
-    pub fn metadata(&self) -> &PostingListMetadata {
+    pub fn metadata(&self) -> &PostingListMetadata<K> {
         &self.metadata
     }
 
@@ -63,7 +65,7 @@ impl<'a> PostingList<'a> {
 
 pub struct InvertedIndex<'a, K> {
     atom_map: HashMap<K, usize>,
-    posting_lists: Vec<PostingList<'a>>,
+    posting_lists: Vec<PostingList<'a, K>>,
 }
 
 impl<K> Default for InvertedIndex<'_, K> {
@@ -75,18 +77,19 @@ impl<K> Default for InvertedIndex<'_, K> {
     }
 }
 
-impl<'a, K: Eq + Hash> InvertedIndex<'a, K> {
+impl<'a, K: Eq + Hash + Clone> InvertedIndex<'a, K> {
     /// Add a list, or replace an existing token's list without changing its slot.
-    pub fn insert(&mut self, token: K, list: PostingList<'a>) -> Option<PostingList<'a>> {
-        if let Some(&slot) = self.atom_map.get(&token) {
+    pub fn insert(&mut self, list: PostingList<'a, K>) -> Option<PostingList<'a, K>> {
+        if let Some(&slot) = self.atom_map.get(&list.metadata.key) {
             return Some(std::mem::replace(&mut self.posting_lists[slot], list));
         }
-        self.atom_map.insert(token, self.posting_lists.len());
+        self.atom_map
+            .insert(list.metadata.key.clone(), self.posting_lists.len());
         self.posting_lists.push(list);
         None
     }
 
-    pub fn get<Q: Eq + Hash + ?Sized>(&self, token: &Q) -> Option<&PostingList<'a>>
+    pub fn get<Q: Eq + Hash + ?Sized>(&self, token: &Q) -> Option<&PostingList<'a, K>>
     where
         K: Borrow<Q>,
     {
@@ -117,17 +120,18 @@ mod tests {
     fn typed_lookup_preserves_owned_and_borrowed_sources_and_metadata() {
         let docs: Vec<DocId> = vec![2, 4];
         let mut index = InvertedIndex::default();
-        index.insert(
+        index.insert(PostingList::new(
             "owned".to_string(),
-            PostingList::new(PostingSource::DocId(Box::new(OwnedBlock(vec![1, 3, 5])))),
-        );
-        index.insert(
+            PostingSource::DocId(Box::new(OwnedBlock(vec![1, 3, 5]))),
+        ));
+        index.insert(PostingList::new(
             "borrowed".to_string(),
-            PostingList::new(PostingSource::DocId(Box::new(docs.as_slice()))),
-        );
+            PostingSource::DocId(Box::new(docs.as_slice())),
+        ));
         assert_eq!(
             *index.get("owned").unwrap().metadata(),
             PostingListMetadata {
+                key: "owned".to_string(),
                 num_docs: 3,
                 num_blocks: 1
             }
@@ -142,7 +146,7 @@ mod tests {
             std::pin::pin!(future)
                 .as_mut()
                 .poll(&mut Context::from_waker(Waker::noop())),
-            Poll::Ready(2)
+            Poll::Ready(Ok(2))
         ));
         assert_eq!(out, [Some(2), Some(4), None]);
     }
@@ -150,9 +154,10 @@ mod tests {
     #[test]
     fn replacement_updates_source_and_metadata_without_leaking_slots() {
         let mut index = InvertedIndex::default();
-        let list = |docs| PostingList::new(PostingSource::DocId(Box::new(OwnedBlock(docs))));
-        assert!(index.insert("token", list(vec![1])).is_none());
-        let previous = index.insert("token", list(vec![2, 4])).unwrap();
+        let list =
+            |docs| PostingList::new("token", PostingSource::DocId(Box::new(OwnedBlock(docs))));
+        assert!(index.insert(list(vec![1])).is_none());
+        let previous = index.insert(list(vec![2, 4])).unwrap();
         assert_eq!(previous.metadata().num_docs, 1);
         assert_eq!(index.get("token").unwrap().metadata().num_docs, 2);
         assert_eq!(index.posting_lists.len(), 1);

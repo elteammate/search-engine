@@ -7,18 +7,19 @@ use engine::{
         source::{PostingIter, PostingIterSkipSpans, PostingSource},
     },
 };
+use std::io;
 use std::{
     future::Future,
     pin::Pin,
     task::{Context, Poll, Waker},
 };
 
-fn ready<F: Future>(future: F) -> F::Output {
+fn ready<T, F: Future<Output = io::Result<T>>>(future: F) -> T {
     match std::pin::pin!(future)
         .as_mut()
         .poll(&mut Context::from_waker(Waker::noop()))
     {
-        Poll::Ready(value) => value,
+        Poll::Ready(value) => value.unwrap(),
         Poll::Pending => panic!("unexpected pending operation"),
     }
 }
@@ -76,34 +77,34 @@ fn dyn_source_cursor_batches_keep_positioned_documents_unread() {
 struct BatchOnly;
 impl Cursor for BatchOnly {
     type D = DocId;
-    fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<DocId>> {
+    fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<Option<DocId>>> {
         panic!("scalar dispatch")
     }
     fn poll_advance(
         self: Pin<&mut Self>,
         _: &mut Context<'_>,
         _: DocId,
-    ) -> Poll<AdvanceDoc<DocId>> {
+    ) -> Poll<io::Result<AdvanceDoc<DocId>>> {
         panic!("scalar dispatch")
     }
     fn poll_next_n(
         self: Pin<&mut Self>,
         _: &mut Context<'_>,
         out: &mut [Option<DocId>],
-    ) -> Poll<usize> {
+    ) -> Poll<io::Result<usize>> {
         out.fill(Some(7));
-        Poll::Ready(out.len())
+        Poll::Ready(Ok(out.len()))
     }
     fn poll_advance_batch(
         self: Pin<&mut Self>,
         _: &mut Context<'_>,
         targets: &[DocId],
         out: &mut [Option<AdvanceDoc<DocId>>],
-    ) -> Poll<usize> {
+    ) -> Poll<io::Result<usize>> {
         for (&target, slot) in targets.iter().zip(out.iter_mut()) {
             *slot = Some(AdvanceDoc::Found(target));
         }
-        Poll::Ready(targets.len().min(out.len()))
+        Poll::Ready(Ok(targets.len().min(out.len())))
     }
 }
 
@@ -131,20 +132,23 @@ struct Pausing {
 }
 impl Cursor for Pausing {
     type D = DocId;
-    fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<DocId>> {
+    fn poll_next(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<io::Result<Option<DocId>>> {
         self.calls += 1;
         if self.calls == 2 {
             cx.waker().wake_by_ref();
             Poll::Pending
         } else {
-            Poll::Ready(Some(self.calls as u64))
+            Poll::Ready(Ok(Some(self.calls as u64)))
         }
     }
     fn poll_advance(
         mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
         target: DocId,
-    ) -> Poll<AdvanceDoc<DocId>> {
+    ) -> Poll<io::Result<AdvanceDoc<DocId>>> {
         if let Some(pending) = self.pending_target.take() {
             assert_eq!(pending, target);
         }
@@ -154,7 +158,7 @@ impl Cursor for Pausing {
             cx.waker().wake_by_ref();
             Poll::Pending
         } else {
-            Poll::Ready(AdvanceDoc::Found(target))
+            Poll::Ready(Ok(AdvanceDoc::Found(target)))
         }
     }
 }
