@@ -37,7 +37,7 @@ fn measure<T: Tracer + 'static>(
                 break;
             }
             for value in &out[..n] {
-                sum = sum.wrapping_add(black_box(value.unwrap()));
+                sum = sum.wrapping_add(black_box(value.unwrap().get()));
             }
         }
         drop(executor);
@@ -52,8 +52,13 @@ fn main() {
         .nth(1)
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(200_000);
-    let a: Vec<_> = (0..n).collect();
-    let b: Vec<_> = (0..n).step_by(2).collect();
+    let a: Vec<_> = (1..=n)
+        .map(|id| engine::core::DocId::new(id).unwrap())
+        .collect();
+    let b: Vec<_> = (1..=n)
+        .step_by(2)
+        .map(|id| engine::core::DocId::new(id).unwrap())
+        .collect();
     let mut index = InvertedIndex::default();
     for (key, docs) in [("a", a.as_slice()), ("b", b.as_slice())] {
         index.insert(PostingList::new(

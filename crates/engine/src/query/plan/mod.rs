@@ -1,5 +1,6 @@
 //! Bind a logical DAG to posting sources using directory metadata only.
 
+use super::limits::MAX_EXECUTION_CURSORS;
 use super::{
     DocumentField, Node, NodeId, PostingProperties, QueryDag,
     trace::{NodeSnapshot, OperationSnapshot, PlanSnapshot, PlannerEvent, TRACE_VERSION},
@@ -18,17 +19,17 @@ use std::{collections::HashMap, fmt};
 /// Field namespaces backed by separate inverted indexes (and optionally files).
 /// Borrowing prevents replacing those indexes while a bound plan is in use.
 #[derive(Default)]
-pub struct Catalog<'index, 'data> {
-    fields: HashMap<DocumentField, &'index InvertedIndex<'data, String>>,
+pub struct Catalog<'index> {
+    fields: HashMap<DocumentField, &'index InvertedIndex<'index, String>>,
 }
-impl<'index, 'data> Catalog<'index, 'data> {
+impl<'index> Catalog<'index> {
     pub fn new() -> Self {
         Self::default()
     }
     pub fn insert(
         &mut self,
         field: impl Into<DocumentField>,
-        index: &'index InvertedIndex<'data, String>,
+        index: &'index InvertedIndex<'index, String>,
     ) {
         self.fields.insert(field.into(), index);
     }
@@ -36,7 +37,7 @@ impl<'index, 'data> Catalog<'index, 'data> {
         &self,
         field: &DocumentField,
         term: &str,
-    ) -> Result<Option<&'index PostingList<'data, String>>, PlanError> {
+    ) -> Result<Option<&'index PostingList<'index, String>>, PlanError> {
         let index = self
             .fields
             .get(field)
@@ -63,7 +64,10 @@ impl fmt::Display for PlanError {
             ),
             Self::NestedLimit => f.write_str("limit is only supported at the query root"),
             Self::TooManyCursors => {
-                f.write_str("query expands to more than 16384 execution cursors")
+                write!(
+                    f,
+                    "query expands to more than {MAX_EXECUTION_CURSORS} execution cursors"
+                )
             }
         }
     }
@@ -158,7 +162,7 @@ impl<'index> Plan<'index> {
 /// with the smaller estimated child. No posting reads or cursors are created.
 pub fn plan<'index>(
     query: &QueryDag,
-    catalog: &Catalog<'index, '_>,
+    catalog: &Catalog<'index>,
 ) -> Result<Plan<'index>, PlanError> {
     plan_traced(query, catalog, &NoopTracer)
 }
@@ -167,20 +171,20 @@ pub fn plan<'index>(
 /// choices and final plan. This does not open cursors or read posting data.
 pub fn plan_traced<'index, T: Tracer>(
     query: &QueryDag,
-    catalog: &Catalog<'index, '_>,
+    catalog: &Catalog<'index>,
     tracer: &T,
 ) -> Result<Plan<'index>, PlanError> {
     let trace = tracer.span("plan");
     trace.record(|| PlannerEvent::PlanningStarted {
         version: TRACE_VERSION,
         query: query.clone(),
-        max_cursors: 16384,
+        max_cursors: MAX_EXECUTION_CURSORS,
     });
     let result = (|| {
         let mut nodes = Vec::new();
         let mut memo = vec![None; query.nodes.len()];
         let root = compile(query.root, query, catalog, &mut nodes, &mut memo, &trace)?;
-        if nodes[root].expanded_nodes > 16384 {
+        if nodes[root].expanded_nodes > MAX_EXECUTION_CURSORS {
             return Err(PlanError::TooManyCursors);
         }
         Ok(Plan { nodes, root })
@@ -199,7 +203,7 @@ pub fn plan_traced<'index, T: Tracer>(
 fn compile<'index, T: Tracer>(
     id: NodeId,
     query: &QueryDag,
-    catalog: &Catalog<'index, '_>,
+    catalog: &Catalog<'index>,
     nodes: &mut Vec<PlanNode<'index>>,
     memo: &mut [Option<usize>],
     trace: &T,

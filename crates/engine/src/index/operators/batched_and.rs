@@ -40,7 +40,7 @@ impl<L: Cursor<D = DocId> + Unpin, R: Cursor<D = DocId> + Unpin> BatchedAnd<L, R
             head: 0,
             probed: 0,
             reading: false,
-            floor: 0,
+            floor: DocId::MIN,
             seeking: None,
             ended: false,
             failure: None,
@@ -64,7 +64,7 @@ impl<L: Cursor<D = DocId> + Unpin, R: Cursor<D = DocId> + Unpin> BatchedAnd<L, R
         self.head = 0;
         loop {
             if self.targets.is_empty() {
-                if !self.reading && (self.floor > 0 || self.seeking.is_some()) {
+                if !self.reading && (self.floor > DocId::MIN || self.seeking.is_some()) {
                     let target = *self.seeking.get_or_insert(self.floor);
                     let result =
                         match self.scalar.strategy {
@@ -136,6 +136,14 @@ impl<L: Cursor<D = DocId> + Unpin, R: Cursor<D = DocId> + Unpin> BatchedAnd<L, R
 }
 impl<L: Cursor<D = DocId> + Unpin, R: Cursor<D = DocId> + Unpin> Cursor for BatchedAnd<L, R> {
     type D = DocId;
+    fn poll_peek(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>> {
+        let this = self.get_mut();
+        if this.scalar.strategy == AndStrategy::Leapfrog {
+            return Pin::new(&mut this.scalar).poll_peek(cx);
+        }
+        std::task::ready!(this.fill(cx, 1))?;
+        Poll::Ready(Ok(this.matches.get(this.head).copied()))
+    }
     fn poll_next_n(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,

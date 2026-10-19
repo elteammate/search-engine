@@ -48,6 +48,10 @@ impl<S: PostingSource + ?Sized> DynPostingSource for S {
 }
 
 #[cfg(test)]
+const fn d(value: u64) -> crate::core::DocId {
+    crate::core::DocId::new(value).unwrap()
+}
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::{
@@ -113,10 +117,13 @@ mod tests {
 
     #[test]
     fn mixed_sources_preserve_counts_borrows_and_independent_seekable_cursors() {
-        let docs: Vec<DocId> = vec![1, 3, 5];
+        let docs: Vec<DocId> = vec![d(1), d(3), d(5)];
         let sources: Vec<Box<dyn DynPostingSource<D = DocId> + '_>> = vec![
             Box::new(docs.as_slice()),
-            Box::new(SharedBlocks(vec![Arc::from([1, 3]), Arc::from([5])])),
+            Box::new(SharedBlocks(vec![
+                Arc::from([d(1), d(3)]),
+                Arc::from([d(5)]),
+            ])),
             Box::new(SharedBlocks(vec![])),
         ];
         for (i, source) in sources[..2].iter().enumerate() {
@@ -124,31 +131,35 @@ mod tests {
             assert_eq!(source.num_blocks(), i as u64 + 1);
             let mut first = source.cursor();
             let mut second = source.cursor();
-            assert!(matches!(ready(first.advance(4)), AdvanceDoc::NotFound(5)));
-            assert_eq!(ready(second.next()), Some(1));
-            assert!(matches!(ready(first.advance(5)), AdvanceDoc::Found(5)));
-            assert_eq!(ready(first.next()), Some(5));
+            assert!(
+                matches!(ready(first.advance(d(4))), AdvanceDoc::NotFound(doc0) if doc0.get() == d(5).get())
+            );
+            assert_eq!(ready(second.next()), Some(d(1)));
+            assert!(
+                matches!(ready(first.advance(d(5))), AdvanceDoc::Found(doc0) if doc0.get() == d(5).get())
+            );
+            assert_eq!(ready(first.next()), Some(d(5)));
             assert_eq!(ready(first.next()), None);
-            assert!(matches!(ready(first.advance(0)), AdvanceDoc::End));
-            assert_eq!(ready(second.next()), Some(3));
-            assert_eq!(ready(second.next()), Some(5));
+            assert!(matches!(ready(first.advance(d(1))), AdvanceDoc::End));
+            assert_eq!(ready(second.next()), Some(d(3)));
+            assert_eq!(ready(second.next()), Some(d(5)));
             assert_eq!(ready(second.next()), None);
-            assert_eq!(ready(source.cursor().next()), Some(1));
+            assert_eq!(ready(source.cursor().next()), Some(d(1)));
         }
         assert_eq!((sources[2].num_docs(), sources[2].num_blocks()), (0, 0));
         let mut empty = sources[2].cursor();
         assert_eq!(ready(empty.next()), None);
-        assert!(matches!(ready(empty.advance(0)), AdvanceDoc::End));
+        assert!(matches!(ready(empty.advance(d(1))), AdvanceDoc::End));
     }
 
     #[test]
     fn dropping_erased_cursor_releases_its_loaded_handle() {
-        let block: Arc<[DocId]> = Arc::from([1, 3]);
+        let block: Arc<[DocId]> = Arc::from([d(1), d(3)]);
         let source: Box<dyn DynPostingSource<D = DocId> + Send + Sync> =
             Box::new(SharedBlocks(vec![block.clone()]));
         assert_eq!(Arc::strong_count(&block), 2);
         let mut cursor = source.cursor();
-        assert_eq!(ready(cursor.next()), Some(1));
+        assert_eq!(ready(cursor.next()), Some(d(1)));
         assert_eq!(Arc::strong_count(&block), 3);
         drop(cursor);
         assert_eq!(Arc::strong_count(&block), 2);

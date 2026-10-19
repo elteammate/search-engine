@@ -60,11 +60,26 @@ fn run(
             let title_path = directory.join("title.bin");
             let content_path = directory.join("content.bin");
             let mut title = DiskIndexWriter::create(&title_path).await?;
-            title.append("rust", [1, 3, 5, 1000]).await?;
+            title
+                .append(
+                    "rust",
+                    [1, 3, 5, 1000].map(|id| engine::core::DocId::new(id).unwrap()),
+                )
+                .await?;
             title.finish().await?;
             let mut content = DiskIndexWriter::create(&content_path).await?;
-            content.append("rust", [2, 3, 9]).await?;
-            content.append("search", [3, 5, 9, 1000]).await?;
+            content
+                .append(
+                    "rust",
+                    [2, 3, 9].map(|id| engine::core::DocId::new(id).unwrap()),
+                )
+                .await?;
+            content
+                .append(
+                    "search",
+                    [3, 5, 9, 1000].map(|id| engine::core::DocId::new(id).unwrap()),
+                )
+                .await?;
             content.finish().await?;
 
             // Open every field index once, outside query evaluation and execution.

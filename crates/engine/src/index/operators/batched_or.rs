@@ -77,6 +77,7 @@ impl<C: Cursor<D = DocId> + Unpin> Input<C> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Operation {
     Next,
+    Peek,
     Advance(DocId),
 }
 /// Bounded, reusable input buffers; seeking leaves the selected DocId unread.
@@ -160,6 +161,20 @@ impl<L: Cursor<D = DocId> + Unpin, R: Cursor<D = DocId> + Unpin> BatchedOr<L, R>
 }
 impl<L: Cursor<D = DocId> + Unpin, R: Cursor<D = DocId> + Unpin> Cursor for BatchedOr<L, R> {
     type D = DocId;
+    fn poll_peek(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>> {
+        let this = self.get_mut();
+        this.begin(Operation::Peek)?;
+        let result = (|| {
+            std::task::ready!(this.lhs.fill(cx, 1))?;
+            std::task::ready!(this.rhs.fill(cx, 1))?;
+            Poll::Ready(Ok(match (this.lhs.peek(), this.rhs.peek()) {
+                (Some(l), Some(r)) => Some(l.min(r)),
+                (l, r) => l.or(r),
+            }))
+        })();
+        this.finish(&result);
+        result
+    }
     fn poll_next_n(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,

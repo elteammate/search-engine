@@ -15,6 +15,7 @@ use super::{
     QueryDag,
     plan::{Plan, PlanOperation},
 };
+use crate::core::DocId;
 use crate::{
     index::{block::AdvanceDoc, operators::AndStrategy},
     tracing::Tracer,
@@ -137,26 +138,27 @@ pub enum PlannerEvent {
 #[serde(tag = "operation", rename_all = "snake_case")]
 pub enum Request {
     Next,
+    Peek,
     Advance {
-        target: u64,
+        target: DocId,
     },
     NextBatch {
-        before: Vec<Option<u64>>,
+        before: Vec<Option<DocId>>,
     },
     AdvanceBatch {
-        targets: Vec<u64>,
+        targets: Vec<DocId>,
         before: Vec<Option<AdvanceSnapshot>>,
     },
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "result", content = "doc", rename_all = "snake_case")]
 pub enum AdvanceSnapshot {
-    Found(u64),
-    NotFound(u64),
+    Found(DocId),
+    NotFound(DocId),
     End,
 }
-impl From<&AdvanceDoc<u64>> for AdvanceSnapshot {
-    fn from(result: &AdvanceDoc<u64>) -> Self {
+impl From<&AdvanceDoc<DocId>> for AdvanceSnapshot {
+    fn from(result: &AdvanceDoc<DocId>) -> Self {
         match result {
             AdvanceDoc::Found(doc) => Self::Found(*doc),
             AdvanceDoc::NotFound(doc) => Self::NotFound(*doc),
@@ -198,15 +200,18 @@ impl<T> Completion<T> {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "operation", rename_all = "snake_case")]
 pub enum Outcome {
+    Peek {
+        completion: Completion<Option<DocId>>,
+    },
     Next {
-        completion: Completion<Option<u64>>,
+        completion: Completion<Option<DocId>>,
     },
     Advance {
         completion: Completion<AdvanceSnapshot>,
     },
     NextBatch {
         completion: Completion<usize>,
-        after: Vec<Option<u64>>,
+        after: Vec<Option<DocId>>,
     },
     AdvanceBatch {
         completion: Completion<usize>,
@@ -286,12 +291,12 @@ pub(crate) struct Omitted {
 pub(crate) struct BatchInput<'a> {
     operation: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
-    before: Option<&'a [Option<u64>]>,
+    before: Option<&'a [Option<DocId>]>,
     #[serde(flatten)]
     omitted: Option<Omitted>,
 }
 impl<'a> BatchInput<'a> {
-    pub fn new(out: &'a [Option<u64>], full: bool) -> Self {
+    pub fn new(out: &'a [Option<DocId>], full: bool) -> Self {
         Self {
             operation: "next_batch",
             before: full.then_some(out),
@@ -307,12 +312,12 @@ pub(crate) struct BatchOutput<'a> {
     operation: &'static str,
     completion: Completion<usize>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    after: Option<&'a [Option<u64>]>,
+    after: Option<&'a [Option<DocId>]>,
     #[serde(flatten)]
     omitted: Option<Omitted>,
 }
 impl<'a> BatchOutput<'a> {
-    pub fn new(result: &Poll<io::Result<usize>>, out: &'a [Option<u64>], full: bool) -> Self {
+    pub fn new(result: &Poll<io::Result<usize>>, out: &'a [Option<DocId>], full: bool) -> Self {
         Self {
             operation: "next_batch",
             completion: Completion::from_poll(result, |n| *n),
@@ -324,7 +329,7 @@ impl<'a> BatchOutput<'a> {
         }
     }
 }
-pub(crate) struct AdvanceBuffer<'a>(&'a [Option<AdvanceDoc<u64>>]);
+pub(crate) struct AdvanceBuffer<'a>(&'a [Option<AdvanceDoc<DocId>>]);
 impl std::fmt::Debug for AdvanceBuffer<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_list()
@@ -340,14 +345,14 @@ impl Serialize for AdvanceBuffer<'_> {
 #[derive(Debug, Serialize)]
 pub(crate) struct AdvanceInput<'a> {
     operation: &'static str,
-    targets: &'a [u64],
+    targets: &'a [DocId],
     #[serde(skip_serializing_if = "Option::is_none")]
     before: Option<AdvanceBuffer<'a>>,
     #[serde(flatten)]
     omitted: Option<Omitted>,
 }
 impl<'a> AdvanceInput<'a> {
-    pub fn new(targets: &'a [u64], out: &'a [Option<AdvanceDoc<u64>>], full: bool) -> Self {
+    pub fn new(targets: &'a [DocId], out: &'a [Option<AdvanceDoc<DocId>>], full: bool) -> Self {
         Self {
             operation: "advance_batch",
             targets,
@@ -371,7 +376,7 @@ pub(crate) struct AdvanceOutput<'a> {
 impl<'a> AdvanceOutput<'a> {
     pub fn new(
         result: &Poll<io::Result<usize>>,
-        out: &'a [Option<AdvanceDoc<u64>>],
+        out: &'a [Option<AdvanceDoc<DocId>>],
         full: bool,
     ) -> Self {
         Self {
@@ -465,11 +470,15 @@ impl<T: Tracer> Drop for RequestGuard<T> {
 }
 
 #[cfg(test)]
+const fn d(value: u64) -> crate::core::DocId {
+    crate::core::DocId::new(value).unwrap()
+}
+#[cfg(test)]
 mod batch_wire_tests {
     use super::*;
     #[test]
     fn borrowed_batches_preserve_full_wire_format_and_omit_trace_buffers() {
-        let out = [Some(0), Some(u64::MAX), None];
+        let out = [Some(d(1)), Some(d(u64::MAX)), None];
         assert_eq!(
             serde_json::to_value(BatchInput::new(&out, true)).unwrap(),
             serde_json::to_value(Request::NextBatch {
@@ -491,8 +500,8 @@ mod batch_wire_tests {
         assert_eq!(light["buffer_len"], 3);
         assert_eq!(light["payload_omitted"], true);
         let advances = [
-            Some(AdvanceDoc::Found(u64::MAX)),
-            Some(AdvanceDoc::NotFound(5)),
+            Some(AdvanceDoc::Found(d(u64::MAX))),
+            Some(AdvanceDoc::NotFound(d(5))),
             Some(AdvanceDoc::End),
             None,
         ];
@@ -501,9 +510,10 @@ mod batch_wire_tests {
             .map(|v| v.as_ref().map(AdvanceSnapshot::from))
             .collect();
         assert_eq!(
-            serde_json::to_value(AdvanceInput::new(&[1, 2], &advances, true)).unwrap(),
+            serde_json::to_value(AdvanceInput::new(&const { [d(1), d(2)] }, &advances, true))
+                .unwrap(),
             serde_json::to_value(Request::AdvanceBatch {
-                targets: vec![1, 2],
+                targets: vec![d(1), d(2)],
                 before: snapshot.clone()
             })
             .unwrap()

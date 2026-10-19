@@ -1,5 +1,6 @@
 //! Rhai runs only while building a query; no script is invoked per document.
 
+use super::limits::*;
 use super::{PostingProperties, Query, QueryDag, QueryDraft};
 use crate::tracing::{NoopTracer, Tracer};
 use rhai::{Engine, EvalAltResult, INT, ImmutableString, Scope};
@@ -31,19 +32,19 @@ pub fn evaluate_traced<T: Tracer>(
 }
 
 fn evaluate_inner(script: &str) -> Result<QueryDag, Box<EvalAltResult>> {
-    if script.len() > 256 * 1024 {
-        return Err("query script exceeds 256 KiB".into());
+    if script.len() > MAX_SCRIPT_BYTES {
+        return Err(format!("query script exceeds {MAX_SCRIPT_BYTES} bytes").into());
     }
     let draft = QueryDraft::new();
     let mut engine = Engine::new();
-    engine.set_max_operations(100_000);
-    engine.set_max_expr_depths(64, 64);
-    engine.set_max_call_levels(32);
-    engine.set_max_string_size(64 * 1024);
-    engine.set_max_array_size(4096);
-    engine.set_max_map_size(1024);
-    engine.set_max_variables(1024);
-    engine.set_max_functions(128);
+    engine.set_max_operations(MAX_SCRIPT_OPERATIONS);
+    engine.set_max_expr_depths(MAX_EXPRESSION_DEPTH, MAX_EXPRESSION_DEPTH);
+    engine.set_max_call_levels(MAX_CALL_DEPTH);
+    engine.set_max_string_size(MAX_STRING_BYTES);
+    engine.set_max_array_size(MAX_ARRAY_ITEMS);
+    engine.set_max_map_size(MAX_MAP_ITEMS);
+    engine.set_max_variables(MAX_VARIABLES);
+    engine.set_max_functions(MAX_FUNCTIONS);
     engine.register_type_with_name::<Query>("Query");
     let loads = draft.clone();
     engine.register_fn(

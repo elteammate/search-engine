@@ -141,6 +141,10 @@ where
 }
 
 #[cfg(test)]
+const fn d(value: u64) -> crate::core::DocId {
+    crate::core::DocId::new(value).unwrap()
+}
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::index::block::PostingBlock;
@@ -270,14 +274,14 @@ mod tests {
     fn sample_source() -> TestSource<'static> {
         TestSource {
             blocks: vec![
-                &[1, 3],
-                &[5, 7],
-                &[10, 13],
-                &[16, 18],
-                &[20, 23],
-                &[27, 29],
-                &[32, 35],
-                &[39, 41],
+                &const { [d(1), d(3)] },
+                &const { [d(5), d(7)] },
+                &const { [d(10), d(13)] },
+                &const { [d(16), d(18)] },
+                &const { [d(20), d(23)] },
+                &const { [d(27), d(29)] },
+                &const { [d(32), d(35)] },
+                &const { [d(39), d(41)] },
             ],
             span_ends: vec![2, 3, 5, 6, 8],
             block_size: 2,
@@ -308,17 +312,17 @@ mod tests {
         for seek in [false, true] {
             let storage = SkipListStorage::new(&source, index(&ends, seek));
             for prefix in 0..=storage.source.blocks.len() {
-                for target in 0..=44 {
+                for target in 1..=44 {
                     let mut iter = storage.posting_iter();
                     for _ in 0..prefix {
                         ready(iter.next_block()).unwrap();
                     }
                     // Repeat and decrease targets as well as moving forwards.
-                    for target in [target, target, target / 2, 44] {
+                    for target in [target, target, (target / 2).max(1), 44] {
                         let start = iter.block_position() as usize;
                         let expected = (start..storage.source.blocks.len())
-                            .find(|&i| PostingBlock::last(&storage.source.blocks[i]) >= target);
-                        let block = ready(iter.advance(target));
+                            .find(|&i| PostingBlock::last(&storage.source.blocks[i]) >= d(target));
+                        let block = ready(iter.advance(d(target)));
                         assert_eq!(block.copied(), expected.map(|i| storage.source.blocks[i]));
                         let position = expected.map_or(storage.source.blocks.len(), |i| i + 1);
                         assert_eq!(iter.block_position(), position as u64);
@@ -353,26 +357,35 @@ mod tests {
             assert_eq!((iter.block_position(), iter.span_position()), (1, 0));
             iter.skip_spans(1);
             assert_eq!((iter.block_position(), iter.span_position()), (2, 1));
-            let found = ready(iter.advance(18)).unwrap();
-            assert_eq!(*found, &[16, 18]);
+            let found = ready(iter.advance(d(18))).unwrap();
+            assert_eq!(*found, &const { [d(16), d(18)] });
             assert_eq!((iter.block_position(), iter.span_position()), (4, 2));
             // Even a target beyond this span must return its final block.
-            assert_eq!(*ready(iter.advance_in_span(100)).unwrap(), &[20, 23]);
+            assert_eq!(
+                *ready(iter.advance_in_span(d(100))).unwrap(),
+                &const { [d(20), d(23)] }
+            );
             assert_eq!((iter.block_position(), iter.span_position()), (5, 3));
-            assert_eq!(*ready(iter.next_block()).unwrap(), &[27, 29]);
+            assert_eq!(
+                *ready(iter.next_block()).unwrap(),
+                &const { [d(27), d(29)] }
+            );
             assert_eq!((iter.block_position(), iter.span_position()), (6, 4));
-            assert_eq!(*ready(iter.advance(0)).unwrap(), &[32, 35]);
+            assert_eq!(
+                *ready(iter.advance(d(1))).unwrap(),
+                &const { [d(32), d(35)] }
+            );
             assert_eq!((iter.block_position(), iter.span_position()), (7, 4));
             iter.skip_spans(u64::MAX);
             assert_eq!((iter.block_position(), iter.span_position()), (8, 5));
             assert!(ready(iter.next_block()).is_none());
-            assert!(ready(iter.advance(0)).is_none());
-            assert!(ready(iter.advance_in_span(0)).is_none());
+            assert!(ready(iter.advance(d(1))).is_none());
+            assert!(ready(iter.advance_in_span(d(1))).is_none());
             assert_eq!((iter.block_position(), iter.span_position()), (8, 5));
             (first, found)
         };
-        assert_eq!(*returned.0, &[1, 3]);
-        assert_eq!(*returned.1, &[16, 18]);
+        assert_eq!(*returned.0, &const { [d(1), d(3)] });
+        assert_eq!(*returned.1, &const { [d(16), d(18)] });
     }
 
     #[test]
@@ -380,7 +393,7 @@ mod tests {
         let source = index(&[], true);
         let storage = SkipListStorage::new(&source, index(&[], true));
         let mut iter = storage.posting_iter();
-        assert!(ready(iter.advance(0)).is_none());
+        assert!(ready(iter.advance(d(1))).is_none());
         assert!(ready(iter.next_block()).is_none());
         iter.skip_spans(u64::MAX);
         assert_eq!((iter.block_position(), iter.span_position()), (0, 0));

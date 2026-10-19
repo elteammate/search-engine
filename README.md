@@ -149,9 +149,10 @@ cargo run -p engine --example disk_index -- /tmp/example-index.bin
 
 `engine::index::builder::DiskIndexWriter::append(key, ids)` streams strictly increasing document IDs
 into 4 KiB blocks of little-endian u64 values (512 IDs per full block).
+Document IDs use `NonZeroU64`; zero is reserved for padding.
 Every list reserves at least one block, including empty lists. `finish()`
 appends the token directory, syncs the data, then writes and syncs the first
-block containing the format version and directory location. The exact version-1
+block containing the format version and directory location. The exact version-2
 layout is documented in `engine::index::format`. File construction lives in
 `index::builder`, opening and directory validation in `index::loader`, and
 list operations in `index::storage::seq_docids`.
@@ -311,15 +312,5 @@ with the sequential disk source; a seek selects the first block whose maximum
 is at least the target, without reading earlier blocks. Single-block lists need
 no extra index. The storage cost is eight bytes per indexed 4 KiB block.
 
-Version 1 files remain readable. Add skip support without rewriting postings:
-
-```sh
-cargo run --release -p engine --example build_skip_index -- /path/to/index/*.bin
-```
-
-This creates `.bin.skips` sidecars for legacy files and leaves v2 files alone.
-The loader automatically uses sidecars when present. Each sidecar records source
-size, modification time, and a directory fingerprint; mismatches are rejected.
-The builder refuses to overwrite an existing sidecar and publishes only a
-complete file. Files and sidecars must remain immutable while an index is open.
-Existing v1 files without sidecars retain sequential seeks.
+Only version 2 posting files are supported. Rebuild older indexes; legacy
+skip sidecars are no longer read. Posting files must remain immutable while open.

@@ -2,6 +2,7 @@ use super::{
     AdvanceInput, AdvanceOutput, AdvanceSnapshot, BatchInput, BatchOutput, Completion,
     CursorPollEvent, CursorReturnedEvent, ExecutionEvent, Outcome, Request,
 };
+use crate::core::DocId;
 use crate::{
     index::{block::AdvanceDoc, cursor::Cursor},
     tracing::Tracer,
@@ -14,7 +15,7 @@ use std::{
 };
 
 pub(crate) struct TracedCursor<'a, T: Tracer> {
-    inner: Pin<Box<dyn Cursor<D = u64> + 'a>>,
+    inner: Pin<Box<dyn Cursor<D = DocId> + 'a>>,
     trace: T,
     id: u64,
     poll: u64,
@@ -24,7 +25,7 @@ pub(crate) struct TracedCursor<'a, T: Tracer> {
 // pinned behind its owned handle.
 impl<T: Tracer> Unpin for TracedCursor<'_, T> {}
 impl<'a, T: Tracer + 'static> TracedCursor<'a, T> {
-    pub fn new(inner: Pin<Box<dyn Cursor<D = u64> + 'a>>, trace: T, id: u64) -> Self {
+    pub fn new(inner: Pin<Box<dyn Cursor<D = DocId> + 'a>>, trace: T, id: u64) -> Self {
         Self {
             inner,
             trace,
@@ -100,8 +101,20 @@ impl<T: Tracer> Drop for TracedCursor<'_, T> {
     }
 }
 impl<T: Tracer + 'static> Cursor for TracedCursor<'_, T> {
-    type D = u64;
-    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<u64>>> {
+    type D = DocId;
+    fn poll_peek(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<DocId>>> {
+        let this = self.get_mut();
+        let wake = this.begin(cx, || Request::Peek);
+        let result = this
+            .inner
+            .as_mut()
+            .poll_peek(&mut Context::from_waker(&wake));
+        this.returned(result.is_pending(), || Outcome::Peek {
+            completion: Completion::from_poll(&result, |doc| *doc),
+        });
+        result
+    }
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<DocId>>> {
         let this = self.get_mut();
         let wake = this.begin(cx, || Request::Next);
         let result = this
@@ -116,8 +129,8 @@ impl<T: Tracer + 'static> Cursor for TracedCursor<'_, T> {
     fn poll_advance(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
-        target: u64,
-    ) -> Poll<io::Result<AdvanceDoc<u64>>> {
+        target: DocId,
+    ) -> Poll<io::Result<AdvanceDoc<DocId>>> {
         let this = self.get_mut();
         let wake = this.begin(cx, || Request::Advance { target });
         let result = this
@@ -132,7 +145,7 @@ impl<T: Tracer + 'static> Cursor for TracedCursor<'_, T> {
     fn poll_next_n(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
-        out: &mut [Option<u64>],
+        out: &mut [Option<DocId>],
     ) -> Poll<io::Result<usize>> {
         let this = self.get_mut();
         let full = this.trace.buffers_enabled();
@@ -149,8 +162,8 @@ impl<T: Tracer + 'static> Cursor for TracedCursor<'_, T> {
     fn poll_advance_batch(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
-        targets: &[u64],
-        out: &mut [Option<AdvanceDoc<u64>>],
+        targets: &[DocId],
+        out: &mut [Option<AdvanceDoc<DocId>>],
     ) -> Poll<io::Result<usize>> {
         let this = self.get_mut();
         let full = this.trace.buffers_enabled();
@@ -163,5 +176,43 @@ impl<T: Tracer + 'static> Cursor for TracedCursor<'_, T> {
             AdvanceOutput::new(&result, out, full)
         });
         result
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        index::{block::PostingBlockHandle, cursor::BlockCursor},
+        tracing::{RecordKind, RecordingTracer},
+    };
+
+    #[test]
+    fn peeks_are_recorded_as_nonconsuming_operations() {
+        let trace = RecordingTracer::new();
+        let id = DocId::new(7).unwrap();
+        let child = BlockCursor::new(PostingBlockHandle::into_iter(vec![id]));
+        let mut cursor = TracedCursor::new(Box::pin(child), trace.fork(), 0);
+        let cx = &mut Context::from_waker(Waker::noop());
+        for _ in 0..2 {
+            assert!(matches!(Pin::new(&mut cursor).poll_peek(cx),
+                Poll::Ready(Ok(Some(value))) if value == id));
+        }
+        assert!(matches!(Pin::new(&mut cursor).poll_next(cx),
+            Poll::Ready(Ok(Some(value))) if value == id));
+        drop(cursor);
+        let recording = trace.finish();
+        assert!(recording.is_complete());
+        let operations: Vec<_> = recording
+            .records
+            .iter()
+            .filter_map(|r| match &r.kind {
+                RecordKind::Structured { value } if value["event"] == "cursor_returned" => {
+                    Some(value["outcome"]["operation"].as_str().unwrap())
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(operations, ["peek", "peek", "next"]);
     }
 }

@@ -1,3 +1,6 @@
+const fn d(value: u64) -> engine::core::DocId {
+    engine::core::DocId::new(value).unwrap()
+}
 use engine::index::builder::DiskIndexWriter;
 use engine::index::format::{BLOCK_SIZE, DOCS_PER_BLOCK};
 use engine::index::{
@@ -43,11 +46,14 @@ fn roundtrip_boundaries_metadata_and_independent_dyn_cursors() {
         let mut writer = DiskIndexWriter::create(&path.0).await.unwrap();
         for n in [0, 1, 511, 512, 513, 1537] {
             writer
-                .append(n.to_string(), (0..n).map(|i| i * 2))
+                .append(n.to_string(), (0..n).map(|i| d(i * 2 + 2)))
                 .await
                 .unwrap();
         }
-        writer.append("café/数字", [0, u64::MAX]).await.unwrap();
+        writer
+            .append("café/数字", [d(1), d(u64::MAX)])
+            .await
+            .unwrap();
         writer.finish().await.unwrap();
         let index = engine::index::loader::open(&path.0).await.unwrap();
         assert!(index.get("missing").is_none());
@@ -69,14 +75,17 @@ fn roundtrip_boundaries_metadata_and_independent_dyn_cursors() {
                 }
                 actual.extend(buffer[..count].iter().map(|v| v.unwrap()));
             }
-            assert_eq!(actual, (0..n).map(|i| i * 2).collect::<Vec<_>>());
-            assert_eq!(other.next().await.unwrap(), (n > 0).then_some(0));
-            assert!(matches!(cursor.advance(0).await.unwrap(), AdvanceDoc::End));
+            assert_eq!(actual, (0..n).map(|i| d(i * 2 + 2)).collect::<Vec<_>>());
+            assert_eq!(other.next().await.unwrap(), (n > 0).then_some(d(2)));
+            assert!(matches!(
+                cursor.advance(d(1)).await.unwrap(),
+                AdvanceDoc::End
+            ));
         }
         let PostingSource::DocId(source) = index.source("café/数字", PostingKind::DocId).unwrap();
         let mut cursor = source.cursor();
-        assert_eq!(cursor.next().await.unwrap(), Some(0));
-        assert_eq!(cursor.next().await.unwrap(), Some(u64::MAX));
+        assert_eq!(cursor.next().await.unwrap(), Some(d(1)));
+        assert_eq!(cursor.next().await.unwrap(), Some(d(u64::MAX)));
         assert_eq!(cursor.next().await.unwrap(), None);
     });
 }
@@ -87,14 +96,14 @@ fn seeks_cross_blocks_and_batch_resumption_preserves_targets() {
     run(async {
         let mut writer = DiskIndexWriter::create(&path.0).await.unwrap();
         writer
-            .append("term", (0..1600).map(|i| i * 2))
+            .append("term", (0..1600).map(|i| d(i * 2 + 2)))
             .await
             .unwrap();
         writer.finish().await.unwrap();
         let index = engine::index::loader::open(&path.0).await.unwrap();
         let PostingSource::DocId(source) = index.source("term", PostingKind::DocId).unwrap();
         let mut cursor = source.cursor();
-        let targets = [1023, 1024, 0, 2400, 9000, 0];
+        let targets = [d(1023), d(1024), d(1), d(2400), d(9000), d(1)];
         let mut results = std::array::from_fn::<_, 6, _>(|_| None);
         let mut done = 0;
         while done < targets.len() {
@@ -105,18 +114,21 @@ fn seeks_cross_blocks_and_batch_resumption_preserves_targets() {
             assert!(count > 0);
             done += count;
         }
-        assert!(matches!(results[0], Some(AdvanceDoc::NotFound(1024))));
-        assert!(matches!(results[1], Some(AdvanceDoc::Found(1024))));
-        assert!(matches!(results[2], Some(AdvanceDoc::NotFound(1024))));
-        assert!(matches!(results[3], Some(AdvanceDoc::Found(2400))));
+        assert!(
+            matches!(results[0], Some(AdvanceDoc::NotFound(doc0)) if doc0.get() == d(1024).get())
+        );
+        assert!(matches!(results[1], Some(AdvanceDoc::Found(doc0)) if doc0.get() == d(1024).get()));
+        assert!(
+            matches!(results[2], Some(AdvanceDoc::NotFound(doc0)) if doc0.get() == d(1024).get())
+        );
+        assert!(matches!(results[3], Some(AdvanceDoc::Found(doc0)) if doc0.get() == d(2400).get()));
         assert!(matches!(results[4], Some(AdvanceDoc::End)));
         assert!(matches!(results[5], Some(AdvanceDoc::End)));
         let mut cursor = source.cursor();
         assert!(matches!(
-            cursor.advance(2400).await.unwrap(),
-            AdvanceDoc::Found(2400)
-        ));
-        assert_eq!(cursor.next().await.unwrap(), Some(2400));
+            cursor.advance(d(2400)).await.unwrap(),
+            AdvanceDoc::Found(doc0) if doc0.get() == d(2400).get()));
+        assert_eq!(cursor.next().await.unwrap(), Some(d(2400)));
     });
 }
 
@@ -126,7 +138,7 @@ fn layout_reserves_blocks_and_places_directory_at_end() {
     run(async {
         let mut writer = DiskIndexWriter::create(&path.0).await.unwrap();
         writer.append("empty", []).await.unwrap();
-        writer.append("one", [0x0102030405060708]).await.unwrap();
+        writer.append("one", [d(0x0102030405060708)]).await.unwrap();
         writer.finish().await.unwrap();
     });
     let bytes = std::fs::read(&path.0).unwrap();
@@ -165,10 +177,10 @@ fn empty_index_and_writer_rejections() {
     let path = Temp::new();
     run(async {
         let mut writer = DiskIndexWriter::create(&path.0).await.unwrap();
-        writer.append("one", [1]).await.unwrap();
-        assert!(writer.append("one", [2]).await.is_err());
-        assert!(writer.append("bad", [3, 3]).await.is_err());
-        assert!(writer.append("later", [4]).await.is_err());
+        writer.append("one", [d(1)]).await.unwrap();
+        assert!(writer.append("one", [d(2)]).await.is_err());
+        assert!(writer.append("bad", [d(3), d(3)]).await.is_err());
+        assert!(writer.append("later", [d(4)]).await.is_err());
         assert!(writer.finish().await.is_err());
         assert!(engine::index::loader::open(&path.0).await.is_err());
     });
@@ -179,7 +191,7 @@ fn corrupt_headers_directories_and_payloads_are_rejected() {
     let original = Temp::new();
     run(async {
         let mut writer = DiskIndexWriter::create(&original.0).await.unwrap();
-        writer.append("key", [1, 3]).await.unwrap();
+        writer.append("key", [d(1), d(3)]).await.unwrap();
         writer.finish().await.unwrap();
     });
     let bytes = std::fs::read(&original.0).unwrap();
@@ -224,7 +236,7 @@ fn corrupt_headers_directories_and_payloads_are_rejected() {
                 io::ErrorKind::InvalidData
             );
             // A failed cursor never masquerades as EOF, even when switching operations.
-            assert!(cursor.advance(0).await.is_err());
+            assert!(cursor.advance(d(1)).await.is_err());
         });
     }
     for length in [0, BLOCK_SIZE - 1, bytes.len() - 1] {
@@ -241,7 +253,7 @@ fn read_errors_propagate_through_dynamic_cursor_and_batches() {
     let path = Temp::new();
     run(async {
         let mut writer = DiskIndexWriter::create(&path.0).await.unwrap();
-        writer.append("key", [1, 3]).await.unwrap();
+        writer.append("key", [d(1), d(3)]).await.unwrap();
         writer.finish().await.unwrap();
         let index = engine::index::loader::open(&path.0).await.unwrap();
         std::fs::OpenOptions::new()
@@ -260,7 +272,7 @@ fn read_errors_propagate_through_dynamic_cursor_and_batches() {
             cursor.next_n(&mut [None; 2]).await.unwrap_err().kind(),
             io::ErrorKind::UnexpectedEof
         );
-        assert!(cursor.advance(3).await.is_err());
+        assert!(cursor.advance(d(3)).await.is_err());
     });
 }
 
@@ -278,7 +290,7 @@ fn inline_and_legacy_ram_skips_jump_over_unread_blocks() {
     run(async {
         let n = 40 * DOCS_PER_BLOCK as u64 + 3;
         let mut writer = DiskIndexWriter::create(&path.0).await.unwrap();
-        writer.append("term", 0..n).await.unwrap();
+        writer.append("term", (1..=n).map(d)).await.unwrap();
         writer.finish().await.unwrap();
         // Corrupt an intervening block, leaving its maximum intact. A seek
         // must jump over it; sequential traversal would reject its ordering.
@@ -295,12 +307,12 @@ fn inline_and_legacy_ram_skips_jump_over_unread_blocks() {
         let PostingSource::DocId(source) = loaded.source("term", PostingKind::DocId).unwrap();
         let mut loaded_cursor = source.cursor();
         assert!(
-            matches!(loaded_cursor.advance(n-1).await.unwrap(), AdvanceDoc::Found(id) if id==n-1)
+            matches!(loaded_cursor.advance(d(n)).await.unwrap(), AdvanceDoc::Found(id) if id==d(n))
         );
         drop(loaded_cursor);
         drop(loaded);
         let maxima = (1..=n.div_ceil(DOCS_PER_BLOCK as u64))
-            .map(|b| (b * DOCS_PER_BLOCK as u64).min(n) - 1)
+            .map(|b| d((b * DOCS_PER_BLOCK as u64).min(n)))
             .collect::<Vec<_>>();
         let src = IndexedSeqDocIdsSource::new(
             SeqDocIdsSource::new(
@@ -313,43 +325,53 @@ fn inline_and_legacy_ram_skips_jump_over_unread_blocks() {
         )
         .unwrap();
         let mut cursor = src.posting_iter().into_cursor();
-        let details = cursor.advance_details(n - 1).await.unwrap();
+        let details = cursor.advance_details(d(n)).await.unwrap();
         assert_eq!(details.num_blocks_loaded, 1);
         assert_eq!(cursor.block_position(), 40);
-        assert_eq!(cursor.next().await.unwrap(), Some(n - 1));
+        assert_eq!(cursor.next().await.unwrap(), Some(d(n)));
         assert!(matches!(
-            cursor.advance(u64::MAX).await.unwrap(),
+            cursor.advance(d(u64::MAX)).await.unwrap(),
             AdvanceDoc::End
         ));
 
         drop(cursor);
         drop(src);
-        // Convert the fixture to the original v1 layout without rewriting data.
+        // Unsupported versions are rejected rather than handled by a compatibility path.
         let mut bytes = std::fs::read(&path.0).unwrap();
-        let directory = u64::from_le_bytes(bytes[16..24].try_into().unwrap()) as usize;
-        bytes.truncate(directory + 40 + 4);
         bytes[8..12].copy_from_slice(&1u32.to_le_bytes());
-        bytes[24..32].copy_from_slice(&44u64.to_le_bytes());
-        std::fs::write(&path.0, &bytes).unwrap();
-        assert_eq!(engine::index::skip_index::build(&path.0).unwrap(), 41);
-        assert!(engine::index::skip_index::build(&path.0).is_err()); // No overwrite.
+        std::fs::write(&path.0, bytes).unwrap();
+        assert!(engine::index::loader::open(&path.0).await.is_err());
+    });
+}
+
+#[test]
+fn zero_is_rejected_in_posting_payloads_and_skip_maxima() {
+    use engine::index::format::{DirectoryEntry, ENTRY_SIZE, Header};
+    let path = Temp::new();
+    run(async {
+        let mut writer = DiskIndexWriter::create(&path.0).await.unwrap();
+        writer.append("term", (1..=513).map(d)).await.unwrap();
+        writer.finish().await.unwrap();
+    });
+    let original = std::fs::read(&path.0).unwrap();
+    let header = Header::decode(&original[..BLOCK_SIZE]).unwrap();
+    let directory = header.directory_offset as usize;
+    let entry = DirectoryEntry::decode(&original[directory..directory + ENTRY_SIZE]).unwrap();
+    let mut bytes = original.clone();
+    bytes[entry.offset as usize..entry.offset as usize + 8].fill(0);
+    std::fs::write(&path.0, &bytes).unwrap();
+    run(async {
         let index = engine::index::loader::open(&path.0).await.unwrap();
         let PostingSource::DocId(source) = index.source("term", PostingKind::DocId).unwrap();
-        let mut a = source.cursor();
-        let mut b = source.cursor();
-        assert!(matches!(a.advance(n-1).await.unwrap(),AdvanceDoc::Found(id) if id==n-1));
-        assert_eq!(b.next().await.unwrap(), Some(0));
-        drop(a);
-        drop(b);
-        drop(index);
-        // A sidecar for a different directory cannot silently produce bad seeks.
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .open(&path.0)
-            .unwrap();
-        file.seek(std::io::SeekFrom::Start((directory + 40) as u64))
-            .unwrap();
-        file.write_all(b"Term").unwrap();
+        let mut cursor = source.cursor();
+        assert!(cursor.peek().await.is_err());
+        assert!(cursor.next().await.is_err()); // Terminal read failure.
+    });
+    let mut bytes = original;
+    let maxima = directory + ENTRY_SIZE + entry.key_len as usize;
+    bytes[maxima..maxima + 8].fill(0);
+    std::fs::write(&path.0, bytes).unwrap();
+    run(async {
         assert!(engine::index::loader::open(&path.0).await.is_err());
     });
 }

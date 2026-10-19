@@ -1,3 +1,8 @@
+use engine::core::DocId;
+
+const fn d(value: u64) -> engine::core::DocId {
+    engine::core::DocId::new(value).unwrap()
+}
 use engine::index::{
     block::{AdvanceDoc, PostingBlockHandle},
     cursor::{BlockCursor, Cursor, CursorExt},
@@ -21,11 +26,11 @@ fn drive<T>(future: impl Future<Output = io::Result<T>>) -> T {
 }
 struct Yield<C> {
     inner: C,
-    pending: Option<Option<u64>>,
+    pending: Option<Option<DocId>>,
     enabled: bool,
 }
-impl<C: Cursor<D = u64> + Unpin> Yield<C> {
-    fn gate(&mut self, cx: &Context<'_>, op: Option<u64>) -> bool {
+impl<C: Cursor<D = DocId> + Unpin> Yield<C> {
+    fn gate(&mut self, cx: &Context<'_>, op: Option<DocId>) -> bool {
         if !self.enabled {
             return true;
         }
@@ -39,9 +44,16 @@ impl<C: Cursor<D = u64> + Unpin> Yield<C> {
         }
     }
 }
-impl<C: Cursor<D = u64> + Unpin> Cursor for Yield<C> {
-    type D = u64;
-    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<u64>>> {
+impl<C: Cursor<D = DocId> + Unpin> Cursor for Yield<C> {
+    type D = DocId;
+    fn poll_peek(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<DocId>>> {
+        let s = self.get_mut();
+        if !s.gate(cx, None) {
+            return Poll::Pending;
+        }
+        Pin::new(&mut s.inner).poll_peek(cx)
+    }
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<DocId>>> {
         let s = self.get_mut();
         if !s.gate(cx, None) {
             return Poll::Pending;
@@ -51,8 +63,8 @@ impl<C: Cursor<D = u64> + Unpin> Cursor for Yield<C> {
     fn poll_advance(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
-        target: u64,
-    ) -> Poll<io::Result<AdvanceDoc<u64>>> {
+        target: DocId,
+    ) -> Poll<io::Result<AdvanceDoc<DocId>>> {
         let s = self.get_mut();
         if !s.gate(cx, Some(target)) {
             return Poll::Pending;
@@ -60,7 +72,7 @@ impl<C: Cursor<D = u64> + Unpin> Cursor for Yield<C> {
         Pin::new(&mut s.inner).poll_advance(cx, target)
     }
 }
-fn leaf(ids: Vec<u64>, enabled: bool) -> impl Cursor<D = u64> + Unpin {
+fn leaf(ids: Vec<DocId>, enabled: bool) -> impl Cursor<D = DocId> + Unpin {
     Yield {
         inner: BlockCursor::new(PostingBlockHandle::into_iter(ids)),
         pending: None,
@@ -71,10 +83,15 @@ fn leaf(ids: Vec<u64>, enabled: bool) -> impl Cursor<D = u64> + Unpin {
 fn mixed_batches_seeks_and_pending_match_union_reference() {
     for yielding in 0..4 {
         for mask in 0..64u64 {
-            let lhs: Vec<_> = (0..700).filter(|i| i % 3 != 0).chain([u64::MAX]).collect();
-            let rhs: Vec<_> = (0..700)
+            let lhs: Vec<_> = (1..700)
+                .filter(|i| i % 3 != 0)
+                .chain([u64::MAX])
+                .map(d)
+                .collect();
+            let rhs: Vec<_> = (1..700)
                 .filter(|i| mask & (1 << (i % 6)) != 0)
                 .chain([u64::MAX])
+                .map(d)
                 .collect();
             let expected: Vec<_> = lhs
                 .iter()
@@ -91,10 +108,11 @@ fn mixed_batches_seeks_and_pending_match_union_reference() {
                     let target = if step == 78 {
                         u64::MAX
                     } else if step % 2 == 0 {
-                        step * 8
+                        step * 8 + 1
                     } else {
-                        0
+                        1
                     };
+                    let target = d(target);
                     while pos < expected.len() && expected[pos] < target {
                         pos += 1;
                     }
@@ -111,14 +129,14 @@ fn mixed_batches_seeks_and_pending_match_union_reference() {
                         _ => panic!("seek mismatch"),
                     }
                 } else {
-                    let mut out = vec![Some(987); if step % 3 == 1 { 300 } else { 1 }];
+                    let mut out = vec![Some(d(987)); if step % 3 == 1 { 300 } else { 1 }];
                     let n = drive(cursor.next_n(&mut out));
                     assert_eq!(
                         out[..n].iter().map(|v| v.unwrap()).collect::<Vec<_>>(),
                         expected[pos..pos + n]
                     );
                     assert!(n > 0 || pos == expected.len());
-                    assert!(out[n..].iter().all(|v| *v == Some(987)));
+                    assert!(out[n..].iter().all(|v| *v == Some(d(987))));
                     pos += n;
                 }
             }
@@ -126,25 +144,28 @@ fn mixed_batches_seeks_and_pending_match_union_reference() {
     }
 }
 struct BatchOnly {
-    inner: BlockCursor<<Vec<u64> as PostingBlockHandle>::Iterator>,
+    inner: BlockCursor<<Vec<DocId> as PostingBlockHandle>::Iterator>,
     calls: Rc<Cell<usize>>,
 }
 impl Cursor for BatchOnly {
-    type D = u64;
-    fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<Option<u64>>> {
+    type D = DocId;
+    fn poll_peek(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<Option<DocId>>> {
+        panic!("scalar read in batch merge")
+    }
+    fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<Option<DocId>>> {
         panic!("scalar read in batch merge")
     }
     fn poll_advance(
         self: Pin<&mut Self>,
         _: &mut Context<'_>,
-        _: u64,
-    ) -> Poll<io::Result<AdvanceDoc<u64>>> {
+        _: DocId,
+    ) -> Poll<io::Result<AdvanceDoc<DocId>>> {
         panic!("seek in batch merge")
     }
     fn poll_next_n(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
-        out: &mut [Option<u64>],
+        out: &mut [Option<DocId>],
     ) -> Poll<io::Result<usize>> {
         let s = self.get_mut();
         s.calls.set(s.calls.get() + 1);
@@ -163,9 +184,9 @@ fn merge_calls_children_per_batch_and_handles_empty_sides() {
             make(if empty {
                 vec![]
             } else {
-                (0..1024).step_by(2).collect()
+                (1..1025).step_by(2).map(d).collect()
             }),
-            make((0..1024).collect()),
+            make((1..1025).map(d).collect()),
         );
         let mut result = vec![];
         loop {
@@ -176,35 +197,44 @@ fn merge_calls_children_per_batch_and_handles_empty_sides() {
             }
             result.extend(out[..n].iter().map(|d| d.unwrap()));
         }
-        assert_eq!(result, (0..1024).collect::<Vec<_>>());
+        assert_eq!(result, (1..1025).map(d).collect::<Vec<_>>());
         assert!(calls.get() < 16, "{} calls", calls.get());
     }
 }
 #[test]
 fn cancelled_read_resumes_and_seeks_do_not_consume() {
-    let mut c = BatchedOr::new(leaf(vec![1, 3, 7], true), leaf(vec![2, 3, 8], true));
+    let mut c = BatchedOr::new(
+        leaf(vec![d(1), d(3), d(7)], true),
+        leaf(vec![d(2), d(3), d(8)], true),
+    );
     let mut cx = Context::from_waker(Waker::noop());
-    let mut out = [Some(99); 8];
+    let mut out = [Some(d(99)); 8];
     assert!(Pin::new(&mut c).poll_next_n(&mut cx, &mut out).is_pending());
-    assert_eq!(out, [Some(99); 8]);
-    assert_eq!(drive(c.next()), Some(1));
-    assert!(matches!(drive(c.advance(3)), AdvanceDoc::Found(3)));
-    assert!(matches!(drive(c.advance(0)), AdvanceDoc::NotFound(3)));
-    assert_eq!(drive(c.next()), Some(3));
-    assert_eq!(drive(c.next()), Some(7));
+    assert_eq!(out, [Some(d(99)); 8]);
+    assert_eq!(drive(c.next()), Some(d(1)));
+    assert!(matches!(drive(c.advance(d(3))), AdvanceDoc::Found(doc0) if doc0.get() == d(3).get()));
+    assert!(
+        matches!(drive(c.advance(d(1))), AdvanceDoc::NotFound(doc0) if doc0.get() == d(3).get())
+    );
+    assert_eq!(drive(c.next()), Some(d(3)));
+    assert_eq!(drive(c.next()), Some(d(7)));
 }
 struct Fail(Rc<Cell<usize>>);
 impl Cursor for Fail {
-    type D = u64;
-    fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<Option<u64>>> {
+    type D = DocId;
+    fn poll_peek(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<Option<DocId>>> {
+        self.0.set(self.0.get() + 1);
+        Poll::Ready(Err(io::Error::other("broken")))
+    }
+    fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<Option<DocId>>> {
         self.0.set(self.0.get() + 1);
         Poll::Ready(Err(io::Error::other("broken")))
     }
     fn poll_advance(
         self: Pin<&mut Self>,
         _: &mut Context<'_>,
-        _: u64,
-    ) -> Poll<io::Result<AdvanceDoc<u64>>> {
+        _: DocId,
+    ) -> Poll<io::Result<AdvanceDoc<DocId>>> {
         self.0.set(self.0.get() + 1);
         Poll::Ready(Err(io::Error::other("broken")))
     }
@@ -212,7 +242,7 @@ impl Cursor for Fail {
 #[test]
 fn failure_after_other_child_pending_is_not_lost_and_is_terminal() {
     let calls = Rc::new(Cell::new(0));
-    let mut c = BatchedOr::new(leaf(vec![1], true), Fail(calls.clone()));
+    let mut c = BatchedOr::new(leaf(vec![d(1)], true), Fail(calls.clone()));
     let mut cx = Context::from_waker(Waker::noop());
     assert!(
         Pin::new(&mut c)
@@ -226,7 +256,7 @@ fn failure_after_other_child_pending_is_not_lost_and_is_terminal() {
     ));
     assert_eq!(calls.get(), 1);
     assert!(matches!(
-        Pin::new(&mut c).poll_advance(&mut cx, 4),
+        Pin::new(&mut c).poll_advance(&mut cx, d(4)),
         Poll::Ready(Err(_))
     ));
     assert_eq!(calls.get(), 1);

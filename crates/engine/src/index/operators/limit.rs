@@ -35,6 +35,17 @@ impl<C: Cursor> Limit<C> {
 impl<C: Cursor + Unpin> Cursor for Limit<C> {
     type D = C::D;
 
+    fn poll_peek(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>> {
+        let this = self.get_mut();
+        if this.remaining == 0 {
+            return Poll::Ready(Ok(None));
+        }
+        let step = ready!(Pin::new(&mut this.cursor).poll_peek(cx))?;
+        if step.is_none() {
+            this.remaining = 0;
+        }
+        Poll::Ready(Ok(step))
+    }
     fn poll_next_n(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,

@@ -6,18 +6,22 @@
 //! reusable buffers. Pinned and dynamic children work through `Pin<Box<_>>` handles.
 //!
 //! ```
+//! use engine::core::DocId;
 //! use engine::index::{
 //!     block::PostingBlockHandle,
 //!     cursor::{BlockCursor, CursorExt},
 //!     operators::{And, Or},
 //! };
 //! # async fn example() -> std::io::Result<()> {
-//! let block = |docs: Vec<u64>| BlockCursor::new(PostingBlockHandle::into_iter(docs));
+//! let block = |docs: Vec<u64>| {
+//!     let docs: Vec<_> = docs.into_iter().map(|id| DocId::new(id).unwrap()).collect();
+//!     BlockCursor::new(PostingBlockHandle::into_iter(docs))
+//! };
 //! let mut cursor = And::new(
 //!     Or::new(block(vec![1, 3]), block(vec![2, 3])),
 //!     block(vec![3, 4]),
 //! );
-//! assert_eq!(cursor.next().await?, Some(3));
+//! assert_eq!(cursor.next().await?, DocId::new(3));
 //! assert_eq!(cursor.next().await?, None);
 //! # Ok(())
 //! # }
@@ -69,12 +73,13 @@ impl Intersect<DocId> for DocId {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Operation {
     Next,
+    Peek,
     Advance(DocId),
 }
 impl Operation {
     fn target(self) -> DocId {
         match self {
-            Self::Next => 0,
+            Self::Next | Self::Peek => DocId::MIN,
             Self::Advance(id) => id,
         }
     }
@@ -135,12 +140,11 @@ impl<C: Cursor + Unpin> Child<C> {
                 self.read = true;
             }
         } else if self.value.is_none() {
-            let id = self.position.unwrap();
-            let AdvanceDoc::Found(value) = ready!(Pin::new(&mut self.cursor).poll_advance(cx, id))?
-            else {
-                panic!("positioned child must return its exact match");
-            };
-            self.value = Some(value);
+            self.value = ready!(Pin::new(&mut self.cursor).poll_peek(cx))?;
+            assert!(
+                self.value.is_some(),
+                "positioned child unexpectedly exhausted"
+            );
         }
         Poll::Ready(Ok(()))
     }
@@ -309,6 +313,19 @@ where
     L::D: Intersect<R::D>,
 {
     type D = <L::D as Intersect<R::D>>::Output;
+    fn poll_peek(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>> {
+        let this = self.get_mut();
+        this.inputs.begin(Operation::Peek)?;
+        let result = this.poll_step(cx, Operation::Peek);
+        this.inputs.finish(&result);
+        result.map(|r| {
+            r.map(|step| match step {
+                AdvanceDoc::Found(step) => Some(step),
+                AdvanceDoc::End => None,
+                AdvanceDoc::NotFound(_) => unreachable!(),
+            })
+        })
+    }
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>> {
         let this = self.get_mut();
         this.inputs.begin(Operation::Next)?;
@@ -406,6 +423,19 @@ where
     <L::D as Union<R::D>>::Output: From<L::D> + From<R::D>,
 {
     type D = <L::D as Union<R::D>>::Output;
+    fn poll_peek(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>> {
+        let this = self.get_mut();
+        this.inputs.begin(Operation::Peek)?;
+        let result = this.poll_step(cx, Operation::Peek);
+        this.inputs.finish(&result);
+        result.map(|r| {
+            r.map(|step| match step {
+                AdvanceDoc::Found(step) => Some(step),
+                AdvanceDoc::End => None,
+                AdvanceDoc::NotFound(_) => unreachable!(),
+            })
+        })
+    }
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>> {
         let this = self.get_mut();
         this.inputs.begin(Operation::Next)?;

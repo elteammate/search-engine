@@ -1,7 +1,8 @@
 //! Open a complete index once, validate its directory, and construct runtime sources.
 
+use crate::core::DocId;
 use crate::index::format::{
-    BLOCK_SIZE, ENTRY_SIZE, MAGIC, MAX_DIRECTORY, MAX_KEY, VERSION, logical_blocks,
+    BLOCK_SIZE, DirectoryEntry, ENTRY_SIZE, Header, MAX_DIRECTORY, MAX_KEY, logical_blocks,
 };
 use crate::index::{
     ii::{InvertedIndex, PostingList, PostingSource as TypedSource},
@@ -14,9 +15,6 @@ fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
 
-fn u32_at(bytes: &[u8], at: usize) -> u32 {
-    u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap())
-}
 fn u64_at(bytes: &[u8], at: usize) -> u64 {
     u64::from_le_bytes(bytes[at..at + 8].try_into().unwrap())
 }
@@ -41,7 +39,7 @@ pub struct SharedShard {
 struct SharedPosting {
     offset: u64,
     docs: u64,
-    maxima: Option<Arc<[u64]>>,
+    maxima: Option<Arc<[DocId]>>,
 }
 /// A local Monoio handle with a reference to the shared immutable directory.
 /// Sources constructed from it have independent cursors and iterator buffers.
@@ -112,17 +110,11 @@ pub async fn open_shared(path: impl AsRef<Path>) -> io::Result<Arc<SharedShard>>
     let file_len = file.metadata().await?.len();
     let (result, header) = file.read_exact_at(vec![0u8; BLOCK_SIZE], 0).await;
     result?;
-    if &header[..8] != MAGIC
-        || ![1, VERSION].contains(&u32_at(&header, 8))
-        || u32_at(&header, 12) != BLOCK_SIZE as u32
-        || header[40..].iter().any(|&b| b != 0)
-    {
-        return Err(invalid("unsupported or incomplete index header"));
-    }
-    let version = u32_at(&header, 8);
-    let offset = u64_at(&header, 16);
-    let length = u64_at(&header, 24);
-    let count = u64_at(&header, 32);
+    let Header {
+        directory_offset: offset,
+        directory_len: length,
+        entry_count: count,
+    } = Header::decode(&header)?;
     if offset < BLOCK_SIZE as u64
         || !offset.is_multiple_of(BLOCK_SIZE as u64)
         || offset.checked_add(length) != Some(file_len)
@@ -133,24 +125,20 @@ pub async fn open_shared(path: impl AsRef<Path>) -> io::Result<Arc<SharedShard>>
     }
     let (result, directory) = file.read_exact_at(vec![0u8; length as usize], offset).await;
     result?;
-    let mut sidecar = if version == 1 {
-        super::skip_index::load(path, &retained_file.metadata()?, &directory)?
-    } else {
-        Default::default()
-    };
     let mut pos = 0usize;
     let mut data_end = BLOCK_SIZE as u64;
     for _ in 0..count {
         let entry = directory
             .get(pos..pos + ENTRY_SIZE)
             .ok_or_else(|| invalid("truncated directory entry"))?;
-        let key_len = u32_at(entry, 0) as usize;
-        if key_len > MAX_KEY || entry[4..16].iter().any(|&b| b != 0) {
-            return Err(invalid("unsupported posting kind/codec or key length"));
+        let entry = DirectoryEntry::decode(entry)?;
+        let key_len = entry.key_len as usize;
+        if key_len > MAX_KEY {
+            return Err(invalid("key length exceeds limit"));
         }
-        let start = u64_at(entry, 16);
-        let docs = u64_at(entry, 24);
-        let blocks = u64_at(entry, 32);
+        let start = entry.offset;
+        let docs = entry.docs;
+        let blocks = entry.blocks;
         let allocated = blocks
             .max(1)
             .checked_mul(BLOCK_SIZE as u64)
@@ -174,7 +162,7 @@ pub async fn open_shared(path: impl AsRef<Path>) -> io::Result<Arc<SharedShard>>
             return Err(invalid("duplicate posting key"));
         }
 
-        let maxima = if version >= 2 && blocks > 1 {
+        let maxima = if blocks > 1 {
             let size = usize::try_from(blocks)
                 .ok()
                 .and_then(|n| n.checked_mul(8))
@@ -190,14 +178,9 @@ pub async fn open_shared(path: impl AsRef<Path>) -> io::Result<Arc<SharedShard>>
             Some(
                 bytes
                     .chunks_exact(8)
-                    .map(|b| u64_at(b, 0))
-                    .collect::<Vec<_>>(),
+                    .map(|b| DocId::new(u64_at(b, 0)).ok_or_else(|| invalid("zero skip maximum")))
+                    .collect::<io::Result<Vec<_>>>()?,
             )
-        } else if let Some((side_docs, maxima)) = sidecar.remove(&start) {
-            if side_docs != docs {
-                return Err(invalid("skip sidecar posting mismatch"));
-            }
-            Some(maxima)
         } else {
             None
         };
@@ -215,7 +198,7 @@ pub async fn open_shared(path: impl AsRef<Path>) -> io::Result<Arc<SharedShard>>
             },
         );
     }
-    if pos != directory.len() || data_end != offset || !sidecar.is_empty() {
+    if pos != directory.len() || data_end != offset {
         return Err(invalid("unaccounted directory or data bytes"));
     }
     Ok(Arc::new(SharedShard {

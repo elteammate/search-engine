@@ -80,7 +80,7 @@ proof. Edit `queries.tsv` for additional postfix expressions (`field:term`, `&`,
   comparison, **not cold HDD latency**, concurrent throughput, or a full search
   product benchmark. Caches are never dropped. Lucene uses `MMapDirectory`; L0 uses
   explicit asynchronous reads, so even cached I/O overhead differs.
-- L0 size totals include posting shards/skip sidecars, exclude forward snippets;
+- L0 size totals include posting shards, exclude forward snippets;
   Lucene totals include index files and the external ID map. Lucene compresses
   postings and packs small lists; L0 currently uses uncompressed 4 KiB list blocks.
 - JVM warmup/JIT, GC, background processes and the current memory pressure can cause

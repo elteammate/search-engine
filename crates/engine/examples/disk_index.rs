@@ -13,8 +13,18 @@ fn main() -> std::io::Result<()> {
         .build()?
         .block_on(async {
             let mut writer = DiskIndexWriter::create(&path).await?;
-            writer.append("rust", [1, 3, 5, 1000]).await?;
-            writer.append("search", [3, 9]).await?;
+            writer
+                .append(
+                    "rust",
+                    [1, 3, 5, 1000].map(|id| engine::core::DocId::new(id).unwrap()),
+                )
+                .await?;
+            writer
+                .append(
+                    "search",
+                    [3, 9].map(|id| engine::core::DocId::new(id).unwrap()),
+                )
+                .await?;
             writer.finish().await?;
             let index = engine::index::loader::open(&path).await?;
             let PostingSource::DocId(source) = index.source("rust", PostingKind::DocId).unwrap();

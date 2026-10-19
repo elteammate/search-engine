@@ -111,6 +111,10 @@ impl<'a, K: Eq + Hash + Clone> InvertedIndex<'a, K> {
 }
 
 #[cfg(test)]
+const fn d(value: u64) -> crate::core::DocId {
+    crate::core::DocId::new(value).unwrap()
+}
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::index::{block::tests::OwnedBlock, cursor::CursorExt};
@@ -118,11 +122,11 @@ mod tests {
 
     #[test]
     fn typed_lookup_preserves_owned_and_borrowed_sources_and_metadata() {
-        let docs: Vec<DocId> = vec![2, 4];
+        let docs: Vec<DocId> = vec![d(2), d(4)];
         let mut index = InvertedIndex::default();
         index.insert(PostingList::new(
             "owned".to_string(),
-            PostingSource::DocId(Box::new(OwnedBlock(vec![1, 3, 5]))),
+            PostingSource::DocId(Box::new(OwnedBlock(vec![d(1), d(3), d(5)]))),
         ));
         index.insert(PostingList::new(
             "borrowed".to_string(),
@@ -148,7 +152,7 @@ mod tests {
                 .poll(&mut Context::from_waker(Waker::noop())),
             Poll::Ready(Ok(2))
         ));
-        assert_eq!(out, [Some(2), Some(4), None]);
+        assert_eq!(out, [Some(d(2)), Some(d(4)), None]);
     }
 
     #[test]
@@ -156,8 +160,8 @@ mod tests {
         let mut index = InvertedIndex::default();
         let list =
             |docs| PostingList::new("token", PostingSource::DocId(Box::new(OwnedBlock(docs))));
-        assert!(index.insert(list(vec![1])).is_none());
-        let previous = index.insert(list(vec![2, 4])).unwrap();
+        assert!(index.insert(list(vec![d(1)])).is_none());
+        let previous = index.insert(list(vec![d(2), d(4)])).unwrap();
         assert_eq!(previous.metadata().num_docs, 1);
         assert_eq!(index.get("token").unwrap().metadata().num_docs, 2);
         assert_eq!(index.posting_lists.len(), 1);

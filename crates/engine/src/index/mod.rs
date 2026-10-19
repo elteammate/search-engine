@@ -9,5 +9,3 @@ pub mod operators;
 pub mod source;
 pub mod source_cursor;
 pub mod storage;
-
-pub mod skip_index;

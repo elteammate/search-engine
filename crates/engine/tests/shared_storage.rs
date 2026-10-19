@@ -1,3 +1,8 @@
+use engine::core::DocId;
+
+const fn d(value: u64) -> engine::core::DocId {
+    engine::core::DocId::new(value).unwrap()
+}
 use engine::index::{
     builder::DiskIndexWriter,
     cursor::CursorExt,
@@ -19,11 +24,11 @@ fn immutable_directory_survives_runtime_and_path_replacement_with_independent_wo
         .block_on(async {
             let mut writer = DiskIndexWriter::create(&path).await.unwrap();
             writer
-                .append("even", (0..2000u64).map(|n| n * 2))
+                .append("even", (0..2000u64).map(|n| d(n * 2 + 2)))
                 .await
                 .unwrap();
             writer
-                .append("empty", std::iter::empty::<u64>())
+                .append("empty", std::iter::empty::<DocId>())
                 .await
                 .unwrap();
             writer.finish().await.unwrap();
@@ -51,11 +56,11 @@ fn immutable_directory_survives_runtime_and_path_replacement_with_independent_wo
                         let mut b = source.cursor();
                         barrier.wait();
                         let target = 1024 + worker * 2;
-                        a.advance(target).await.unwrap();
-                        assert_eq!(a.next().await.unwrap(), Some(target));
-                        assert_eq!(b.next().await.unwrap(), Some(0));
+                        a.advance(d(target)).await.unwrap();
+                        assert_eq!(a.next().await.unwrap(), Some(d(target)));
+                        assert_eq!(b.next().await.unwrap(), Some(d(2)));
                         let mut out = [None; 37];
-                        let mut actual = vec![0];
+                        let mut actual = vec![d(2)];
                         loop {
                             let n = b.next_n(&mut out).await.unwrap();
                             if n == 0 {
@@ -63,7 +68,10 @@ fn immutable_directory_survives_runtime_and_path_replacement_with_independent_wo
                             }
                             actual.extend(out[..n].iter().map(|v| v.unwrap()));
                         }
-                        assert_eq!(actual, (0..2000u64).map(|n| n * 2).collect::<Vec<_>>());
+                        assert_eq!(
+                            actual,
+                            (0..2000u64).map(|n| d(n * 2 + 2)).collect::<Vec<_>>()
+                        );
                         let empty = bound.get("empty").unwrap().unwrap();
                         let PostingSource::DocId(source) =
                             empty.source(PostingKind::DocId).unwrap();

@@ -211,7 +211,8 @@ impl Corpus {
         let mut titles = HashMap::<String, Vec<DocId>>::new();
         let mut contents = HashMap::<String, Vec<DocId>>::new();
         for doc in docs {
-            if documents.contains_key(&doc.id) {
+            let id = DocId::new(doc.id).ok_or_else(|| io::Error::other("zero document ID"))?;
+            if documents.contains_key(&id) {
                 return Err(io::Error::other(format!(
                     "duplicate document ID {}",
                     doc.id
@@ -224,10 +225,10 @@ impl Corpus {
                     .map(str::to_lowercase)
                     .collect();
                 for term in tokens {
-                    postings.entry(term).or_default().push(doc.id);
+                    postings.entry(term).or_default().push(id);
                 }
             }
-            documents.insert(doc.id, doc);
+            documents.insert(id, doc);
         }
         let info = Info {
             wiki: if documents
@@ -402,7 +403,10 @@ mod tests {
                 assert!(result.trace_complete);
                 assert!(!result.truncated);
                 assert_eq!(result.replayable, level == RecordingLevel::Full);
-                assert_eq!(result.results, [1, 2, u64::MAX]);
+                assert_eq!(
+                    result.results,
+                    [1, 2, u64::MAX].map(|id| engine::core::DocId::new(id).unwrap())
+                );
                 let recording: engine::tracing::Recording =
                     serde_json::from_str(&result.trace_json).unwrap();
                 assert_eq!(recording.level, level);
@@ -460,7 +464,7 @@ mod tests {
         assert!(result.error.is_none());
         assert!(!result.truncated);
         assert_eq!(result.results.len(), 100_005);
-        assert_eq!(*result.results.last().unwrap(), 100005);
+        assert_eq!(result.results.last().unwrap().get(), 100005);
         let session = sessions::Session::new(result).unwrap();
         let summary = session.summary("large-test");
         assert!(serde_json::to_vec(&summary).unwrap().len() < 4096);

@@ -234,6 +234,10 @@ impl<'a, T: PostingBlock + 'a> PostingIterSkipSpans<'a> for SingleBlockIndexIter
 }
 
 #[cfg(test)]
+const fn d(value: u64) -> crate::core::DocId {
+    crate::core::DocId::new(value).unwrap()
+}
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::index::block::{PostingBlockIter, tests::OwnedBlock};
@@ -255,19 +259,19 @@ mod tests {
 
     #[test]
     fn owned_block_supports_independent_borrowing_iterators() {
-        let block = OwnedBlock(vec![1, 3, 5]);
+        let block = OwnedBlock(vec![d(1), d(3), d(5)]);
         let mut first = block.posting_iter();
         let mut second = block.posting_iter();
         assert!(std::ptr::eq(ready(first.next_block()).unwrap(), &block));
         assert!(ready(first.next_block()).is_none());
-        assert!(std::ptr::eq(ready(second.advance(1)).unwrap(), &block));
+        assert!(std::ptr::eq(ready(second.advance(d(1))).unwrap(), &block));
         assert!(ready(second.next_block()).is_none());
         assert!(ready(block.posting_iter().next_block()).is_some());
     }
 
     #[test]
     fn returned_block_outlives_iterator_and_positions_follow_every_operation() {
-        let block = OwnedBlock(vec![1, 3, 5]);
+        let block = OwnedBlock(vec![d(1), d(3), d(5)]);
         let returned = {
             let mut iter = block.posting_iter();
             assert_eq!((iter.block_position(), iter.span_position()), (0, 0));
@@ -275,18 +279,18 @@ mod tests {
             assert_eq!((iter.block_position(), iter.span_position()), (0, 0));
             let returned = ready(iter.next_block()).unwrap();
             assert_eq!((iter.block_position(), iter.span_position()), (1, 1));
-            assert!(ready(iter.advance(5)).is_none());
+            assert!(ready(iter.advance(d(5))).is_none());
             iter.skip_spans(u64::MAX);
             assert_eq!((iter.block_position(), iter.span_position()), (1, 1));
             returned
         };
-        assert_eq!(returned.last(), 5);
+        assert_eq!(returned.last(), d(5));
 
         let mut iter = block.posting_iter();
-        assert!(ready(iter.advance(3)).is_some());
+        assert!(ready(iter.advance(d(3))).is_some());
         assert_eq!((iter.block_position(), iter.span_position()), (1, 1));
         let mut iter = block.posting_iter();
-        assert!(ready(iter.advance_in_span(3)).is_some());
+        assert!(ready(iter.advance_in_span(d(3))).is_some());
         assert_eq!((iter.block_position(), iter.span_position()), (1, 1));
         let mut iter = block.posting_iter();
         iter.skip_spans(u64::MAX);
@@ -305,7 +309,7 @@ mod tests {
             iter
         }
 
-        let docs = vec![1, 3, 5];
+        let docs = vec![d(1), d(3), d(5)];
         let block = docs.as_slice();
         let mut skipped = skip_one(&block);
         let mut untouched = block.posting_iter();
@@ -314,8 +318,8 @@ mod tests {
         let returned = ready(untouched.next_block()).unwrap();
         let mut first = PostingBlock::iter(returned);
         let mut second = PostingBlock::iter(returned);
-        assert_eq!(first.next(), Some(1));
-        assert_eq!(first.next(), Some(3));
-        assert_eq!(second.next(), Some(1));
+        assert_eq!(first.next(), Some(d(1)));
+        assert_eq!(first.next(), Some(d(3)));
+        assert_eq!(second.next(), Some(d(1)));
     }
 }

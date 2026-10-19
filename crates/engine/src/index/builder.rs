@@ -2,7 +2,8 @@
 
 use crate::core::DocId;
 use crate::index::format::{
-    BLOCK_SIZE, DOCS_PER_BLOCK, ENTRY_SIZE, MAGIC, MAX_DIRECTORY, MAX_KEY, VERSION, logical_blocks,
+    BLOCK_SIZE, DOC_ID_KIND, DOCS_PER_BLOCK, DirectoryEntry, ENTRY_SIZE, Header, MAX_DIRECTORY,
+    MAX_KEY, RAW_U64_CODEC, logical_blocks,
 };
 use monoio::fs::{File, OpenOptions};
 use std::{collections::HashSet, io, path::Path};
@@ -50,7 +51,7 @@ impl DiskIndexWriter {
     }
 
     /// Stream strictly increasing IDs into one contiguous list allocation.
-    /// Document IDs 0 and u64::MAX are valid. No full-list buffer is required.
+    /// Document IDs are nonzero; u64::MAX is valid. No full-list buffer is required.
     pub async fn append(
         &mut self,
         key: impl Into<String>,
@@ -77,7 +78,7 @@ impl DiskIndexWriter {
                 return Err(invalid("document IDs must be strictly increasing"));
             }
             let position = (count % DOCS_PER_BLOCK as u64) as usize * 8;
-            block[position..position + 8].copy_from_slice(&doc.to_le_bytes());
+            block[position..position + 8].copy_from_slice(&doc.get().to_le_bytes());
             count = count
                 .checked_add(1)
                 .ok_or_else(|| invalid("document count overflow"))?;
@@ -137,25 +138,28 @@ impl DiskIndexWriter {
         }
         let mut directory = Vec::with_capacity(self.directory_len);
         for entry in &self.entries {
-            directory.extend_from_slice(&(entry.key.len() as u32).to_le_bytes());
-            directory.extend_from_slice(&[0; 12]);
-            for value in [entry.offset, entry.docs, entry.blocks] {
-                directory.extend_from_slice(&value.to_le_bytes());
+            DirectoryEntry {
+                key_len: entry.key.len() as u32,
+                posting_kind: DOC_ID_KIND,
+                codec: RAW_U64_CODEC,
+                offset: entry.offset,
+                docs: entry.docs,
+                blocks: entry.blocks,
             }
+            .encode_into(&mut directory);
             directory.extend_from_slice(entry.key.as_bytes());
             for maximum in &entry.maxima {
-                directory.extend_from_slice(&maximum.to_le_bytes());
+                directory.extend_from_slice(&maximum.get().to_le_bytes());
             }
         }
         self.file.write_all_at(directory, self.offset).await.0?;
         self.file.sync_all().await?;
-        let mut header = vec![0u8; BLOCK_SIZE];
-        header[..8].copy_from_slice(MAGIC);
-        header[8..12].copy_from_slice(&VERSION.to_le_bytes());
-        header[12..16].copy_from_slice(&(BLOCK_SIZE as u32).to_le_bytes());
-        header[16..24].copy_from_slice(&self.offset.to_le_bytes());
-        header[24..32].copy_from_slice(&(self.directory_len as u64).to_le_bytes());
-        header[32..40].copy_from_slice(&(self.entries.len() as u64).to_le_bytes());
+        let header = Header {
+            directory_offset: self.offset,
+            directory_len: self.directory_len as u64,
+            entry_count: self.entries.len() as u64,
+        }
+        .encode();
         self.file.write_all_at(header, 0).await.0?;
         self.file.sync_all().await?;
         self.file.close().await

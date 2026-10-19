@@ -13,12 +13,12 @@
 //! }};
 //!
 //! # async fn example() {
-//! let docs: Vec<DocId> = vec![1, 3, 5];
+//! let docs: Vec<DocId> = [1, 3, 5].map(|id| DocId::new(id).unwrap()).into();
 //! let block = docs.as_slice();
 //! let mut cursor: Pin<Box<dyn Cursor<D = DocId> + '_>> =
 //!     Box::pin(block.posting_iter().into_cursor());
-//! cursor.advance(3).await.unwrap();
-//! assert_eq!(cursor.next().await.unwrap(), Some(3));
+//! cursor.advance(DocId::new(3).unwrap()).await.unwrap();
+//! assert_eq!(cursor.next().await.unwrap(), DocId::new(3));
 //! # }
 //! ```
 
@@ -35,9 +35,10 @@ use crate::core::DocId;
 
 /// A forward-only document cursor, usable as `dyn Cursor<D = ...>`.
 ///
-/// Documents are strictly ordered by ID. `next` consumes one document;
+/// Documents are strictly ordered by nonzero ID. `peek` returns the first
+/// remaining step without consuming it; `next` consumes one document;
 /// `advance` skips smaller documents but leaves its result unread. Seeking
-/// backwards never rewinds. Exhaustion is permanent for both operations.
+/// backwards never rewinds. Exhaustion is permanent for all operations.
 ///
 /// On `Pending`, retain progress and arrange to wake the most recently supplied
 /// waker when another poll can make progress. The caller must resume the same
@@ -104,6 +105,11 @@ pub trait Cursor {
         Poll::Ready(Ok(targets.len().min(out.len())))
     }
 
+    /// Return the first remaining step without consuming it. May load storage and
+    /// return Pending. Resume a pending peek before switching operations.
+    /// Each successful peek yields an owned step; no Clone bound is required.
+    fn poll_peek(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>>;
+
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>>;
 
     /// Return `Found` for an exact match, `NotFound` with the next greater ID,
@@ -120,6 +126,13 @@ pub trait Cursor {
 /// For a `!Unpin` cursor, use a pinned reference or `Pin<Box<_>>`; both forward
 /// `Cursor`, including when their target is a trait object.
 pub trait CursorExt: Cursor {
+    fn peek(&mut self) -> impl Future<Output = io::Result<Option<Self::D>>>
+    where
+        Self: Unpin,
+    {
+        poll_fn(|cx| Pin::new(&mut *self).poll_peek(cx))
+    }
+
     /// Await one batch, possibly short. See `Cursor::poll_next_n` for the
     /// pending-operation contract when resuming a short batch.
     fn next_n(&mut self, out: &mut [Option<Self::D>]) -> impl Future<Output = io::Result<usize>>
@@ -182,6 +195,9 @@ where
         self.get_mut().as_mut().poll_advance_batch(cx, targets, out)
     }
 
+    fn poll_peek(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>> {
+        self.get_mut().as_mut().poll_peek(cx)
+    }
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>> {
         self.get_mut().as_mut().poll_next(cx)
     }
@@ -215,6 +231,9 @@ impl<I: Cursor + Unpin + ?Sized> Cursor for Box<I> {
         Pin::new(&mut **self.get_mut()).poll_advance_batch(cx, targets, out)
     }
 
+    fn poll_peek(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>> {
+        Pin::new(&mut **self.get_mut()).poll_peek(cx)
+    }
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>> {
         Pin::new(&mut **self.get_mut()).poll_next(cx)
     }
@@ -268,6 +287,9 @@ impl<I: PostingBlockIter> Cursor for BlockCursor<I> {
         Poll::Ready(Ok(self.get_mut().0.next_n(out)))
     }
 
+    fn poll_peek(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>> {
+        Poll::Ready(Ok(self.get_mut().0.peek()))
+    }
     fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>> {
         Poll::Ready(Ok(self.get_mut().0.next()))
     }
@@ -281,6 +303,10 @@ impl<I: PostingBlockIter> Cursor for BlockCursor<I> {
     }
 }
 
+#[cfg(test)]
+const fn d(value: u64) -> crate::core::DocId {
+    crate::core::DocId::new(value).unwrap()
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -314,6 +340,16 @@ mod tests {
     impl<I: Cursor<D = DocId> + Unpin> Cursor for WithMetadata<I> {
         type D = Step;
 
+        fn poll_peek(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<Step>>> {
+            Pin::new(&mut self.get_mut().0).poll_peek(cx).map(|doc| {
+                doc.map(|doc| {
+                    doc.map(|id| Step {
+                        id,
+                        label: "matched",
+                    })
+                })
+            })
+        }
         fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<Step>>> {
             Pin::new(&mut self.get_mut().0).poll_next(cx).map(|doc| {
                 doc.map(|doc| {
@@ -347,7 +383,7 @@ mod tests {
 
     #[test]
     fn runtime_selected_children_compose_directly_and_preserve_metadata() {
-        let docs = vec![1, 3, 5];
+        let docs = vec![d(1), d(3), d(5)];
         let slice = docs.as_slice();
         // Both a resident block and a source-backed cursor have the same erased interface.
         for source_backed in [false, true] {
@@ -359,16 +395,18 @@ mod tests {
             };
             let mut parent: Box<dyn Cursor<D = Step> + Unpin + '_> = Box::new(WithMetadata(child));
             let step = ready(parent.next()).unwrap();
-            assert_eq!((step.doc(), step.label), (1, "matched"));
-            assert!(matches!(ready(parent.advance(2)), AdvanceDoc::NotFound(3)));
-            let AdvanceDoc::Found(step) = ready(parent.advance(3)) else {
+            assert_eq!((step.doc(), step.label), (d(1), "matched"));
+            assert!(
+                matches!(ready(parent.advance(d(2))), AdvanceDoc::NotFound(doc0) if doc0.get() == d(3).get())
+            );
+            let AdvanceDoc::Found(step) = ready(parent.advance(d(3))) else {
                 panic!("expected exact match")
             };
-            assert_eq!((step.doc(), step.label), (3, "matched"));
-            assert_eq!(ready(parent.next()).unwrap().doc(), 3);
-            assert_eq!(ready(parent.next()).unwrap().doc(), 5);
+            assert_eq!((step.doc(), step.label), (d(3), "matched"));
+            assert_eq!(ready(parent.next()).unwrap().doc(), d(3));
+            assert_eq!(ready(parent.next()).unwrap().doc(), d(5));
             assert!(ready(parent.next()).is_none());
-            assert!(matches!(ready(parent.advance(0)), AdvanceDoc::End));
+            assert!(matches!(ready(parent.advance(d(1))), AdvanceDoc::End));
         }
     }
 
@@ -379,6 +417,13 @@ mod tests {
 
     impl Cursor for PinnedCursor {
         type D = DocId;
+        fn poll_peek(
+            self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+        ) -> Poll<io::Result<Option<DocId>>> {
+            let mut inner = self.as_ref().get_ref().inner.borrow_mut();
+            Pin::new(&mut *inner).poll_peek(cx)
+        }
         fn poll_next(
             self: Pin<&mut Self>,
             cx: &mut Context<'_>,
@@ -400,15 +445,18 @@ mod tests {
     fn async_helpers_support_pinned_references_to_non_unpin_dyn_cursors() {
         let cursor = PinnedCursor {
             inner: std::cell::RefCell::new(BlockCursor::new(PostingBlockHandle::into_iter(vec![
-                2, 4,
+                d(2),
+                d(4),
             ]))),
             _pinned: std::marker::PhantomPinned,
         };
         let mut pinned = std::pin::pin!(cursor);
         let mut erased: Pin<&mut dyn Cursor<D = DocId>> = pinned.as_mut();
-        assert!(matches!(ready(erased.advance(2)), AdvanceDoc::Found(2)));
-        assert_eq!(ready(erased.next()), Some(2));
-        assert_eq!(ready(erased.next()), Some(4));
+        assert!(
+            matches!(ready(erased.advance(d(2))), AdvanceDoc::Found(doc0) if doc0.get() == d(2).get())
+        );
+        assert_eq!(ready(erased.next()), Some(d(2)));
+        assert_eq!(ready(erased.next()), Some(d(4)));
         assert_eq!(ready(erased.next()), None);
     }
 }

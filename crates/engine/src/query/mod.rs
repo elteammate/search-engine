@@ -7,6 +7,8 @@
 
 pub mod execute;
 pub mod language;
+pub mod limits;
+use limits::{MAX_QUERY_DEPTH, MAX_QUERY_NODES};
 pub mod plan;
 pub mod trace;
 
@@ -107,11 +109,11 @@ pub enum BuildError {
 }
 impl fmt::Display for BuildError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::MixedDrafts => "cannot combine queries from different drafts",
-            Self::TooManyNodes => "query exceeds the 4096-node limit",
-            Self::TooDeep => "query exceeds the 128-level depth limit",
-        })
+        match self {
+            Self::MixedDrafts => f.write_str("cannot combine queries from different drafts"),
+            Self::TooManyNodes => write!(f, "query exceeds the {MAX_QUERY_NODES}-node limit"),
+            Self::TooDeep => write!(f, "query exceeds the {MAX_QUERY_DEPTH}-level depth limit"),
+        }
     }
 }
 impl std::error::Error for BuildError {}
@@ -139,7 +141,7 @@ impl QueryDraft {
                 id,
             });
         }
-        if draft.nodes.len() >= 4096 {
+        if draft.nodes.len() >= MAX_QUERY_NODES {
             return Err(BuildError::TooManyNodes);
         }
         let depth = match &node {
@@ -149,7 +151,7 @@ impl QueryDraft {
             }
             Node::Limit { input, .. } => 1 + draft.depths[input.0],
         };
-        if depth > 128 {
+        if depth > MAX_QUERY_DEPTH {
             return Err(BuildError::TooDeep);
         }
         let id = NodeId(draft.nodes.len());

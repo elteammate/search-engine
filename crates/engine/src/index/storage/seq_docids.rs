@@ -249,7 +249,8 @@ impl<'a> PostingIter<'a> for SeqDocIdsIter<'a> {
         };
         let mut previous = self.previous;
         for chunk in bytes[..count * 8].chunks_exact(8) {
-            let doc = u64::from_le_bytes(chunk.try_into().unwrap());
+            let doc = DocId::new(u64::from_le_bytes(chunk.try_into().unwrap()))
+                .ok_or_else(|| invalid("zero document ID"))?;
             if previous.is_some_and(|p| p >= doc) {
                 return Err(invalid("unordered or duplicate document IDs"));
             }
@@ -300,6 +301,10 @@ impl<'a> PostingIterSkipSpans<'a> for SeqDocIdsIter<'a> {
 
 #[cfg(test)]
 mod tests {
+    const fn d(value: u64) -> crate::core::DocId {
+        crate::core::DocId::new(value).unwrap()
+    }
+
     use super::*;
     use crate::index::{builder::DiskIndexWriter, cursor::CursorExt, operators::Limit};
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -323,7 +328,7 @@ mod tests {
     async fn fixture(path: &std::path::Path) -> SeqDocIdsSource {
         let mut writer = DiskIndexWriter::create(path).await.unwrap();
         writer
-            .append("term", 0..(DOCS_PER_BLOCK * 40 + 3) as u64)
+            .append("term", (1..=(DOCS_PER_BLOCK * 40 + 3) as u64).map(d))
             .await
             .unwrap();
         writer.finish().await.unwrap();
@@ -352,7 +357,7 @@ mod tests {
                 batched.set_batch_hint(4096);
                 for i in 0..8 {
                     let block = batched.next_block().await.unwrap().unwrap();
-                    assert_eq!(block[0], i * 512);
+                    assert_eq!(block[0], d(i * 512 + 1));
                     drop(block);
                 }
                 assert_eq!(batched.reads, 1);
@@ -367,7 +372,7 @@ mod tests {
                 batched.skip_spans(31);
                 batched.set_batch_hint(4096);
                 let tail = batched.next_block().await.unwrap().unwrap();
-                assert_eq!(tail.as_ref(), &[20480, 20481, 20482]);
+                assert_eq!(tail.as_ref(), &const { [d(20481), d(20482), d(20483)] });
                 assert_eq!(batched.window_blocks, 1);
                 assert!(batched.next_block().await.unwrap().is_none());
                 let mut small = source.posting_iter();
@@ -381,7 +386,7 @@ mod tests {
                 assert_eq!(held.allocations, 3);
                 let block = blocks[0].take().unwrap();
                 drop(held);
-                assert_eq!(block[0], 0); // Independent ownership.
+                assert_eq!(block[0], d(1)); // Independent ownership.
                 let pool = block.pool.clone();
                 drop(block);
                 drop(blocks);
@@ -410,7 +415,7 @@ mod tests {
                 assert!(iter.next_block().await.is_err());
                 assert_eq!(iter.position, 1);
                 iter.skip_spans(1);
-                assert_eq!(iter.next_block().await.unwrap().unwrap()[0], 1024);
+                assert_eq!(iter.next_block().await.unwrap().unwrap()[0], d(1025));
                 assert_eq!(iter.reads, 1);
                 // A small limit must not validate or consume the corrupt next block.
                 let mut limited = Limit::new(source.posting_iter().into_cursor(), 10);

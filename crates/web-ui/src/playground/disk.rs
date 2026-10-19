@@ -203,6 +203,8 @@ async fn merge(
             }
         }
         term = key;
+        let id =
+            engine::core::DocId::new(id).ok_or_else(|| io::Error::other("zero document ID"))?;
         if ids.last() != Some(&id) {
             ids.push(id);
         }
@@ -247,6 +249,9 @@ pub async fn build(source: &Path, directory: &Path) -> io::Result<()> {
             continue;
         }
         let doc: Document = serde_json::from_str(&line).map_err(io::Error::other)?;
+        if doc.id == 0 {
+            return Err(invalid("zero document ID"));
+        }
         if entries.is_empty() {
             wiki = if doc.url.starts_with("https://en.wikipedia.org/") {
                 "enwiki".into()
@@ -385,7 +390,10 @@ mod tests {
                     )
                     .await;
                 assert!(result.error.is_none());
-                assert_eq!(result.results, [1, 2, u64::MAX]);
+                assert_eq!(
+                    result.results,
+                    [1, 2, u64::MAX].map(|id| engine::core::DocId::new(id).unwrap())
+                );
                 assert!(result.trace_complete);
                 assert!(build(&source, &directory).await.is_err());
             });
@@ -396,7 +404,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("posting-merge-{}", std::process::id()));
         fs::create_dir(&root).unwrap();
         let mut paths = vec![];
-        for n in 0..65 {
+        for n in 1..=65 {
             let path = root.join(format!("{n}.run"));
             fs::write(&path, format!("a\t1\nb\t{n}\n")).unwrap();
             paths.push(path);

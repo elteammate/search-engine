@@ -178,6 +178,10 @@ pub trait PostingBlockIter {
 }
 
 #[cfg(test)]
+const fn d(value: u64) -> crate::core::DocId {
+    crate::core::DocId::new(value).unwrap()
+}
+#[cfg(test)]
 pub(super) mod tests {
     use super::*;
 
@@ -216,24 +220,24 @@ pub(super) mod tests {
 
     #[test]
     fn default_advance_counts_only_consumed_documents() {
-        let block = OwnedBlock(vec![1, 3, 5]);
+        let block = OwnedBlock(vec![d(1), d(3), d(5)]);
         let mut iter = block.iter();
         assert_eq!(iter.document_offset(), 0);
-        let result = iter.advance(3);
+        let result = iter.advance(d(3));
         assert_eq!(result.skipped, 1);
-        assert!(matches!(result.result, AdvanceDoc::Found(3)));
-        assert_eq!(iter.peek(), Some(3));
+        assert!(matches!(result.result, AdvanceDoc::Found(doc0) if doc0.get() == d(3).get()));
+        assert_eq!(iter.peek(), Some(d(3)));
         assert_eq!(iter.document_offset(), 1);
-        let result = iter.advance(4);
+        let result = iter.advance(d(4));
         assert_eq!(result.skipped, 1);
-        assert!(matches!(result.result, AdvanceDoc::NotFound(5)));
-        assert_eq!(iter.peek(), Some(5));
+        assert!(matches!(result.result, AdvanceDoc::NotFound(doc0) if doc0.get() == d(5).get()));
+        assert_eq!(iter.peek(), Some(d(5)));
         assert_eq!(iter.document_offset(), 2);
-        let result = iter.advance(6);
+        let result = iter.advance(d(6));
         assert_eq!(result.skipped, 1);
         assert!(matches!(result.result, AdvanceDoc::End));
         assert_eq!(iter.document_offset(), 3);
-        let result = iter.advance(6);
+        let result = iter.advance(d(6));
         assert_eq!(result.skipped, 0);
         assert!(matches!(result.result, AdvanceDoc::End));
         iter.skip(2);
@@ -242,14 +246,14 @@ pub(super) mod tests {
 
     #[test]
     fn owned_block_supports_independent_borrowing_iterators() {
-        let block = OwnedBlock(vec![1, 3, 5]);
+        let block = OwnedBlock(vec![d(1), d(3), d(5)]);
         let mut first = block.iter();
         let mut second = block.iter();
-        assert_eq!(first.next(), Some(1));
-        assert_eq!(first.next(), Some(3));
-        assert_eq!(second.next(), Some(1));
-        assert_eq!(block.first(), 1);
-        assert_eq!(block.last(), 5);
-        assert_eq!(OwnedBlock(vec![7]).last(), 7);
+        assert_eq!(first.next(), Some(d(1)));
+        assert_eq!(first.next(), Some(d(3)));
+        assert_eq!(second.next(), Some(d(1)));
+        assert_eq!(block.first(), d(1));
+        assert_eq!(block.last(), d(5));
+        assert_eq!(OwnedBlock(vec![d(7)]).last(), d(7));
     }
 }

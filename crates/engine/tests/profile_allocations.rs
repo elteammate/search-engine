@@ -1,4 +1,5 @@
 //! Allocation audit for the warmed resident execution path (not setup or I/O).
+use engine::core::DocId;
 use engine::{
     index::ii::{InvertedIndex, PostingList, PostingSource},
     query::{
@@ -45,7 +46,8 @@ static ALLOCATOR: Audit = Audit;
 fn allocations<T: Tracer + 'static>(plan: &Plan<'_>, tracer: &T) -> usize {
     let mut executor = execute_traced(plan, tracer);
     let mut out = [None; 256];
-    let read = |executor: &mut engine::query::execute::Executor<'_, T>, out: &mut [Option<u64>]| {
+    let read = |executor: &mut engine::query::execute::Executor<'_, T>,
+                out: &mut [Option<DocId>]| {
         let Poll::Ready(Ok(n)) =
             pin!(executor.next_batch(out)).poll(&mut Context::from_waker(Waker::noop()))
         else {
@@ -71,7 +73,7 @@ fn allocations<T: Tracer + 'static>(plan: &Plan<'_>, tracer: &T) -> usize {
 }
 #[test]
 fn profile_adds_no_allocations_to_warmed_resident_batches() {
-    let docs: Vec<u64> = (0..100001).collect();
+    let docs: Vec<DocId> = (1..100002).map(|id| DocId::new(id).unwrap()).collect();
     let mut index = InvertedIndex::default();
     index.insert(PostingList::new(
         "a".into(),

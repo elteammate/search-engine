@@ -26,7 +26,7 @@ impl<'a> PostingIter<'a> for Hints<'a> {
     async fn next_block(&mut self) -> io::Result<Option<Self::Block>> {
         self.inner.next_block().await
     }
-    async fn advance(&mut self, id: u64) -> io::Result<Option<Self::Block>> {
+    async fn advance(&mut self, id: engine::core::DocId) -> io::Result<Option<Self::Block>> {
         self.inner.advance(id).await
     }
 }
@@ -37,7 +37,12 @@ fn main() -> io::Result<()> {
         .block_on(async {
             let n = 1_000_000u64;
             let mut writer = DiskIndexWriter::create(&path).await?;
-            writer.append("term", 0..n).await?;
+            writer
+                .append(
+                    "term",
+                    (1..=n).map(|id| engine::core::DocId::new(id).unwrap()),
+                )
+                .await?;
             writer.finish().await?;
             let source = SeqDocIdsSource::new(
                 Rc::new(monoio::fs::File::open(&path).await?),
@@ -61,10 +66,10 @@ fn main() -> io::Result<()> {
                             break;
                         }
                         for doc in &out[..count] {
-                            sum += std::hint::black_box(doc.unwrap());
+                            sum += std::hint::black_box(doc.unwrap().get());
                         }
                     }
-                    assert_eq!(sum, n * (n - 1) / 2);
+                    assert_eq!(sum, n * (n + 1) / 2);
                     if round > 0 {
                         times[usize::from(enabled)].push(start.elapsed().as_secs_f64() * 1000.);
                     }

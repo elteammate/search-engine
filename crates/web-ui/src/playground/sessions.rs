@@ -692,7 +692,7 @@ mod tests {
             r["thread_id"] = json!("worker");
         }
         RunResponse {
-            results:(0..105).collect(),
+            results:(1..106).map(|id| engine::core::DocId::new(id).unwrap()).collect(),
             plan:Some(serde_json::from_value(json!({"root":0,"nodes":[{"operation":{"operator":"load","field":"title","term":"x"},"estimated_docs":3}]})).unwrap()),plan_text:String::new(),timings:Default::default(),error:None,truncated:false,trace_complete:true,replayable:true,
             trace_json:json!({"level":"full","records":records,"dropped_records":0,"open_contexts":[],"serialization_failures":0}).to_string(),
         }
@@ -813,10 +813,10 @@ mod tests {
     }
     fn documents() -> super::super::documents::Documents {
         super::super::documents::Documents::Memory(
-            (0..105)
+            (1..106)
                 .map(|id| {
                     (
-                        id,
+                        engine::core::DocId::new(id).unwrap(),
                         engine::Document {
                             id,
                             title: format!("Document {id}"),
@@ -847,7 +847,7 @@ mod tests {
             .unwrap();
         assert_eq!(page["page"], 2);
         assert_eq!(page["items"].as_array().unwrap().len(), 5);
-        assert_eq!(page["items"][0]["id"], "100");
+        assert_eq!(page["items"][0]["id"], "101");
         let filtered = session
             .results_page(
                 &documents(),
@@ -896,7 +896,7 @@ mod tests {
         let super::super::documents::Documents::Memory(mut docs) = documents() else {
             unreachable!()
         };
-        docs.retain(|id, _| *id >= 100);
+        docs.retain(|id, _| id.get() >= 101);
         let docs = super::super::documents::Documents::Memory(docs);
         let page = session
             .results_page(

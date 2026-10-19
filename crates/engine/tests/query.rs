@@ -1,3 +1,6 @@
+const fn d(value: u64) -> engine::core::DocId {
+    engine::core::DocId::new(value).unwrap()
+}
 use engine::{
     core::DocId,
     index::{
@@ -109,6 +112,11 @@ impl Tracked {
 }
 impl Cursor for Tracked {
     type D = DocId;
+    fn poll_peek(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<DocId>>> {
+        let this = self.get_mut();
+        std::task::ready!(this.gate(cx, Op::Next))?;
+        this.inner.as_mut().poll_peek(cx)
+    }
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<DocId>>> {
         let this = self.get_mut();
         std::task::ready!(this.gate(cx, Op::Next))?;
@@ -163,9 +171,17 @@ fn scripts_build_shared_dags_and_run_with_distinct_fields() {
         2
     );
     let stats = Rc::new(Stats::default());
-    let title = index(&[("rust", &[1, 3, 9])], &stats, false, false);
+    let title = index(
+        &[("rust", &const { [d(1), d(3), d(9)] })],
+        &stats,
+        false,
+        false,
+    );
     let content = index(
-        &[("search", &[3, 5]), ("rust", &[2, 4])],
+        &[
+            ("search", &const { [d(3), d(5)] }),
+            ("rust", &const { [d(2), d(4)] }),
+        ],
         &stats,
         false,
         false,
@@ -178,12 +194,12 @@ fn scripts_build_shared_dags_and_run_with_distinct_fields() {
     assert!(bound.explain().contains("RightFirst"));
     let executor = execute(&bound);
     assert_eq!(stats.polls.get(), 0);
-    assert_eq!(collect(executor), [1, 3, 9]);
-    assert_eq!(collect(execute(&bound)), [1, 3, 9]);
+    assert_eq!(collect(executor), [d(1), d(3), d(9)]);
+    assert_eq!(collect(execute(&bound)), [d(1), d(3), d(9)]);
     let dag = evaluate(r#"load(TITLE, "rust", NONE) | load(CONTENT, "rust", NONE)"#).unwrap();
     assert_eq!(
         collect(execute(&plan(&dag, &catalog).unwrap())),
-        [1, 2, 3, 4, 9]
+        [d(1), d(2), d(3), d(4), d(9)]
     );
 }
 
@@ -191,7 +207,11 @@ fn scripts_build_shared_dags_and_run_with_distinct_fields() {
 fn shared_branches_get_independent_cursors_and_resume_pending_batches() {
     let stats = Rc::new(Stats::default());
     let index = index(
-        &[("common", &[1, 2, 3, 4, 5]), ("a", &[1, 4]), ("b", &[2, 5])],
+        &[
+            ("common", &const { [d(1), d(2), d(3), d(4), d(5)] }),
+            ("a", &const { [d(1), d(4)] }),
+            ("b", &const { [d(2), d(5)] }),
+        ],
         &stats,
         true,
         false,
@@ -220,13 +240,13 @@ fn shared_branches_get_independent_cursors_and_resume_pending_batches() {
                 .is_pending()
         );
     }
-    assert_eq!(collect(executor), [1, 2, 4, 5]);
+    assert_eq!(collect(executor), [d(1), d(2), d(4), d(5)]);
 }
 
 #[test]
 fn planner_validates_even_empty_branches_and_zero_limits() {
     let stats = Rc::new(Stats::default());
-    let index = index(&[("a", &[1])], &stats, false, false);
+    let index = index(&[("a", &const { [d(1)] })], &stats, false, false);
     let mut catalog = Catalog::new();
     catalog.insert("title", &index);
     for script in [
@@ -257,11 +277,16 @@ fn planner_validates_even_empty_branches_and_zero_limits() {
 #[test]
 fn planner_simplifies_missing_terms_duplicates_and_limits() {
     let stats = Rc::new(Stats::default());
-    let index = index(&[("café", &[0, 3, u64::MAX])], &stats, false, false);
+    let index = index(
+        &[("café", &const { [d(1), d(3), d(u64::MAX)] })],
+        &stats,
+        false,
+        false,
+    );
     let mut catalog = Catalog::new();
     catalog.insert("title", &index);
     for (script, expected) in [
-        (r#"load(TITLE, "café", NONE).limit(2)"#, vec![0, 3]),
+        (r#"load(TITLE, "café", NONE).limit(2)"#, vec![d(1), d(3)]),
         (r#"load(TITLE, "café", NONE).limit(0)"#, vec![]),
         (r#"load(TITLE, "CAFÉ", NONE)"#, vec![]),
         (
@@ -270,7 +295,7 @@ fn planner_simplifies_missing_terms_duplicates_and_limits() {
         ),
         (
             r#"load(TITLE, "café", NONE) | load(TITLE, "missing", NONE)"#,
-            vec![0, 3, u64::MAX],
+            vec![d(1), d(3), d(u64::MAX)],
         ),
     ] {
         let bound = plan(&evaluate(script).unwrap(), &catalog).unwrap();
@@ -290,7 +315,10 @@ fn planner_simplifies_missing_terms_duplicates_and_limits() {
 fn planner_chooses_the_smaller_side_without_reordering_properties() {
     let stats = Rc::new(Stats::default());
     let index = index(
-        &[("small", &[3]), ("large", &[1, 2, 3])],
+        &[
+            ("small", &const { [d(3)] }),
+            ("large", &const { [d(1), d(2), d(3)] }),
+        ],
         &stats,
         false,
         false,
@@ -309,7 +337,7 @@ fn planner_chooses_the_smaller_side_without_reordering_properties() {
             matches!(bound.nodes()[bound.root()].operation, PlanOperation::And { strategy, .. } if strategy == expected)
         );
         assert_eq!(bound.estimated_docs(), 1);
-        assert_eq!(collect(execute(&bound)), [3]);
+        assert_eq!(collect(execute(&bound)), [d(3)]);
     }
 }
 
@@ -347,7 +375,7 @@ fn language_and_builder_report_errors_and_bound_work() {
 #[test]
 fn dag_expansion_is_bounded_before_execution() {
     let stats = Rc::new(Stats::default());
-    let mut index = index(&[("base", &[1])], &stats, false, false);
+    let mut index = index(&[("base", &const { [d(1)] })], &stats, false, false);
     let draft = QueryDraft::new();
     let mut query = draft
         .load("content", "base", PostingProperties::NONE)
@@ -359,7 +387,7 @@ fn dag_expansion_is_bounded_before_execution() {
             index.insert(PostingList::new(
                 key.clone(),
                 PostingSource::DocId(Box::new(Source {
-                    docs: vec![1],
+                    docs: vec![d(1)],
                     stats: stats.clone(),
                     yielding: false,
                     failing: false,
@@ -382,7 +410,7 @@ fn dag_expansion_is_bounded_before_execution() {
 #[test]
 fn executor_propagates_io_errors_instead_of_exhaustion() {
     let stats = Rc::new(Stats::default());
-    let index = index(&[("a", &[1])], &stats, false, true);
+    let index = index(&[("a", &const { [d(1)] })], &stats, false, true);
     let mut catalog = Catalog::new();
     catalog.insert("content", &index);
     let dag = evaluate(r#"load(CONTENT, "a", NONE).limit(1)"#).unwrap();
@@ -415,12 +443,18 @@ fn disk_query_runs_across_blocks_and_field_files() {
             let title_path = temp.0.join("title.bin");
             let content_path = temp.0.join("content.bin");
             let mut title = DiskIndexWriter::create(&title_path).await.unwrap();
-            title.append("rust", (0..2000).step_by(2)).await.unwrap();
+            title
+                .append("rust", (2..2002).step_by(2).map(d))
+                .await
+                .unwrap();
             title.finish().await.unwrap();
             let mut content = DiskIndexWriter::create(&content_path).await.unwrap();
-            content.append("rust", (1..2000).step_by(2)).await.unwrap();
             content
-                .append("search", (0..2000).step_by(3))
+                .append("rust", (1..2000).step_by(2).map(d))
+                .await
+                .unwrap();
+            content
+                .append("search", (3..2003).step_by(3).map(d))
                 .await
                 .unwrap();
             content.finish().await.unwrap();
@@ -447,7 +481,10 @@ fn disk_query_runs_across_blocks_and_field_files() {
                 }
                 actual.extend(batch[..count].iter().map(|id| id.unwrap()));
             }
-            assert_eq!(actual, (0..2000).step_by(3).take(600).collect::<Vec<_>>());
+            assert_eq!(
+                actual,
+                (3..2003).step_by(3).map(d).take(600).collect::<Vec<_>>()
+            );
         });
 }
 
@@ -481,7 +518,7 @@ mod tracing_tests {
             })
             .collect()
     }
-    fn run(trace: &RecordingTracer, catalog: &Catalog<'_, '_>, script: &str) -> Vec<u64> {
+    fn run(trace: &RecordingTracer, catalog: &Catalog<'_>, script: &str) -> Vec<DocId> {
         let dag = evaluate_traced(script, trace).unwrap();
         let bound = plan_traced(&dag, catalog, trace).unwrap();
         let mut runner = execute_traced(&bound, trace);
@@ -493,7 +530,7 @@ mod tracing_tests {
                 .is_pending()
         );
         let mut docs = Vec::new();
-        let mut out = [Some(u64::MAX); 3];
+        let mut out = [Some(d(u64::MAX)); 3];
         loop {
             let count = drive(runner.next_batch(&mut out)).unwrap();
             if count == 0 {
@@ -513,14 +550,14 @@ mod tracing_tests {
         docs: u64,
     }
     impl DynPostingSource for ReplaySource {
-        type D = u64;
+        type D = DocId;
         fn num_docs(&self) -> u64 {
             self.docs
         }
         fn num_blocks(&self) -> u64 {
             1
         }
-        fn cursor(&self) -> Pin<Box<dyn Cursor<D = u64> + '_>> {
+        fn cursor(&self) -> Pin<Box<dyn Cursor<D = DocId> + '_>> {
             Box::pin(ReplayCursor(
                 self.replies
                     .borrow_mut()
@@ -556,11 +593,11 @@ mod tracing_tests {
         }
     }
     impl Cursor for ReplayCursor {
-        type D = u64;
+        type D = DocId;
         fn poll_next_n(
             self: Pin<&mut Self>,
             cx: &mut Context<'_>,
-            out: &mut [Option<u64>],
+            out: &mut [Option<DocId>],
         ) -> Poll<io::Result<usize>> {
             let Outcome::NextBatch {
                 completion: result,
@@ -580,8 +617,8 @@ mod tracing_tests {
         fn poll_advance_batch(
             self: Pin<&mut Self>,
             cx: &mut Context<'_>,
-            targets: &[u64],
-            out: &mut [Option<AdvanceDoc<u64>>],
+            targets: &[DocId],
+            out: &mut [Option<AdvanceDoc<DocId>>],
         ) -> Poll<io::Result<usize>> {
             let before = out
                 .iter()
@@ -609,7 +646,20 @@ mod tracing_tests {
             }
             completion(result)
         }
-        fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<u64>>> {
+        fn poll_peek(
+            self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+        ) -> Poll<io::Result<Option<DocId>>> {
+            let Outcome::Peek { completion: result } = self.get_mut().reply(Request::Peek, cx)
+            else {
+                panic!("wrong operation")
+            };
+            completion(result)
+        }
+        fn poll_next(
+            self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+        ) -> Poll<io::Result<Option<DocId>>> {
             let Outcome::Next { completion: result } = self.get_mut().reply(Request::Next, cx)
             else {
                 panic!("wrong operation")
@@ -619,8 +669,8 @@ mod tracing_tests {
         fn poll_advance(
             self: Pin<&mut Self>,
             cx: &mut Context<'_>,
-            target: u64,
-        ) -> Poll<io::Result<AdvanceDoc<u64>>> {
+            target: DocId,
+        ) -> Poll<io::Result<AdvanceDoc<DocId>>> {
             let Outcome::Advance { completion: result } =
                 self.get_mut().reply(Request::Advance { target }, cx)
             else {
@@ -647,9 +697,9 @@ mod tracing_tests {
             let stats = Rc::new(Stats::default());
             let index = index(
                 &[
-                    ("common", &[0, 1, 2, 3, u64::MAX]),
-                    ("a", &[1, 3]),
-                    ("b", &[0, 2, u64::MAX]),
+                    ("common", &const { [d(1), d(2), d(3), d(4), d(u64::MAX)] }),
+                    ("a", &const { [d(2), d(4)] }),
+                    ("b", &const { [d(1), d(3), d(u64::MAX)] }),
                 ],
                 &stats,
                 true,
@@ -657,7 +707,7 @@ mod tracing_tests {
             );
             let mut catalog = Catalog::new();
             catalog.insert("content", &index);
-            assert_eq!(run(&trace, &catalog, script), [0, 1, 2]);
+            assert_eq!(run(&trace, &catalog, script), [d(1), d(2), d(3)]);
             trace.finish()
         }; // Original data, plan, and sources are gone.
         assert!(original.is_complete());
@@ -761,7 +811,7 @@ mod tracing_tests {
         let mut catalog = Catalog::new();
         catalog.insert("content", &index);
         let replay = RecordingTracer::new();
-        assert_eq!(run(&replay, &catalog, script), [0, 1, 2]);
+        assert_eq!(run(&replay, &catalog, script), [d(1), d(2), d(3)]);
         let replay = replay.finish();
         assert!(replay.is_complete());
         assert_eq!(events(&replay), flow);
@@ -771,7 +821,7 @@ mod tracing_tests {
     fn planner_records_resolution_simplification_and_failure_without_opening_sources() {
         let trace = RecordingTracer::new();
         let stats = Rc::new(Stats::default());
-        let index = index(&[("a", &[1, 2])], &stats, false, false);
+        let index = index(&[("a", &const { [d(1), d(2)] })], &stats, false, false);
         let mut catalog = Catalog::new();
         catalog.insert("content", &index);
         let dag = evaluate(r#"load(CONTENT, "a", NONE) | load(CONTENT, "missing", NONE)"#).unwrap();
@@ -810,38 +860,44 @@ mod tracing_tests {
         struct BatchSource;
         struct BatchCursor;
         impl DynPostingSource for BatchSource {
-            type D = u64;
+            type D = DocId;
             fn num_docs(&self) -> u64 {
                 2
             }
             fn num_blocks(&self) -> u64 {
                 1
             }
-            fn cursor(&self) -> Pin<Box<dyn Cursor<D = u64> + '_>> {
+            fn cursor(&self) -> Pin<Box<dyn Cursor<D = DocId> + '_>> {
                 Box::pin(BatchCursor)
             }
         }
         impl Cursor for BatchCursor {
-            type D = u64;
+            type D = DocId;
+            fn poll_peek(
+                self: Pin<&mut Self>,
+                _: &mut Context<'_>,
+            ) -> Poll<io::Result<Option<DocId>>> {
+                panic!("batch override bypassed")
+            }
             fn poll_next(
                 self: Pin<&mut Self>,
                 _: &mut Context<'_>,
-            ) -> Poll<io::Result<Option<u64>>> {
+            ) -> Poll<io::Result<Option<DocId>>> {
                 panic!("batch override bypassed")
             }
             fn poll_advance(
                 self: Pin<&mut Self>,
                 _: &mut Context<'_>,
-                _: u64,
-            ) -> Poll<io::Result<AdvanceDoc<u64>>> {
+                _: DocId,
+            ) -> Poll<io::Result<AdvanceDoc<DocId>>> {
                 panic!("unexpected seek")
             }
             fn poll_next_n(
                 self: Pin<&mut Self>,
                 _: &mut Context<'_>,
-                out: &mut [Option<u64>],
+                out: &mut [Option<DocId>],
             ) -> Poll<io::Result<usize>> {
-                out[0] = Some(u64::MAX);
+                out[0] = Some(d(u64::MAX));
                 Poll::Ready(Err(io::Error::from_raw_os_error(5)))
             }
         }
@@ -856,7 +912,7 @@ mod tracing_tests {
         let bound = plan(&evaluate(r#"load(CONTENT, "a", NONE)"#).unwrap(), &catalog).unwrap();
         {
             let mut executor = execute_traced(&bound, &trace);
-            let mut out = [Some(11), Some(22)];
+            let mut out = [Some(d(11)), Some(d(22))];
             assert_eq!(
                 drive(executor.next_batch(&mut out))
                     .unwrap_err()
@@ -868,7 +924,7 @@ mod tracing_tests {
         assert!(recording.is_complete());
         assert!(events(&recording).iter().any(|e| matches!(e,
             ExecutionEvent::CursorReturned { outcome: Outcome::NextBatch { completion: Completion::Error(error), after }, .. }
-            if error.raw_os_error == Some(5) && after == &[Some(u64::MAX), Some(22)])));
+            if error.raw_os_error == Some(5) && after == &[Some(d(u64::MAX)), Some(d(22))])));
         assert!(events(&recording).iter().any(|e| matches!(
             e,
             ExecutionEvent::ExecutionDropped {
@@ -882,31 +938,38 @@ mod tracing_tests {
         struct WaitingSource(Rc<RefCell<Option<Waker>>>);
         struct WaitingCursor(Rc<RefCell<Option<Waker>>>);
         impl DynPostingSource for WaitingSource {
-            type D = u64;
+            type D = DocId;
             fn num_docs(&self) -> u64 {
                 1
             }
             fn num_blocks(&self) -> u64 {
                 1
             }
-            fn cursor(&self) -> Pin<Box<dyn Cursor<D = u64> + '_>> {
+            fn cursor(&self) -> Pin<Box<dyn Cursor<D = DocId> + '_>> {
                 Box::pin(WaitingCursor(self.0.clone()))
             }
         }
         impl Cursor for WaitingCursor {
-            type D = u64;
+            type D = DocId;
+            fn poll_peek(
+                self: Pin<&mut Self>,
+                cx: &mut Context<'_>,
+            ) -> Poll<io::Result<Option<DocId>>> {
+                *self.0.borrow_mut() = Some(cx.waker().clone());
+                Poll::Pending
+            }
             fn poll_next(
                 self: Pin<&mut Self>,
                 cx: &mut Context<'_>,
-            ) -> Poll<io::Result<Option<u64>>> {
+            ) -> Poll<io::Result<Option<DocId>>> {
                 *self.0.borrow_mut() = Some(cx.waker().clone());
                 Poll::Pending
             }
             fn poll_advance(
                 self: Pin<&mut Self>,
                 _: &mut Context<'_>,
-                _: u64,
-            ) -> Poll<io::Result<AdvanceDoc<u64>>> {
+                _: DocId,
+            ) -> Poll<io::Result<AdvanceDoc<DocId>>> {
                 unreachable!()
             }
         }

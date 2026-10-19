@@ -17,6 +17,7 @@ use crate::{
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Operation {
     Next,
+    Peek,
     Advance(DocId),
 }
 
@@ -129,7 +130,7 @@ where
             source.set_batch_hint(demand);
             self.loading = Some(Box::pin(async move {
                 let block = match operation {
-                    Operation::Next => source.next_block().await,
+                    Operation::Next | Operation::Peek => source.next_block().await,
                     Operation::Advance(target) => source.advance(target).await,
                 };
                 (source, block)
@@ -214,6 +215,24 @@ where
 impl<'a, S: PostingIter<'a> + 'a> Cursor for SourceCursor<'a, S> {
     type D = <S::Block as PostingBlockHandle>::D;
 
+    fn poll_peek(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>> {
+        let this = self.get_mut();
+        if let Some((kind, message)) = &this.failure {
+            return Poll::Ready(Err(io::Error::new(*kind, message.clone())));
+        }
+        this.begin(Operation::Peek);
+        loop {
+            if let Some(step) = this.block_iter.as_mut().and_then(|block| block.peek()) {
+                this.operation = None;
+                return Poll::Ready(Ok(Some(step)));
+            }
+            this.block_iter = None;
+            if !std::task::ready!(this.poll_load(cx, Operation::Peek, 1))? {
+                this.operation = None;
+                return Poll::Ready(Ok(None));
+            }
+        }
+    }
     fn poll_advance_batch(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -362,6 +381,10 @@ where
 }
 
 #[cfg(test)]
+const fn d(value: u64) -> crate::core::DocId {
+    crate::core::DocId::new(value).unwrap()
+}
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::index::{
@@ -421,26 +444,26 @@ mod tests {
     #[test]
     fn next_crosses_blocks_and_handles_empty_sources() {
         let blocks = [
-            OwnedBlock(vec![1, 3]),
-            OwnedBlock(vec![5]),
-            OwnedBlock(vec![8, 10]),
+            OwnedBlock(vec![d(1), d(3)]),
+            OwnedBlock(vec![d(5)]),
+            OwnedBlock(vec![d(8), d(10)]),
         ];
         let mut iter = SourceCursor::new(Blocks {
             blocks: &blocks,
             position: 0,
             seek: false,
         });
-        for doc in [1, 3, 5, 8, 10] {
+        for doc in [d(1), d(3), d(5), d(8), d(10)] {
             assert_eq!(ready(iter.next()), Some(doc));
         }
         assert_eq!(ready(iter.next()), None);
-        assert!(matches!(ready(iter.advance(0)), AdvanceDoc::End));
+        assert!(matches!(ready(iter.advance(d(1))), AdvanceDoc::End));
         let mut empty = SourceCursor::new(Blocks {
             blocks: &[],
             position: 0,
             seek: true,
         });
-        let stats = ready(empty.advance_details(0));
+        let stats = ready(empty.advance_details(d(1)));
         assert_eq!(stats.num_blocks_loaded, 0);
         assert_eq!(stats.last_block_result.skipped, 0);
         assert!(matches!(stats.last_block_result.result, AdvanceDoc::End));
@@ -450,9 +473,9 @@ mod tests {
     #[test]
     fn advance_retries_lower_blocks_and_does_not_consume_the_result() {
         let blocks = [
-            OwnedBlock(vec![1, 3]),
-            OwnedBlock(vec![5]),
-            OwnedBlock(vec![8, 10]),
+            OwnedBlock(vec![d(1), d(3)]),
+            OwnedBlock(vec![d(5)]),
+            OwnedBlock(vec![d(8), d(10)]),
         ];
         for seek in [false, true] {
             let mut iter = SourceCursor::new(Blocks {
@@ -460,7 +483,7 @@ mod tests {
                 position: 0,
                 seek,
             });
-            let stats = ready(iter.advance_details(9));
+            let stats = ready(iter.advance_details(d(9)));
             assert_eq!(
                 (iter.block_position(), iter.block_document_offset()),
                 (2, 1)
@@ -469,9 +492,8 @@ mod tests {
             assert_eq!(stats.last_block_result.skipped, 1);
             assert!(matches!(
                 stats.last_block_result.result,
-                AdvanceDoc::NotFound(10)
-            ));
-            let stats = ready(iter.advance_details(10));
+                AdvanceDoc::NotFound(doc0) if doc0.get() == d(10).get()));
+            let stats = ready(iter.advance_details(d(10)));
             assert_eq!(
                 (iter.block_position(), iter.block_document_offset()),
                 (2, 1)
@@ -480,10 +502,11 @@ mod tests {
             assert_eq!(stats.last_block_result.skipped, 0);
             assert!(matches!(
                 stats.last_block_result.result,
-                AdvanceDoc::Found(10)
-            ));
-            assert!(matches!(ready(iter.advance(0)), AdvanceDoc::NotFound(10)));
-            assert_eq!(ready(iter.next()), Some(10));
+                AdvanceDoc::Found(doc0) if doc0.get() == d(10).get()));
+            assert!(
+                matches!(ready(iter.advance(d(1))), AdvanceDoc::NotFound(doc0) if doc0.get() == d(10).get())
+            );
+            assert_eq!(ready(iter.next()), Some(d(10)));
             assert_eq!(
                 (iter.block_position(), iter.block_document_offset()),
                 (2, 2)
@@ -498,25 +521,27 @@ mod tests {
 
     #[test]
     fn advance_details_reports_only_the_last_block_attempt() {
-        let blocks = [OwnedBlock(vec![1, 3]), OwnedBlock(vec![5, 7, 9])];
+        let blocks = [
+            OwnedBlock(vec![d(1), d(3)]),
+            OwnedBlock(vec![d(5), d(7), d(9)]),
+        ];
         let mut iter = SourceCursor::new(Blocks {
             blocks: &blocks,
             position: 0,
             seek: false,
         });
-        assert_eq!(ready(iter.next()), Some(1));
-        let stats = ready(iter.advance_details(8));
+        assert_eq!(ready(iter.next()), Some(d(1)));
+        let stats = ready(iter.advance_details(d(8)));
         assert_eq!(stats.num_blocks_loaded, 1);
         assert_eq!(stats.last_block_result.skipped, 2);
         assert!(matches!(
             stats.last_block_result.result,
-            AdvanceDoc::NotFound(9)
-        ));
-        let stats = ready(iter.advance_details(10));
+            AdvanceDoc::NotFound(doc0) if doc0.get() == d(9).get()));
+        let stats = ready(iter.advance_details(d(10)));
         assert_eq!(stats.num_blocks_loaded, 0);
         assert_eq!(stats.last_block_result.skipped, 1);
         assert!(matches!(stats.last_block_result.result, AdvanceDoc::End));
-        let stats = ready(iter.advance_details(10));
+        let stats = ready(iter.advance_details(d(10)));
         assert_eq!(stats.last_block_result.skipped, 0);
 
         let mut iter = SourceCursor::new(Blocks {
@@ -524,7 +549,7 @@ mod tests {
             position: 0,
             seek: true,
         });
-        let stats = ready(iter.advance_details(10));
+        let stats = ready(iter.advance_details(d(10)));
         assert_eq!(stats.num_blocks_loaded, 0);
         assert_eq!(stats.last_block_result.skipped, 0);
         assert!(matches!(stats.last_block_result.result, AdvanceDoc::End));
@@ -532,10 +557,10 @@ mod tests {
 
     #[test]
     fn skip_zero_preserves_buffer_and_positive_skip_discards_it() {
-        let block = OwnedBlock(vec![1, 3, 5]);
+        let block = OwnedBlock(vec![d(1), d(3), d(5)]);
         let mut iter = SourceCursor::new(block.posting_iter());
         iter.skip_spans(0);
-        assert_eq!(ready(iter.next()), Some(1));
+        assert_eq!(ready(iter.next()), Some(d(1)));
         assert_eq!(
             (iter.block_position(), iter.block_document_offset()),
             (0, 1)
@@ -545,19 +570,22 @@ mod tests {
             (iter.block_position(), iter.block_document_offset()),
             (0, 1)
         );
-        assert_eq!(ready(iter.next()), Some(3));
+        assert_eq!(ready(iter.next()), Some(d(3)));
         iter.skip_spans(1);
         assert_eq!(
             (iter.block_position(), iter.block_document_offset()),
             (1, 0)
         );
         assert_eq!(ready(iter.next()), None);
-        assert!(matches!(ready(iter.advance(0)), AdvanceDoc::End));
+        assert!(matches!(ready(iter.advance(d(1))), AdvanceDoc::End));
     }
 
     #[test]
     fn positions_follow_reads_seeks_and_block_transitions() {
-        let blocks = [OwnedBlock(vec![1, 3, 5, 7]), OwnedBlock(vec![9, 11])];
+        let blocks = [
+            OwnedBlock(vec![d(1), d(3), d(5), d(7)]),
+            OwnedBlock(vec![d(9), d(11)]),
+        ];
         let mut iter = SourceCursor::new(Blocks {
             blocks: &blocks,
             position: 0,
@@ -567,28 +595,32 @@ mod tests {
             (iter.block_position(), iter.block_document_offset()),
             (0, 0)
         );
-        assert_eq!(ready(iter.next()), Some(1));
-        assert!(matches!(ready(iter.advance(5)), AdvanceDoc::Found(5)));
+        assert_eq!(ready(iter.next()), Some(d(1)));
+        assert!(
+            matches!(ready(iter.advance(d(5))), AdvanceDoc::Found(doc0) if doc0.get() == d(5).get())
+        );
         assert_eq!(
             (iter.block_position(), iter.block_document_offset()),
             (0, 2)
         );
-        assert!(matches!(ready(iter.advance(7)), AdvanceDoc::Found(7)));
+        assert!(
+            matches!(ready(iter.advance(d(7))), AdvanceDoc::Found(doc0) if doc0.get() == d(7).get())
+        );
         assert_eq!(
             (iter.block_position(), iter.block_document_offset()),
             (0, 3)
         );
-        assert_eq!(ready(iter.next()), Some(7));
+        assert_eq!(ready(iter.next()), Some(d(7)));
         assert_eq!(
             (iter.block_position(), iter.block_document_offset()),
             (0, 4)
         );
-        assert_eq!(ready(iter.next()), Some(9));
+        assert_eq!(ready(iter.next()), Some(d(9)));
         assert_eq!(
             (iter.block_position(), iter.block_document_offset()),
             (1, 1)
         );
-        assert!(matches!(ready(iter.advance(12)), AdvanceDoc::End));
+        assert!(matches!(ready(iter.advance(d(12))), AdvanceDoc::End));
         assert_eq!(
             (iter.block_position(), iter.block_document_offset()),
             (2, 0)
@@ -604,7 +636,7 @@ mod tests {
             (iter.block_position(), iter.block_document_offset()),
             (1, 0)
         );
-        assert!(matches!(ready(iter.advance(12)), AdvanceDoc::End));
+        assert!(matches!(ready(iter.advance(d(12))), AdvanceDoc::End));
         assert_eq!(
             (iter.block_position(), iter.block_document_offset()),
             (2, 0)
@@ -646,13 +678,15 @@ mod tests {
     fn loaded_blocks_are_released_when_replaced_or_cursor_dropped() {
         let loaded = std::sync::Mutex::new(Vec::new());
         let mut iter = SourceCursor::new(LoadedBlocks {
-            blocks: &[&[1, 3], &[5, 7]],
+            blocks: &[&const { [d(1), d(3)] }, &const { [d(5), d(7)] }],
             position: 0,
             loaded: &loaded,
         });
-        assert_eq!(ready(iter.next()), Some(1));
+        assert_eq!(ready(iter.next()), Some(d(1)));
         assert!(loaded.lock().unwrap()[0].upgrade().is_some());
-        assert!(matches!(ready(iter.advance(5)), AdvanceDoc::Found(5)));
+        assert!(
+            matches!(ready(iter.advance(d(5))), AdvanceDoc::Found(doc0) if doc0.get() == d(5).get())
+        );
         assert_eq!(iter.block_position(), 1);
         assert_eq!(iter.block_document_offset(), 0);
         assert!(loaded.lock().unwrap()[0].upgrade().is_none());
@@ -661,12 +695,12 @@ mod tests {
         assert!(loaded.lock().unwrap()[1].upgrade().is_none());
 
         let mut iter = SourceCursor::new(LoadedBlocks {
-            blocks: &[&[1], &[3]],
+            blocks: &[&const { [d(1)] }, &const { [d(3)] }],
             position: 0,
             loaded: &loaded,
         });
-        assert_eq!(ready(iter.next()), Some(1));
-        assert_eq!(ready(iter.next()), Some(3));
+        assert_eq!(ready(iter.next()), Some(d(1)));
+        assert_eq!(ready(iter.next()), Some(d(3)));
         assert!(loaded.lock().unwrap()[2].upgrade().is_none());
         assert_eq!(ready(iter.next()), None);
         assert!(loaded.lock().unwrap()[3].upgrade().is_none());
@@ -677,14 +711,14 @@ mod tests {
         let loaded = std::sync::Mutex::new(Vec::new());
         let handle = {
             let mut source = LoadedBlocks {
-                blocks: &[&[1, 3]],
+                blocks: &[&const { [d(1), d(3)] }],
                 position: 0,
                 loaded: &loaded,
             };
             ready(source.next_block()).unwrap()
         };
         let mut cursor = PostingBlockHandle::into_iter(handle);
-        assert_eq!(cursor.next(), Some(1));
+        assert_eq!(cursor.next(), Some(d(1)));
         assert!(loaded.lock().unwrap()[0].upgrade().is_some());
         drop(cursor);
         assert!(loaded.lock().unwrap()[0].upgrade().is_none());
@@ -768,8 +802,37 @@ mod pending_tests {
     }
 
     #[test]
+    fn pending_peek_resumes_without_consuming_or_restarting_io() {
+        let blocks = [OwnedBlock(vec![d(1), d(3)])];
+        let gate = Arc::new(Gate::default());
+        let mut cursor = SourceCursor::new(Delayed {
+            blocks: &blocks,
+            position: 0,
+            gate: gate.clone(),
+        });
+        let cx = &mut Context::from_waker(Waker::noop());
+        {
+            let mut peek = std::pin::pin!(CursorExt::peek(&mut cursor));
+            assert!(peek.as_mut().poll(cx).is_pending());
+        }
+        assert!(Pin::new(&mut cursor).poll_peek(cx).is_pending());
+        assert_eq!(gate.started.load(Ordering::SeqCst), 1);
+        gate.release();
+        for _ in 0..2 {
+            assert!(matches!(Pin::new(&mut cursor).poll_peek(cx),
+                Poll::Ready(Ok(Some(id))) if id == d(1)));
+            assert_eq!(cursor.block_document_offset(), 0);
+        }
+        assert!(matches!(Pin::new(&mut cursor).poll_next(cx),
+            Poll::Ready(Ok(Some(id))) if id == d(1)));
+        assert!(matches!(Pin::new(&mut cursor).poll_peek(cx),
+            Poll::Ready(Ok(Some(id))) if id == d(3)));
+        assert_eq!(cursor.block_document_offset(), 1);
+    }
+
+    #[test]
     fn pending_load_survives_dropped_wrapper_and_uses_latest_waker() {
-        let blocks = [OwnedBlock(vec![1, 3])];
+        let blocks = [OwnedBlock(vec![d(1), d(3)])];
         let gate = Arc::new(Gate::default());
         let mut iter = SourceCursor::new(Delayed {
             blocks: &blocks,
@@ -802,13 +865,11 @@ mod pending_tests {
         let cx = &mut Context::from_waker(&second_waker);
         assert!(matches!(
             Pin::new(&mut iter).poll_next(cx),
-            Poll::Ready(Ok(Some(1)))
-        ));
+            Poll::Ready(Ok(Some(doc0))) if doc0.get() == d(1).get()));
         assert_eq!(iter.block_document_offset(), 1);
         assert!(matches!(
             Pin::new(&mut iter).poll_next(cx),
-            Poll::Ready(Ok(Some(3)))
-        ));
+            Poll::Ready(Ok(Some(doc0))) if doc0.get() == d(3).get()));
         assert_eq!(gate.started.load(Ordering::SeqCst), 1);
         assert!(Pin::new(&mut iter).poll_next(cx).is_pending());
         assert_eq!(iter.block_position(), 1);
@@ -822,7 +883,7 @@ mod pending_tests {
             Poll::Ready(Ok(None))
         ));
         assert!(matches!(
-            Pin::new(&mut iter).poll_advance(cx, 0),
+            Pin::new(&mut iter).poll_advance(cx, d(1)),
             Poll::Ready(Ok(AdvanceDoc::End))
         ));
         assert_eq!(gate.started.load(Ordering::SeqCst), 2);
@@ -830,7 +891,7 @@ mod pending_tests {
 
     #[test]
     fn batch_seek_preserves_prefix_and_can_resume_as_scalar() {
-        let blocks = [OwnedBlock(vec![1, 3]), OwnedBlock(vec![5, 7])];
+        let blocks = [OwnedBlock(vec![d(1), d(3)]), OwnedBlock(vec![d(5), d(7)])];
         let gate = Arc::new(Gate::default());
         let mut cursor = SourceCursor::new(Delayed {
             blocks: &blocks,
@@ -838,36 +899,38 @@ mod pending_tests {
             gate: gate.clone(),
         });
         let mut cx = Context::from_waker(Waker::noop());
-        let mut out = std::array::from_fn::<_, 6, _>(|_| Some(AdvanceDoc::Found(99)));
-        let targets = [1, 3, 6, 5, 8, 0];
+        let mut out = std::array::from_fn::<_, 6, _>(|_| Some(AdvanceDoc::Found(d(99))));
+        let targets = [d(1), d(3), d(6), d(5), d(8), d(1)];
         assert!(
             Pin::new(&mut cursor)
                 .poll_advance_batch(&mut cx, &targets, &mut out)
                 .is_pending()
         );
-        assert!(out.iter().all(|v| matches!(v, Some(AdvanceDoc::Found(99)))));
+        assert!(
+            out.iter()
+                .all(|v| matches!(v, Some(AdvanceDoc::Found(doc0)) if doc0.get() == d(99).get()))
+        );
         gate.release();
         assert!(matches!(
             Pin::new(&mut cursor).poll_advance_batch(&mut cx, &targets, &mut out),
             Poll::Ready(Ok(2))
         ));
-        assert!(matches!(out[0], Some(AdvanceDoc::Found(1))));
-        assert!(matches!(out[1], Some(AdvanceDoc::Found(3))));
+        assert!(matches!(out[0], Some(AdvanceDoc::Found(doc0)) if doc0.get() == d(1).get()));
+        assert!(matches!(out[1], Some(AdvanceDoc::Found(doc0)) if doc0.get() == d(3).get()));
         assert!(
             out[2..]
                 .iter()
-                .all(|v| matches!(v, Some(AdvanceDoc::Found(99))))
+                .all(|v| matches!(v, Some(AdvanceDoc::Found(doc0)) if doc0.get() == d(99).get()))
         );
         gate.release();
         assert!(matches!(
-            Pin::new(&mut cursor).poll_advance(&mut cx, 6),
-            Poll::Ready(Ok(AdvanceDoc::NotFound(7)))
-        ));
+            Pin::new(&mut cursor).poll_advance(&mut cx, d(6)),
+            Poll::Ready(Ok(AdvanceDoc::NotFound(doc0))) if doc0.get() == d(7).get()));
         assert!(matches!(
             Pin::new(&mut cursor).poll_advance_batch(&mut cx, &targets[3..], &mut out),
             Poll::Ready(Ok(1))
         ));
-        assert!(matches!(out[0], Some(AdvanceDoc::NotFound(7))));
+        assert!(matches!(out[0], Some(AdvanceDoc::NotFound(doc0)) if doc0.get() == d(7).get()));
         gate.release();
         assert!(matches!(
             Pin::new(&mut cursor).poll_advance_batch(&mut cx, &targets[4..], &mut out),
@@ -879,9 +942,9 @@ mod pending_tests {
     #[test]
     fn pending_seek_retains_statistics_and_does_not_consume_result() {
         let blocks = [
-            OwnedBlock(vec![1, 3]),
-            OwnedBlock(vec![5]),
-            OwnedBlock(vec![8, 10]),
+            OwnedBlock(vec![d(1), d(3)]),
+            OwnedBlock(vec![d(5)]),
+            OwnedBlock(vec![d(8), d(10)]),
         ];
         let gate = Arc::new(Gate::default());
         let mut iter = SourceCursor::new(Delayed {
@@ -893,40 +956,37 @@ mod pending_tests {
         for position in 0..3 {
             // Recreate/drop the wrapper on every poll, as cancellation might do.
             {
-                let mut future = std::pin::pin!(iter.advance_details(9));
+                let mut future = std::pin::pin!(iter.advance_details(d(9)));
                 assert!(future.as_mut().poll(cx).is_pending());
             }
             assert_eq!(iter.block_position(), position);
             assert_eq!(gate.started.load(Ordering::SeqCst), position as usize + 1);
             gate.release();
         }
-        let Poll::Ready(Ok(stats)) = Pin::new(&mut iter).poll_advance_details(cx, 9) else {
+        let Poll::Ready(Ok(stats)) = Pin::new(&mut iter).poll_advance_details(cx, d(9)) else {
             panic!("last block is ready")
         };
         assert_eq!(stats.num_blocks_loaded, 3);
         assert_eq!(stats.last_block_result.skipped, 1);
         assert!(matches!(
             stats.last_block_result.result,
-            AdvanceDoc::NotFound(10)
-        ));
+            AdvanceDoc::NotFound(doc0) if doc0.get() == d(10).get()));
         assert_eq!(
             (iter.block_position(), iter.block_document_offset()),
             (2, 1)
         );
         assert!(matches!(
-            Pin::new(&mut iter).poll_advance(cx, 10),
-            Poll::Ready(Ok(AdvanceDoc::Found(10)))
-        ));
+            Pin::new(&mut iter).poll_advance(cx, d(10)),
+            Poll::Ready(Ok(AdvanceDoc::Found(doc0))) if doc0.get() == d(10).get()));
         assert!(matches!(
             Pin::new(&mut iter).poll_next(cx),
-            Poll::Ready(Ok(Some(10)))
-        ));
+            Poll::Ready(Ok(Some(doc0))) if doc0.get() == d(10).get()));
         assert_eq!(gate.started.load(Ordering::SeqCst), 3);
     }
 
     #[test]
     fn switching_pending_operations_is_rejected_and_dropping_releases_source() {
-        let blocks = [OwnedBlock(vec![1])];
+        let blocks = [OwnedBlock(vec![d(1)])];
         let gate = Arc::new(Gate::default());
         let mut iter = SourceCursor::new(Delayed {
             blocks: &blocks,
@@ -934,10 +994,10 @@ mod pending_tests {
             gate: gate.clone(),
         });
         let cx = &mut Context::from_waker(Waker::noop());
-        assert!(Pin::new(&mut iter).poll_advance(cx, 1).is_pending());
+        assert!(Pin::new(&mut iter).poll_advance(cx, d(1)).is_pending());
         assert!(
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let _ = Pin::new(&mut iter).poll_advance(cx, 2);
+                let _ = Pin::new(&mut iter).poll_advance(cx, d(2));
             }))
             .is_err()
         );

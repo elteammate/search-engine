@@ -96,8 +96,7 @@ estimates, and chosen strategies without opening cursors.
 
 For DocId execution, LeftFirst and RightFirst use bounded candidate batches and
 `advance_batch` probes (`BatchedAnd`). Generic non-Clone step intersections keep
-the scalar `And` implementation. Disk sources opened from v2 files or v1 files
-with skip sidecars use shared RAM block maxima to skip directly to a candidate
+the scalar `And` implementation. Disk sources opened from v2 files use shared RAM block maxima to skip directly to a candidate
 block. Cursor positions and buffers remain private to each execution branch.
 
 There is no join reordering, cost model for codecs, result cache, ranking, or

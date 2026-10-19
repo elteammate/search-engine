@@ -262,7 +262,7 @@ async fn bench(
                 }
                 for doc in &out[..n] {
                     count += 1;
-                    hash = hash.wrapping_mul(31).wrapping_add(doc.unwrap());
+                    hash = hash.wrapping_mul(31).wrapping_add(doc.unwrap().get());
                 }
             }
             drop(executor);

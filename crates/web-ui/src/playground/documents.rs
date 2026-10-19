@@ -67,7 +67,7 @@ impl Documents {
             entries,
         }))
     }
-    pub fn row(&self, id: u64) -> io::Result<ResultRow> {
+    pub fn row(&self, id: DocId) -> io::Result<ResultRow> {
         match self {
             Self::Memory(docs) => {
                 let doc = docs.get(&id).ok_or_else(|| invalid("missing document"))?;
@@ -78,10 +78,10 @@ impl Documents {
                     snippet: doc.text.chars().take(260).collect(),
                 })
             }
-            Self::Disk(docs) => docs.read(id),
+            Self::Disk(docs) => docs.read(id.get()),
         }
     }
-    pub fn rows(&self, ids: &[u64]) -> io::Result<Vec<ResultRow>> {
+    pub fn rows(&self, ids: &[DocId]) -> io::Result<Vec<ResultRow>> {
         ids.iter().map(|id| self.row(*id)).collect()
     }
 }
@@ -138,9 +138,9 @@ mod tests {
         }
         std::fs::write(root.join("documents.idx"), directory).unwrap();
         let docs = Documents::open(&root, 2).unwrap();
-        assert_eq!(docs.rows(&[u64::MAX]).unwrap()[0].title, "Exact row");
-        assert!(docs.row(0).is_err());
-        assert_eq!(docs.row(u64::MAX).unwrap().id, u64::MAX.to_string());
+        assert_eq!(docs.rows(&[DocId::MAX]).unwrap()[0].title, "Exact row");
+        assert!(docs.row(DocId::MIN).is_err());
+        assert_eq!(docs.row(DocId::MAX).unwrap().id, u64::MAX.to_string());
         drop(docs);
         std::fs::remove_dir_all(root).unwrap();
     }

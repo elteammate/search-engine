@@ -25,7 +25,7 @@ def vocabulary(index, rng):
         for path in sorted(index.glob(f"{field}-*.bin")):
             with path.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
                 version, block_size, pos, _, entries = struct.unpack_from("<IIQQQ", data, 8)
-                if version not in (1, 2) or block_size != 4096:
+                if version != 2 or block_size != 4096:
                     raise ValueError("unsupported native index")
                 for _ in range(entries):
                     length, _, _, _, _, docs, blocks = struct.unpack_from("<IIIIQQQ", data, pos)
@@ -44,7 +44,7 @@ def vocabulary(index, rng):
                                 slot = rng.randrange(seen[pool_key])
                                 if slot < len(pool):
                                     pool[slot] = item
-                    pos += length + (8 * blocks if version >= 2 and blocks > 1 else 0)
+                    pos += length + (8 * blocks if blocks > 1 else 0)
     return pools, seen
 
 
