@@ -25,6 +25,11 @@ pub trait PostingIter<'a> {
     /// blocks when exhausted. Must stay current after every operation.
     fn block_position(&self) -> u64;
 
+    /// Hint the document demand for the next read. May coalesce physical I/O,
+    /// but must not advance logical block/span positions or require a full batch.
+    /// Implementations must bound read-ahead independently of this value.
+    fn set_batch_hint(&mut self, _documents: usize) {}
+
     /// Get the next block handle and advance the iterator. The handle may
     /// borrow the source or own its storage, independently of this iterator.
     fn next_block(&mut self) -> impl Future<Output = io::Result<Option<Self::Block>>>;

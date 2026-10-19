@@ -32,15 +32,7 @@ impl<'src, Source, Index> SkipListStorage<'src, Source, Index> {
         Source::Iterator<'a>: PostingIterSkipSpans<'a>,
         Index: PostingSourceFixedBlock + 'a,
     {
-        let num_spans = self.source.num_skip_spans();
-        assert_eq!(self.index.num_docs(), num_spans);
-        assert!(num_spans == 0 || self.index.block_size() > 0);
-        SkipListStorageIter {
-            source: self.source.posting_iter(),
-            index: SourceCursor::new(self.index.posting_iter()),
-            index_block_size: self.index.block_size(),
-            num_spans,
-        }
+        SkipListStorageIter::new(self.source, &self.index)
     }
 }
 
@@ -53,6 +45,25 @@ where
     index: SourceCursor<'a, Index::Iterator<'a>>,
     index_block_size: u64,
     num_spans: u64,
+}
+
+impl<'a, Source, Index> SkipListStorageIter<'a, Source, Index>
+where
+    Source: PostingSourceSkipSpans<'a>,
+    Source::Iterator<'a>: PostingIterSkipSpans<'a>,
+    Index: PostingSourceFixedBlock + 'a,
+{
+    pub fn new(source: &'a Source, index: &'a Index) -> Self {
+        let num_spans = source.num_skip_spans();
+        assert_eq!(index.num_docs(), num_spans);
+        assert!(num_spans == 0 || index.block_size() > 0);
+        SkipListStorageIter {
+            source: source.posting_iter(),
+            index: SourceCursor::new(index.posting_iter()),
+            index_block_size: index.block_size(),
+            num_spans,
+        }
+    }
 }
 
 impl<'a, Source, Index> SkipListStorageIter<'a, Source, Index>
@@ -88,6 +99,10 @@ where
 
     fn block_position(&self) -> u64 {
         self.source.block_position()
+    }
+
+    fn set_batch_hint(&mut self, documents: usize) {
+        self.source.set_batch_hint(documents);
     }
 
     async fn next_block(&mut self) -> io::Result<Option<Self::Block>> {

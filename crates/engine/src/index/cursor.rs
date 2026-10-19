@@ -243,6 +243,23 @@ impl<I> Unpin for BlockCursor<I> {}
 impl<I: PostingBlockIter> Cursor for BlockCursor<I> {
     type D = I::D;
 
+    fn poll_advance_batch(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+        targets: &[DocId],
+        out: &mut [Option<AdvanceDoc<Self::D>>],
+    ) -> Poll<io::Result<usize>> {
+        let size = targets.len().min(out.len());
+        let n = self
+            .get_mut()
+            .0
+            .advance_batch_in_block(&targets[..size], &mut out[..size]);
+        for slot in &mut out[n..size] {
+            *slot = Some(AdvanceDoc::End);
+        }
+        Poll::Ready(Ok(size))
+    }
+
     fn poll_next_n(
         self: Pin<&mut Self>,
         _: &mut Context<'_>,

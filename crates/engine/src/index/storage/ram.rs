@@ -14,6 +14,16 @@ pub struct UncompressedSliceIter<T, Storage> {
     offset: usize,
 }
 
+impl<T, Storage> UncompressedSliceIter<T, Storage> {
+    pub(crate) fn new(ids: Storage) -> Self {
+        Self {
+            ids,
+            _doc: PhantomData,
+            offset: 0,
+        }
+    }
+}
+
 impl<T: StoredDoc, Storage: AsRef<[T]>> PostingBlockIter for UncompressedSliceIter<T, Storage> {
     type D = T::D;
 
@@ -31,31 +41,63 @@ impl<T: StoredDoc, Storage: AsRef<[T]>> PostingBlockIter for UncompressedSliceIt
         Some(id.into_step())
     }
 
+    fn next_n(&mut self, out: &mut [Option<Self::D>]) -> usize {
+        let docs = &self.ids.as_ref()[self.offset..];
+        let n = docs.len().min(out.len());
+        for (slot, doc) in out[..n].iter_mut().zip(&docs[..n]) {
+            *slot = Some(doc.into_step());
+        }
+        self.offset += n;
+        n
+    }
+
+    fn advance_batch_in_block(
+        &mut self,
+        targets: &[DocId],
+        out: &mut [Option<AdvanceDoc<Self::D>>],
+    ) -> usize {
+        let ids = self.ids.as_ref();
+        let mut offset = self.offset;
+        let mut written = 0;
+        for (&target, slot) in targets.iter().zip(out.iter_mut()) {
+            let tail = &ids[offset..];
+            let mut hi = 1usize;
+            while hi < tail.len() && tail[hi - 1].doc() < target {
+                hi = hi.saturating_mul(2).min(tail.len());
+            }
+            offset += tail[..hi.min(tail.len())].partition_point(|id| id.doc() < target);
+            let Some(doc) = ids.get(offset) else {
+                break;
+            };
+            *slot = Some(if doc.doc() == target {
+                AdvanceDoc::Found(doc.into_step())
+            } else {
+                AdvanceDoc::NotFound(doc.doc())
+            });
+            written += 1;
+        }
+        self.offset = offset;
+        written
+    }
+
     fn advance(&mut self, target: DocId) -> AdvanceResult<Self::D> {
-        match self.ids.as_ref()[self.offset..].binary_search_by_key(&target, |id| id.doc()) {
-            Ok(i) => {
-                self.offset += i;
-                // SAFETY: we know that the index is valid
-                let doc = self.ids.as_ref()[self.offset].into_step();
-                AdvanceResult {
-                    skipped: i as u64,
-                    result: AdvanceDoc::Found(doc),
-                }
-            }
-
-            Err(i) => {
-                self.offset += i;
-                let result = if let Some(d) = self.ids.as_ref().get(self.offset) {
-                    AdvanceDoc::NotFound(d.doc())
-                } else {
-                    AdvanceDoc::End
-                };
-
-                return AdvanceResult {
-                    skipped: i as u64,
-                    result,
-                };
-            }
+        let tail = &self.ids.as_ref()[self.offset..];
+        // Most operator seeks are at the current ID or only a few IDs ahead.
+        // Galloping bounds the search by the distance skipped, not list length.
+        let mut hi = 1usize;
+        while hi < tail.len() && tail[hi - 1].doc() < target {
+            hi = hi.saturating_mul(2).min(tail.len());
+        }
+        let skipped = tail[..hi.min(tail.len())].partition_point(|id| id.doc() < target);
+        self.offset += skipped;
+        let result = match self.ids.as_ref().get(self.offset) {
+            Some(doc) if doc.doc() == target => AdvanceDoc::Found(doc.into_step()),
+            Some(doc) => AdvanceDoc::NotFound(doc.doc()),
+            None => AdvanceDoc::End,
+        };
+        AdvanceResult {
+            skipped: skipped as u64,
+            result,
         }
     }
 

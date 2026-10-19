@@ -16,6 +16,7 @@ struct Entry {
     offset: u64,
     docs: u64,
     blocks: u64,
+    maxima: Vec<DocId>,
 }
 
 /// Incremental sequential writer. A failed or cancelled append poisons the
@@ -69,6 +70,7 @@ impl DiskIndexWriter {
         let start = self.offset;
         let mut count = 0u64;
         let mut previous = None;
+        let mut maxima = Vec::new();
         let mut block = vec![0u8; BLOCK_SIZE];
         for doc in docs {
             if previous.is_some_and(|p| p >= doc) {
@@ -81,6 +83,10 @@ impl DiskIndexWriter {
                 .ok_or_else(|| invalid("document count overflow"))?;
             previous = Some(doc);
             if count.is_multiple_of(DOCS_PER_BLOCK as u64) {
+                maxima.push(doc);
+                if self.directory_len + ENTRY_SIZE + key.len() + maxima.len() * 8 > MAX_DIRECTORY {
+                    return Err(invalid("skip directory resource limit exceeded"));
+                }
                 let next = self
                     .offset
                     .checked_add(BLOCK_SIZE as u64)
@@ -100,13 +106,24 @@ impl DiskIndexWriter {
             self.file.write_all_at(block, self.offset).await.0?;
             self.offset = next;
         }
-        self.directory_len += ENTRY_SIZE + key.len();
+        if !count.is_multiple_of(DOCS_PER_BLOCK as u64) {
+            maxima.push(previous.unwrap());
+        }
+        if maxima.len() <= 1 {
+            maxima.clear();
+        }
+        let entry_len = ENTRY_SIZE + key.len() + maxima.len() * 8;
+        if self.directory_len + entry_len > MAX_DIRECTORY {
+            return Err(invalid("skip directory resource limit exceeded"));
+        }
+        self.directory_len += entry_len;
         self.keys.insert(key.clone());
         self.entries.push(Entry {
             key,
             offset: start,
             docs: count,
             blocks: logical_blocks(count),
+            maxima,
         });
         self.poisoned = false;
         Ok(())
@@ -126,6 +143,9 @@ impl DiskIndexWriter {
                 directory.extend_from_slice(&value.to_le_bytes());
             }
             directory.extend_from_slice(entry.key.as_bytes());
+            for maximum in &entry.maxima {
+                directory.extend_from_slice(&maximum.to_le_bytes());
+            }
         }
         self.file.write_all_at(directory, self.offset).await.0?;
         self.file.sync_all().await?;

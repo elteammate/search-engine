@@ -1,12 +1,19 @@
+mod playground;
+
 use axum::{
     Json, Router,
-    extract::{Query, State},
-    response::Html,
-    routing::get,
+    extract::{Path, Query, State},
+    http::{StatusCode, header},
+    response::{Html, IntoResponse, Response},
+    routing::{get, post},
 };
 use engine::{DocumentMetadata, Index};
 use serde::{Deserialize, Serialize};
-use std::{fs::File, io::BufReader, sync::Arc};
+use std::{
+    fs::File,
+    io::BufReader,
+    sync::{Arc, Mutex},
+};
 
 #[derive(Deserialize)]
 struct SearchQuery {
@@ -30,9 +37,15 @@ struct SearchResponse {
 }
 
 async fn search(
-    State(index): State<Arc<Index>>,
+    State(state): State<AppState>,
     Query(query): Query<SearchQuery>,
-) -> Json<SearchResponse> {
+) -> Result<Json<SearchResponse>, ApiError> {
+    let index = state.index.as_ref().ok_or_else(|| {
+        api_error(
+            StatusCode::NOT_IMPLEMENTED,
+            "Classic ranked search is unavailable in disk mode; use the query workbench",
+        )
+    })?;
     let results = index
         .search(&query.q, 20)
         .into_iter()
@@ -44,27 +57,191 @@ async fn search(
             metadata: hit.document.metadata.clone(),
         })
         .collect();
-    Json(SearchResponse {
+    Ok(Json(SearchResponse {
         indexed: index.len(),
         results,
+    }))
+}
+
+#[derive(Clone)]
+struct AppState {
+    index: Option<Arc<Index>>,
+    queries: playground::QueryService,
+    sessions: Arc<Mutex<playground::sessions::Sessions>>,
+}
+async fn info(State(state): State<AppState>) -> Json<playground::Info> {
+    Json(state.queries.info)
+}
+async fn run_query(
+    State(state): State<AppState>,
+    Json(request): Json<playground::RunRequest>,
+) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let error = |status, message: String| (status, Json(serde_json::json!({"error": message})));
+    request
+        .validate()
+        .map_err(|message| error(StatusCode::BAD_REQUEST, message))?;
+    let response = state
+        .queries
+        .submit(request)
+        .map_err(|message| error(StatusCode::TOO_MANY_REQUESTS, message.into()))?;
+    let run = response.await.map_err(|_| {
+        error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "Query worker stopped".into(),
+        )
+    })?;
+    tokio::task::spawn_blocking(move || {
+        let session = playground::sessions::Session::new(run)
+            .map_err(|e| error(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+        state
+            .sessions
+            .lock()
+            .unwrap()
+            .insert(session)
+            .map(Json)
+            .map_err(|e| error(StatusCode::PAYLOAD_TOO_LARGE, e))
     })
+    .await
+    .map_err(|_| {
+        error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Session processing failed".into(),
+        )
+    })?
+}
+
+type ApiError = (StatusCode, Json<serde_json::Value>);
+fn api_error(status: StatusCode, message: &str) -> ApiError {
+    (status, Json(serde_json::json!({"error":message})))
+}
+fn session(state: &AppState, id: &str) -> Result<Arc<playground::sessions::Session>, ApiError> {
+    state.sessions.lock().unwrap().get(id).ok_or_else(|| {
+        api_error(
+            StatusCode::GONE,
+            "This run expired or was evicted. Run the query again.",
+        )
+    })
+}
+async fn run_page(
+    State(state): State<AppState>,
+    Path((id, view)): Path<(String, String)>,
+    Query(request): Query<playground::sessions::PageRequest>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    let session = session(&state, &id)?;
+    let documents = state.queries.documents.clone();
+    tokio::task::spawn_blocking(move || {
+        let result = if view == "results" {
+            session.results_page(&documents, &request)
+        } else {
+            session.page(&view, &request)
+        };
+        result
+            .map(Json)
+            .map_err(|e| api_error(StatusCode::BAD_REQUEST, &e))
+    })
+    .await
+    .map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Page processing failed"))?
+}
+async fn run_record(
+    State(state): State<AppState>,
+    Path((id, sequence)): Path<(String, u64)>,
+) -> Result<Json<serde_json::Value>, ApiError> {
+    session(&state, &id)?
+        .record(sequence)
+        .cloned()
+        .map(Json)
+        .ok_or_else(|| api_error(StatusCode::NOT_FOUND, "Record not present in this trace"))
+}
+async fn run_export(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Response, ApiError> {
+    let session = session(&state, &id)?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "application/json"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=query-trace.json",
+            ),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        session.export().to_owned(),
+    )
+        .into_response())
 }
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let args: Vec<_> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("--build-index") {
+        let source = args
+            .get(2)
+            .ok_or("usage: web-ui --build-index CORPUS NEW_DIRECTORY")?;
+        let destination = args
+            .get(3)
+            .ok_or("usage: web-ui --build-index CORPUS NEW_DIRECTORY")?;
+        let source = std::path::PathBuf::from(source);
+        let destination = std::path::PathBuf::from(destination);
+        std::thread::spawn(move || {
+            monoio::RuntimeBuilder::<monoio::FusionDriver>::new()
+                .build()?
+                .block_on(playground::disk::build(&source, &destination))
+        })
+        .join()
+        .map_err(|_| "index builder panicked")??;
+        return Ok(());
+    }
     let path = std::env::args()
         .nth(1)
         .unwrap_or_else(|| "data/documents.jsonl".into());
     eprintln!("Loading {path} (run python3 scripts/download_wikipedia.py if missing)…");
-    let index = Arc::new(Index::from_jsonl(BufReader::new(File::open(path)?))?);
-    eprintln!("Indexed {} articles", index.len());
+    let index = if std::path::Path::new(&path).is_dir() {
+        None
+    } else {
+        Some(Arc::new(Index::from_jsonl(BufReader::new(File::open(
+            &path,
+        )?))?))
+    };
+    let queries = playground::QueryService::start(&path)?;
     let app = Router::new()
         .route(
             "/",
+            get(|| async { Html(include_str!("../static/playground.html")) }),
+        )
+        .route(
+            "/search",
             get(|| async { Html(include_str!("../static/index.html")) }),
         )
+        .route(
+            "/playground.css",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/css")],
+                    include_str!("../static/playground.css"),
+                )
+            }),
+        )
+        .route(
+            "/playground.js",
+            get(|| async {
+                (
+                    [(header::CONTENT_TYPE, "text/javascript")],
+                    include_str!("../static/playground.js"),
+                )
+            }),
+        )
         .route("/api/search", get(search))
-        .with_state(index);
+        .route("/api/playground", get(info))
+        .route("/api/query", post(run_query))
+        .route("/api/runs/{id}/export", get(run_export))
+        .route("/api/runs/{id}/record/{sequence}", get(run_record))
+        .route("/api/runs/{id}/{view}", get(run_page))
+        .with_state(AppState {
+            index,
+            queries,
+            sessions: Arc::new(Mutex::new(Default::default())),
+        });
     let address = std::env::var("SEARCH_ADDR").unwrap_or_else(|_| "127.0.0.1:3000".into());
     let listener = tokio::net::TcpListener::bind(&address).await?;
     eprintln!("Search UI: http://{}", listener.local_addr()?);

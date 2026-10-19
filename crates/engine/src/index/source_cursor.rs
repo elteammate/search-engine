@@ -112,7 +112,12 @@ where
     }
 
     /// Poll a block load, retaining both the future and source across Pending.
-    fn poll_load(&mut self, cx: &mut Context<'_>, operation: Operation) -> Poll<io::Result<bool>> {
+    fn poll_load(
+        &mut self,
+        cx: &mut Context<'_>,
+        operation: Operation,
+        demand: usize,
+    ) -> Poll<io::Result<bool>> {
         if self.exhausted {
             return Poll::Ready(Ok(false));
         }
@@ -121,6 +126,7 @@ where
                 .source_iter
                 .take()
                 .expect("source is held by a pending load");
+            source.set_batch_hint(demand);
             self.loading = Some(Box::pin(async move {
                 let block = match operation {
                     Operation::Next => source.next_block().await,
@@ -189,7 +195,7 @@ where
                 }
             }
             this.block_iter = None;
-            if !std::task::ready!(this.poll_load(cx, Operation::Advance(target)))? {
+            if !std::task::ready!(this.poll_load(cx, Operation::Advance(target), 1))? {
                 this.operation = None;
                 return Poll::Ready(Ok(this.advance_stats.take().unwrap()));
             }
@@ -208,6 +214,98 @@ where
 impl<'a, S: PostingIter<'a> + 'a> Cursor for SourceCursor<'a, S> {
     type D = <S::Block as PostingBlockHandle>::D;
 
+    fn poll_advance_batch(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        targets: &[DocId],
+        out: &mut [Option<AdvanceDoc<Self::D>>],
+    ) -> Poll<io::Result<usize>> {
+        let size = targets.len().min(out.len());
+        if size == 0 {
+            return Poll::Ready(Ok(0));
+        }
+        let this = self.get_mut();
+        if let Some((kind, message)) = &this.failure {
+            return Poll::Ready(Err(io::Error::new(*kind, message.clone())));
+        }
+        let mut written = 0;
+        // A scalar seek may have suspended before its caller switched to the
+        // equivalent batch operation. Finish its existing statistics/state first.
+        if this.advance_stats.is_some() {
+            let result = std::task::ready!(Pin::new(&mut *this).poll_advance(cx, targets[0]))?;
+            out[0] = Some(result);
+            written = 1;
+        }
+        while written < size {
+            this.begin(Operation::Advance(targets[written]));
+            if let Some(block) = this.block_iter.as_mut() {
+                written +=
+                    block.advance_batch_in_block(&targets[written..size], &mut out[written..size]);
+                this.operation = None;
+                if written == size {
+                    break;
+                }
+                this.block_iter = None;
+            }
+            this.begin(Operation::Advance(targets[written]));
+            match this.poll_load(cx, Operation::Advance(targets[written]), size - written) {
+                Poll::Pending if written == 0 => return Poll::Pending,
+                Poll::Pending => return Poll::Ready(Ok(written)),
+                Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
+                Poll::Ready(Ok(false)) => {
+                    for slot in &mut out[written..size] {
+                        *slot = Some(AdvanceDoc::End);
+                    }
+                    written = size;
+                }
+                Poll::Ready(Ok(true)) => {}
+            }
+        }
+        this.operation = None;
+        Poll::Ready(Ok(written))
+    }
+
+    fn poll_next_n(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        out: &mut [Option<Self::D>],
+    ) -> Poll<io::Result<usize>> {
+        if out.is_empty() {
+            return Poll::Ready(Ok(0));
+        }
+        let this = self.get_mut();
+        if let Some((kind, message)) = &this.failure {
+            return Poll::Ready(Err(io::Error::new(*kind, message.clone())));
+        }
+        this.begin(Operation::Next);
+        let mut written = 0;
+        loop {
+            if let Some(block) = this.block_iter.as_mut() {
+                let n = block.next_n(&mut out[written..]);
+                written += n;
+                if written == out.len() {
+                    this.operation = None;
+                    return Poll::Ready(Ok(written));
+                }
+                // A block batch may legitimately be short without exhaustion.
+                if n > 0 {
+                    continue;
+                }
+            }
+            this.block_iter = None;
+            match this.poll_load(cx, Operation::Next, out.len() - written) {
+                Poll::Pending if written == 0 => return Poll::Pending,
+                Poll::Pending => return Poll::Ready(Ok(written)),
+                Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
+                Poll::Ready(Ok(false)) => {
+                    this.operation = None;
+                    return Poll::Ready(Ok(written));
+                }
+                Poll::Ready(Ok(true)) => {}
+            }
+        }
+    }
+
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>> {
         let this = self.get_mut();
         if let Some((kind, message)) = &this.failure {
@@ -222,7 +320,7 @@ impl<'a, S: PostingIter<'a> + 'a> Cursor for SourceCursor<'a, S> {
                 }
             }
             this.block_iter = None;
-            if !std::task::ready!(this.poll_load(cx, Operation::Next))? {
+            if !std::task::ready!(this.poll_load(cx, Operation::Next, 1))? {
                 this.operation = None;
                 return Poll::Ready(Ok(None));
             }
@@ -728,6 +826,54 @@ mod pending_tests {
             Poll::Ready(Ok(AdvanceDoc::End))
         ));
         assert_eq!(gate.started.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn batch_seek_preserves_prefix_and_can_resume_as_scalar() {
+        let blocks = [OwnedBlock(vec![1, 3]), OwnedBlock(vec![5, 7])];
+        let gate = Arc::new(Gate::default());
+        let mut cursor = SourceCursor::new(Delayed {
+            blocks: &blocks,
+            position: 0,
+            gate: gate.clone(),
+        });
+        let mut cx = Context::from_waker(Waker::noop());
+        let mut out = std::array::from_fn::<_, 6, _>(|_| Some(AdvanceDoc::Found(99)));
+        let targets = [1, 3, 6, 5, 8, 0];
+        assert!(
+            Pin::new(&mut cursor)
+                .poll_advance_batch(&mut cx, &targets, &mut out)
+                .is_pending()
+        );
+        assert!(out.iter().all(|v| matches!(v, Some(AdvanceDoc::Found(99)))));
+        gate.release();
+        assert!(matches!(
+            Pin::new(&mut cursor).poll_advance_batch(&mut cx, &targets, &mut out),
+            Poll::Ready(Ok(2))
+        ));
+        assert!(matches!(out[0], Some(AdvanceDoc::Found(1))));
+        assert!(matches!(out[1], Some(AdvanceDoc::Found(3))));
+        assert!(
+            out[2..]
+                .iter()
+                .all(|v| matches!(v, Some(AdvanceDoc::Found(99))))
+        );
+        gate.release();
+        assert!(matches!(
+            Pin::new(&mut cursor).poll_advance(&mut cx, 6),
+            Poll::Ready(Ok(AdvanceDoc::NotFound(7)))
+        ));
+        assert!(matches!(
+            Pin::new(&mut cursor).poll_advance_batch(&mut cx, &targets[3..], &mut out),
+            Poll::Ready(Ok(1))
+        ));
+        assert!(matches!(out[0], Some(AdvanceDoc::NotFound(7))));
+        gate.release();
+        assert!(matches!(
+            Pin::new(&mut cursor).poll_advance_batch(&mut cx, &targets[4..], &mut out),
+            Poll::Ready(Ok(2))
+        ));
+        assert!(out[..2].iter().all(|v| matches!(v, Some(AdvanceDoc::End))));
     }
 
     #[test]

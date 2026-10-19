@@ -59,8 +59,8 @@ fn spans_track_reads_skips_batches_and_exhaustion() {
             iter.skip_spans(0);
             assert_eq!((iter.block_position(), iter.span_position()), (0, 0));
             assert_eq!(
-                iter.next_block().await.unwrap().unwrap(),
-                (0..512).collect::<Vec<_>>()
+                iter.next_block().await.unwrap().unwrap().as_ref(),
+                &(0..512).collect::<Vec<_>>()
             );
             iter.skip_spans(1);
             assert_eq!((iter.block_position(), iter.span_position()), (2, 2));
@@ -72,10 +72,10 @@ fn spans_track_reads_skips_batches_and_exhaustion() {
                 3
             );
             assert_eq!(
-                blocks[0].as_ref().unwrap(),
+                blocks[0].as_ref().unwrap().as_ref(),
                 &(1024..1536).collect::<Vec<_>>()
             );
-            assert_eq!(blocks[1].as_ref().unwrap(), &[1536]);
+            assert_eq!(blocks[1].as_ref().unwrap().as_ref(), &[1536]);
             assert!(blocks[2].is_none());
             assert_eq!((iter.block_position(), iter.span_position()), (4, 4));
             iter.skip_spans(u64::MAX);
@@ -114,8 +114,12 @@ fn empty_list_has_no_spans_and_skips_do_not_read_blocks() {
             let mut iter = source.posting_iter();
             iter.skip_spans(2);
             assert_eq!(
-                iter.advance_in_span(u64::MAX).await.unwrap().unwrap(),
-                vec![1024]
+                iter.advance_in_span(u64::MAX)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .as_ref(),
+                &[1024]
             );
             assert_eq!((iter.block_position(), iter.span_position()), (3, 3));
         });

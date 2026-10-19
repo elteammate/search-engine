@@ -1,0 +1,965 @@
+use engine::{
+    core::DocId,
+    index::{
+        block::{AdvanceDoc, PostingBlockHandle},
+        cursor::{BlockCursor, Cursor},
+        dyn_source::DynPostingSource,
+        ii::{InvertedIndex, PostingList, PostingSource},
+        operators::AndStrategy,
+    },
+    query::{
+        BuildError, Node, PostingProperties, QueryDraft,
+        execute::{Executor, execute},
+        language::evaluate,
+        plan::{Catalog, PlanError, PlanOperation, plan},
+    },
+};
+use std::{
+    cell::Cell,
+    io,
+    pin::Pin,
+    rc::Rc,
+    task::{Context, Poll, Waker},
+};
+
+fn drive<T>(future: impl Future<Output = io::Result<T>>) -> io::Result<T> {
+    let mut future = std::pin::pin!(future);
+    for _ in 0..4096 {
+        if let Poll::Ready(result) = future
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+        {
+            return result;
+        }
+    }
+    panic!("no progress");
+}
+fn collect(mut executor: Executor<'_>) -> Vec<DocId> {
+    let mut result = Vec::new();
+    let mut batch = [None; 3];
+    loop {
+        let count = drive(executor.next_batch(&mut batch)).unwrap();
+        if count == 0 {
+            return result;
+        }
+        result.extend(batch[..count].iter().map(|id| id.unwrap()));
+    }
+}
+#[derive(Default)]
+struct Stats {
+    opens: Cell<usize>,
+    polls: Cell<usize>,
+}
+struct Source {
+    docs: Vec<DocId>,
+    stats: Rc<Stats>,
+    yielding: bool,
+    failing: bool,
+}
+impl DynPostingSource for Source {
+    type D = DocId;
+    fn num_docs(&self) -> u64 {
+        self.docs.len() as u64
+    }
+    fn num_blocks(&self) -> u64 {
+        1
+    }
+    fn cursor(&self) -> Pin<Box<dyn Cursor<D = DocId> + '_>> {
+        self.stats.opens.set(self.stats.opens.get() + 1);
+        Box::pin(Tracked {
+            inner: Box::pin(BlockCursor::new(PostingBlockHandle::into_iter(
+                self.docs.clone(),
+            ))),
+            stats: self.stats.clone(),
+            yielding: self.yielding,
+            failing: self.failing,
+            pending: None,
+        })
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Op {
+    Next,
+    Seek(DocId),
+}
+struct Tracked {
+    inner: Pin<Box<dyn Cursor<D = DocId>>>,
+    stats: Rc<Stats>,
+    yielding: bool,
+    failing: bool,
+    pending: Option<Op>,
+}
+impl Tracked {
+    fn gate(&mut self, cx: &mut Context<'_>, op: Op) -> Poll<io::Result<()>> {
+        self.stats.polls.set(self.stats.polls.get() + 1);
+        if self.failing {
+            return Poll::Ready(Err(io::Error::other("posting read failed")));
+        }
+        if self.yielding {
+            if let Some(pending) = self.pending.take() {
+                assert_eq!(pending, op);
+            } else {
+                self.pending = Some(op);
+                cx.waker().wake_by_ref();
+                return Poll::Pending;
+            }
+        }
+        Poll::Ready(Ok(()))
+    }
+}
+impl Cursor for Tracked {
+    type D = DocId;
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<DocId>>> {
+        let this = self.get_mut();
+        std::task::ready!(this.gate(cx, Op::Next))?;
+        this.inner.as_mut().poll_next(cx)
+    }
+    fn poll_advance(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        target: DocId,
+    ) -> Poll<io::Result<AdvanceDoc<DocId>>> {
+        let this = self.get_mut();
+        std::task::ready!(this.gate(cx, Op::Seek(target)))?;
+        this.inner.as_mut().poll_advance(cx, target)
+    }
+}
+fn index(
+    entries: &[(&str, &[DocId])],
+    stats: &Rc<Stats>,
+    yielding: bool,
+    failing: bool,
+) -> InvertedIndex<'static, String> {
+    let mut index = InvertedIndex::default();
+    for (key, docs) in entries {
+        index.insert(PostingList::new(
+            key.to_string(),
+            PostingSource::DocId(Box::new(Source {
+                docs: docs.to_vec(),
+                stats: stats.clone(),
+                yielding,
+                failing,
+            })),
+        ));
+    }
+    index
+}
+
+#[test]
+fn scripts_build_shared_dags_and_run_with_distinct_fields() {
+    let dag = evaluate(
+        r#"
+        fn title(word) { load(TITLE, word, NONE) }
+        let a = title("rust");
+        ((a & load(CONTENT, "search", NONE)) | a).limit(10)
+    "#,
+    )
+    .unwrap();
+    assert_eq!(
+        dag.nodes()
+            .iter()
+            .filter(|n| matches!(n, Node::Load { .. }))
+            .count(),
+        2
+    );
+    let stats = Rc::new(Stats::default());
+    let title = index(&[("rust", &[1, 3, 9])], &stats, false, false);
+    let content = index(
+        &[("search", &[3, 5]), ("rust", &[2, 4])],
+        &stats,
+        false,
+        false,
+    );
+    let mut catalog = Catalog::new();
+    catalog.insert("title", &title);
+    catalog.insert("content", &content);
+    let bound = plan(&dag, &catalog).unwrap();
+    assert_eq!(stats.opens.get(), 0);
+    assert!(bound.explain().contains("RightFirst"));
+    let executor = execute(&bound);
+    assert_eq!(stats.polls.get(), 0);
+    assert_eq!(collect(executor), [1, 3, 9]);
+    assert_eq!(collect(execute(&bound)), [1, 3, 9]);
+    let dag = evaluate(r#"load(TITLE, "rust", NONE) | load(CONTENT, "rust", NONE)"#).unwrap();
+    assert_eq!(
+        collect(execute(&plan(&dag, &catalog).unwrap())),
+        [1, 2, 3, 4, 9]
+    );
+}
+
+#[test]
+fn shared_branches_get_independent_cursors_and_resume_pending_batches() {
+    let stats = Rc::new(Stats::default());
+    let index = index(
+        &[("common", &[1, 2, 3, 4, 5]), ("a", &[1, 4]), ("b", &[2, 5])],
+        &stats,
+        true,
+        false,
+    );
+    let mut catalog = Catalog::new();
+    catalog.insert("content", &index);
+    let dag = evaluate(
+        r#"
+        let common = load(CONTENT, "common", NONE);
+        (common & load(CONTENT, "a", NONE)) | (common & load(CONTENT, "b", NONE))
+    "#,
+    )
+    .unwrap();
+    let bound = plan(&dag, &catalog).unwrap();
+    let mut executor = execute(&bound);
+    assert_eq!(stats.opens.get(), 4);
+    assert_eq!(drive(executor.next_batch(&mut [])).unwrap(), 0);
+    assert_eq!(stats.polls.get(), 0);
+    {
+        let mut out = [None; 2];
+        let future = executor.next_batch(&mut out);
+        assert!(
+            std::pin::pin!(future)
+                .as_mut()
+                .poll(&mut Context::from_waker(Waker::noop()))
+                .is_pending()
+        );
+    }
+    assert_eq!(collect(executor), [1, 2, 4, 5]);
+}
+
+#[test]
+fn planner_validates_even_empty_branches_and_zero_limits() {
+    let stats = Rc::new(Stats::default());
+    let index = index(&[("a", &[1])], &stats, false, false);
+    let mut catalog = Catalog::new();
+    catalog.insert("title", &index);
+    for script in [
+        r#"load(TITLE, "missing", FREQUENCY | POSITIONS)"#,
+        r#"(empty() & load(TITLE, "a", 1024)).limit(0)"#,
+    ] {
+        assert!(matches!(
+            plan(&evaluate(script).unwrap(), &catalog),
+            Err(PlanError::UnsupportedProperties(_))
+        ));
+    }
+    assert!(matches!(
+        plan(&evaluate(r#"load("typo", "a", NONE)"#).unwrap(), &catalog),
+        Err(PlanError::UnknownField(_))
+    ));
+    for script in [
+        r#"load(TITLE, "a", NONE).limit(1) & empty()"#,
+        "empty().limit(1).limit(2)",
+    ] {
+        assert!(matches!(
+            plan(&evaluate(script).unwrap(), &catalog),
+            Err(PlanError::NestedLimit)
+        ));
+    }
+    assert_eq!(stats.opens.get(), 0);
+}
+
+#[test]
+fn planner_simplifies_missing_terms_duplicates_and_limits() {
+    let stats = Rc::new(Stats::default());
+    let index = index(&[("café", &[0, 3, u64::MAX])], &stats, false, false);
+    let mut catalog = Catalog::new();
+    catalog.insert("title", &index);
+    for (script, expected) in [
+        (r#"load(TITLE, "café", NONE).limit(2)"#, vec![0, 3]),
+        (r#"load(TITLE, "café", NONE).limit(0)"#, vec![]),
+        (r#"load(TITLE, "CAFÉ", NONE)"#, vec![]),
+        (
+            r#"load(TITLE, "café", NONE) & load(TITLE, "missing", NONE)"#,
+            vec![],
+        ),
+        (
+            r#"load(TITLE, "café", NONE) | load(TITLE, "missing", NONE)"#,
+            vec![0, 3, u64::MAX],
+        ),
+    ] {
+        let bound = plan(&evaluate(script).unwrap(), &catalog).unwrap();
+        assert_eq!(collect(execute(&bound)), expected);
+    }
+    let dag = evaluate(r#"load(TITLE, "café", NONE) | load(TITLE, "café", NONE)"#).unwrap();
+    assert_eq!(dag.nodes().len(), 2);
+    let bound = plan(&dag, &catalog).unwrap();
+    assert!(matches!(
+        bound.nodes()[bound.root()].operation,
+        PlanOperation::Load { .. }
+    ));
+    assert_eq!(bound.estimated_docs(), 3);
+}
+
+#[test]
+fn planner_chooses_the_smaller_side_without_reordering_properties() {
+    let stats = Rc::new(Stats::default());
+    let index = index(
+        &[("small", &[3]), ("large", &[1, 2, 3])],
+        &stats,
+        false,
+        false,
+    );
+    let mut catalog = Catalog::new();
+    catalog.insert("content", &index);
+    for (lhs, rhs, expected) in [
+        ("small", "large", AndStrategy::LeftFirst),
+        ("large", "small", AndStrategy::RightFirst),
+    ] {
+        let draft = QueryDraft::new();
+        let lhs = draft.load("content", lhs, PostingProperties::NONE).unwrap();
+        let rhs = draft.load("content", rhs, PostingProperties::NONE).unwrap();
+        let bound = plan(&lhs.and(&rhs).unwrap().finish(), &catalog).unwrap();
+        assert!(
+            matches!(bound.nodes()[bound.root()].operation, PlanOperation::And { strategy, .. } if strategy == expected)
+        );
+        assert_eq!(bound.estimated_docs(), 1);
+        assert_eq!(collect(execute(&bound)), [3]);
+    }
+}
+
+#[test]
+fn language_and_builder_report_errors_and_bound_work() {
+    for script in [
+        "42",
+        "let =",
+        "empty().limit(-1)",
+        r#"load(TITLE, "a", -1)"#,
+        "loop {}",
+        r#"import "anything"; empty()"#,
+    ] {
+        assert!(evaluate(script).is_err(), "accepted {script}");
+    }
+    let first = QueryDraft::new();
+    let second = QueryDraft::new();
+    assert!(matches!(
+        first.empty().unwrap().and(&second.empty().unwrap()),
+        Err(BuildError::MixedDrafts)
+    ));
+    let mut deep = first.empty().unwrap();
+    for _ in 1..128 {
+        deep = deep.limit(1).unwrap();
+    }
+    assert!(matches!(deep.limit(1), Err(BuildError::TooDeep)));
+    let many = QueryDraft::new();
+    for n in 0..4096 {
+        many.load("content", n.to_string(), PostingProperties::NONE)
+            .unwrap();
+    }
+    assert!(matches!(many.empty(), Err(BuildError::TooManyNodes)));
+}
+
+#[test]
+fn dag_expansion_is_bounded_before_execution() {
+    let stats = Rc::new(Stats::default());
+    let mut index = index(&[("base", &[1])], &stats, false, false);
+    let draft = QueryDraft::new();
+    let mut query = draft
+        .load("content", "base", PostingProperties::NONE)
+        .unwrap();
+    for i in 0..15 {
+        let a = format!("a{i}");
+        let b = format!("b{i}");
+        for key in [&a, &b] {
+            index.insert(PostingList::new(
+                key.clone(),
+                PostingSource::DocId(Box::new(Source {
+                    docs: vec![1],
+                    stats: stats.clone(),
+                    yielding: false,
+                    failing: false,
+                })),
+            ));
+        }
+        let a = draft.load("content", a, PostingProperties::NONE).unwrap();
+        let b = draft.load("content", b, PostingProperties::NONE).unwrap();
+        query = query.and(&a).unwrap().or(&query.and(&b).unwrap()).unwrap();
+    }
+    let mut catalog = Catalog::new();
+    catalog.insert("content", &index);
+    assert!(matches!(
+        plan(&query.finish(), &catalog),
+        Err(PlanError::TooManyCursors)
+    ));
+    assert_eq!(stats.opens.get(), 0);
+}
+
+#[test]
+fn executor_propagates_io_errors_instead_of_exhaustion() {
+    let stats = Rc::new(Stats::default());
+    let index = index(&[("a", &[1])], &stats, false, true);
+    let mut catalog = Catalog::new();
+    catalog.insert("content", &index);
+    let dag = evaluate(r#"load(CONTENT, "a", NONE).limit(1)"#).unwrap();
+    let bound = plan(&dag, &catalog).unwrap();
+    let mut executor = execute(&bound);
+    assert_eq!(
+        drive(executor.next_batch(&mut [None; 3]))
+            .unwrap_err()
+            .to_string(),
+        "posting read failed"
+    );
+    assert!(drive(executor.next()).is_err());
+}
+
+#[test]
+fn disk_query_runs_across_blocks_and_field_files() {
+    use engine::index::{builder::DiskIndexWriter, loader};
+    struct Temp(std::path::PathBuf);
+    impl Drop for Temp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let temp = Temp(std::env::temp_dir().join(format!("engine-query-{}", std::process::id())));
+    std::fs::create_dir(&temp.0).unwrap();
+    monoio::RuntimeBuilder::<monoio::FusionDriver>::new()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let title_path = temp.0.join("title.bin");
+            let content_path = temp.0.join("content.bin");
+            let mut title = DiskIndexWriter::create(&title_path).await.unwrap();
+            title.append("rust", (0..2000).step_by(2)).await.unwrap();
+            title.finish().await.unwrap();
+            let mut content = DiskIndexWriter::create(&content_path).await.unwrap();
+            content.append("rust", (1..2000).step_by(2)).await.unwrap();
+            content
+                .append("search", (0..2000).step_by(3))
+                .await
+                .unwrap();
+            content.finish().await.unwrap();
+            let title = loader::open(&title_path).await.unwrap();
+            let content = loader::open(&content_path).await.unwrap();
+            let mut catalog = Catalog::new();
+            catalog.insert("title", &title);
+            catalog.insert("content", &content);
+            let dag = evaluate(
+                r#"
+            ((load(TITLE, "rust", NONE) | load(CONTENT, "rust", NONE))
+                & load(CONTENT, "search", NONE)).limit(600)
+        "#,
+            )
+            .unwrap();
+            let bound = plan(&dag, &catalog).unwrap();
+            let mut executor = execute(&bound);
+            let mut actual = Vec::new();
+            let mut batch = [None; 37];
+            loop {
+                let count = executor.next_batch(&mut batch).await.unwrap();
+                if count == 0 {
+                    break;
+                }
+                actual.extend(batch[..count].iter().map(|id| id.unwrap()));
+            }
+            assert_eq!(actual, (0..2000).step_by(3).take(600).collect::<Vec<_>>());
+        });
+}
+
+// Replay at the leaf protocol boundary: no posting data or original source is
+// available. Recorded requests and replies drive fresh real And/Or/Limit nodes.
+mod tracing_tests {
+    use super::*;
+    use engine::{
+        query::{
+            execute::execute_traced,
+            language::evaluate_traced,
+            plan::plan_traced,
+            trace::{
+                AdvanceSnapshot, Completion, ExecutionEvent, OperationSnapshot, Outcome, Request,
+            },
+        },
+        tracing::{RecordKind, Recording, RecordingTracer},
+    };
+    use std::{
+        cell::RefCell,
+        collections::{HashMap, VecDeque},
+    };
+
+    fn events(recording: &Recording) -> Vec<ExecutionEvent> {
+        recording
+            .records
+            .iter()
+            .filter_map(|record| match &record.kind {
+                RecordKind::Structured { value } => serde_json::from_value(value.clone()).ok(),
+                _ => None,
+            })
+            .collect()
+    }
+    fn run(trace: &RecordingTracer, catalog: &Catalog<'_, '_>, script: &str) -> Vec<u64> {
+        let dag = evaluate_traced(script, trace).unwrap();
+        let bound = plan_traced(&dag, catalog, trace).unwrap();
+        let mut runner = execute_traced(&bound, trace);
+        // Abandon the first future, then resume the pending read through a batch.
+        assert!(
+            std::pin::pin!(runner.next())
+                .as_mut()
+                .poll(&mut Context::from_waker(Waker::noop()))
+                .is_pending()
+        );
+        let mut docs = Vec::new();
+        let mut out = [Some(u64::MAX); 3];
+        loop {
+            let count = drive(runner.next_batch(&mut out)).unwrap();
+            if count == 0 {
+                break;
+            }
+            docs.extend(out[..count].iter().map(|d| d.unwrap()));
+        }
+        docs
+    }
+    struct Reply {
+        request: Request,
+        outcome: Outcome,
+        wakes: usize,
+    }
+    struct ReplaySource {
+        replies: RefCell<VecDeque<VecDeque<Reply>>>,
+        docs: u64,
+    }
+    impl DynPostingSource for ReplaySource {
+        type D = u64;
+        fn num_docs(&self) -> u64 {
+            self.docs
+        }
+        fn num_blocks(&self) -> u64 {
+            1
+        }
+        fn cursor(&self) -> Pin<Box<dyn Cursor<D = u64> + '_>> {
+            Box::pin(ReplayCursor(
+                self.replies
+                    .borrow_mut()
+                    .pop_front()
+                    .expect("extra leaf instance"),
+            ))
+        }
+    }
+    struct ReplayCursor(VecDeque<Reply>);
+    impl ReplayCursor {
+        fn reply(&mut self, request: Request, cx: &Context<'_>) -> Outcome {
+            let reply = self.0.pop_front().expect("unrecorded leaf poll");
+            assert_eq!(reply.request, request);
+            for _ in 0..reply.wakes {
+                cx.waker().wake_by_ref();
+            }
+            reply.outcome
+        }
+    }
+    impl Drop for ReplayCursor {
+        fn drop(&mut self) {
+            assert!(self.0.is_empty(), "recorded leaf polls were not replayed");
+        }
+    }
+    fn completion<T>(value: Completion<T>) -> Poll<io::Result<T>> {
+        match value {
+            Completion::Pending => Poll::Pending,
+            Completion::Ready(value) => Poll::Ready(Ok(value)),
+            Completion::Error(error) => Poll::Ready(Err(match error.raw_os_error {
+                Some(code) => io::Error::from_raw_os_error(code),
+                None => io::Error::other(error.message),
+            })),
+        }
+    }
+    impl Cursor for ReplayCursor {
+        type D = u64;
+        fn poll_next_n(
+            self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            out: &mut [Option<u64>],
+        ) -> Poll<io::Result<usize>> {
+            let Outcome::NextBatch {
+                completion: result,
+                after,
+            } = self.get_mut().reply(
+                Request::NextBatch {
+                    before: out.to_vec(),
+                },
+                cx,
+            )
+            else {
+                panic!("wrong operation")
+            };
+            out.clone_from_slice(&after);
+            completion(result)
+        }
+        fn poll_advance_batch(
+            self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            targets: &[u64],
+            out: &mut [Option<AdvanceDoc<u64>>],
+        ) -> Poll<io::Result<usize>> {
+            let before = out
+                .iter()
+                .map(|v| v.as_ref().map(AdvanceSnapshot::from))
+                .collect();
+            let Outcome::AdvanceBatch {
+                completion: result,
+                after,
+            } = self.get_mut().reply(
+                Request::AdvanceBatch {
+                    targets: targets.to_vec(),
+                    before,
+                },
+                cx,
+            )
+            else {
+                panic!("wrong operation")
+            };
+            for (slot, value) in out.iter_mut().zip(after) {
+                *slot = value.map(|v| match v {
+                    AdvanceSnapshot::Found(id) => AdvanceDoc::Found(id),
+                    AdvanceSnapshot::NotFound(id) => AdvanceDoc::NotFound(id),
+                    AdvanceSnapshot::End => AdvanceDoc::End,
+                });
+            }
+            completion(result)
+        }
+        fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<u64>>> {
+            let Outcome::Next { completion: result } = self.get_mut().reply(Request::Next, cx)
+            else {
+                panic!("wrong operation")
+            };
+            completion(result)
+        }
+        fn poll_advance(
+            self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            target: u64,
+        ) -> Poll<io::Result<AdvanceDoc<u64>>> {
+            let Outcome::Advance { completion: result } =
+                self.get_mut().reply(Request::Advance { target }, cx)
+            else {
+                panic!("wrong operation")
+            };
+            completion(result).map(|r| {
+                r.map(|value| match value {
+                    AdvanceSnapshot::Found(id) => AdvanceDoc::Found(id),
+                    AdvanceSnapshot::NotFound(id) => AdvanceDoc::NotFound(id),
+                    AdvanceSnapshot::End => AdvanceDoc::End,
+                })
+            })
+        }
+    }
+
+    #[test]
+    fn recorded_leaf_replies_reconstruct_the_exact_execution_flow() {
+        let script = r#"
+            let common = load(CONTENT, "common", NONE);
+            ((common & load(CONTENT, "a", NONE)) | (common & load(CONTENT, "b", NONE))).limit(3)
+        "#;
+        let original = {
+            let trace = RecordingTracer::new();
+            let stats = Rc::new(Stats::default());
+            let index = index(
+                &[
+                    ("common", &[0, 1, 2, 3, u64::MAX]),
+                    ("a", &[1, 3]),
+                    ("b", &[0, 2, u64::MAX]),
+                ],
+                &stats,
+                true,
+                false,
+            );
+            let mut catalog = Catalog::new();
+            catalog.insert("content", &index);
+            assert_eq!(run(&trace, &catalog, script), [0, 1, 2]);
+            trace.finish()
+        }; // Original data, plan, and sources are gone.
+        assert!(original.is_complete());
+        let original: Recording =
+            serde_json::from_slice(&serde_json::to_vec(&original).unwrap()).unwrap();
+        let flow = events(&original);
+        assert!(
+            flow.iter()
+                .any(|e| matches!(e, ExecutionEvent::RequestAbandoned { .. }))
+        );
+        assert!(
+            flow.iter()
+                .any(|e| matches!(e, ExecutionEvent::Wake { .. }))
+        );
+        let snapshot = flow
+            .iter()
+            .find_map(|e| {
+                if let ExecutionEvent::ExecutionStarted { plan, .. } = e {
+                    Some(plan)
+                } else {
+                    None
+                }
+            })
+            .unwrap();
+        let mut leaves = HashMap::new();
+        let mut streams: HashMap<u64, VecDeque<Reply>> = HashMap::new();
+        for event in &flow {
+            match event {
+                ExecutionEvent::CursorCreated {
+                    cursor, physical, ..
+                } => {
+                    if let OperationSnapshot::Load { field, term } =
+                        &snapshot.nodes[*physical].operation
+                    {
+                        leaves.insert(
+                            *cursor,
+                            (
+                                field.clone(),
+                                term.clone(),
+                                snapshot.nodes[*physical].estimated_docs,
+                            ),
+                        );
+                        streams.insert(*cursor, VecDeque::new());
+                    }
+                }
+                ExecutionEvent::CursorPoll {
+                    cursor, request, ..
+                } if leaves.contains_key(cursor) => {
+                    streams.get_mut(cursor).unwrap().push_back(Reply {
+                        request: request.clone(),
+                        outcome: Outcome::Next {
+                            completion: Completion::Pending,
+                        },
+                        wakes: 0,
+                    });
+                }
+                ExecutionEvent::Wake { cursor, .. } if leaves.contains_key(cursor) => {
+                    streams.get_mut(cursor).unwrap().back_mut().unwrap().wakes += 1;
+                }
+                ExecutionEvent::CursorReturned {
+                    cursor, outcome, ..
+                } if leaves.contains_key(cursor) => {
+                    streams.get_mut(cursor).unwrap().back_mut().unwrap().outcome = outcome.clone();
+                }
+                _ => {}
+            }
+        }
+        type SourceReplies = (u64, VecDeque<VecDeque<Reply>>);
+        let mut grouped: HashMap<(String, String), SourceReplies> = HashMap::new();
+        let mut ids: Vec<_> = leaves.keys().copied().collect();
+        ids.sort();
+        for id in ids {
+            let (field, term, docs) = leaves.remove(&id).unwrap();
+            grouped
+                .entry((field, term))
+                .or_insert_with(|| (docs, VecDeque::new()))
+                .1
+                .push_back(streams.remove(&id).unwrap());
+        }
+        let mut index = InvertedIndex::default();
+        for ((field, term), (docs, replies)) in grouped {
+            assert_eq!(field, "content");
+            index.insert(PostingList::new(
+                term,
+                PostingSource::DocId(Box::new(ReplaySource {
+                    docs,
+                    replies: RefCell::new(replies),
+                })),
+            ));
+        }
+        let script = original
+            .records
+            .iter()
+            .find_map(|r| match &r.kind {
+                RecordKind::Structured { value } if value["event"] == "script_started" => {
+                    value["script"].as_str()
+                }
+                _ => None,
+            })
+            .unwrap();
+        let mut catalog = Catalog::new();
+        catalog.insert("content", &index);
+        let replay = RecordingTracer::new();
+        assert_eq!(run(&replay, &catalog, script), [0, 1, 2]);
+        let replay = replay.finish();
+        assert!(replay.is_complete());
+        assert_eq!(events(&replay), flow);
+    }
+
+    #[test]
+    fn planner_records_resolution_simplification_and_failure_without_opening_sources() {
+        let trace = RecordingTracer::new();
+        let stats = Rc::new(Stats::default());
+        let index = index(&[("a", &[1, 2])], &stats, false, false);
+        let mut catalog = Catalog::new();
+        catalog.insert("content", &index);
+        let dag = evaluate(r#"load(CONTENT, "a", NONE) | load(CONTENT, "missing", NONE)"#).unwrap();
+        plan_traced(&dag, &catalog, &trace).unwrap();
+        let bad = evaluate(r#"load(CONTENT, "a", FREQUENCY)"#).unwrap();
+        assert!(plan_traced(&bad, &catalog, &trace).is_err());
+        assert_eq!(stats.opens.get(), 0);
+        let recording = trace.finish();
+        assert!(recording.is_complete());
+        let values: Vec<_> = recording
+            .records
+            .iter()
+            .filter_map(|r| {
+                if let RecordKind::Structured { value } = &r.kind {
+                    Some(value)
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert!(
+            values
+                .iter()
+                .any(|v| v["event"] == "resolved" && v["found"] == false)
+        );
+        assert!(
+            values
+                .iter()
+                .any(|v| v["event"] == "simplified" && v["reason"] == "empty union operand")
+        );
+        assert!(values.iter().any(|v| v["event"] == "planning_failed"));
+    }
+
+    #[test]
+    fn errors_and_partial_batch_buffers_are_recorded() {
+        struct BatchSource;
+        struct BatchCursor;
+        impl DynPostingSource for BatchSource {
+            type D = u64;
+            fn num_docs(&self) -> u64 {
+                2
+            }
+            fn num_blocks(&self) -> u64 {
+                1
+            }
+            fn cursor(&self) -> Pin<Box<dyn Cursor<D = u64> + '_>> {
+                Box::pin(BatchCursor)
+            }
+        }
+        impl Cursor for BatchCursor {
+            type D = u64;
+            fn poll_next(
+                self: Pin<&mut Self>,
+                _: &mut Context<'_>,
+            ) -> Poll<io::Result<Option<u64>>> {
+                panic!("batch override bypassed")
+            }
+            fn poll_advance(
+                self: Pin<&mut Self>,
+                _: &mut Context<'_>,
+                _: u64,
+            ) -> Poll<io::Result<AdvanceDoc<u64>>> {
+                panic!("unexpected seek")
+            }
+            fn poll_next_n(
+                self: Pin<&mut Self>,
+                _: &mut Context<'_>,
+                out: &mut [Option<u64>],
+            ) -> Poll<io::Result<usize>> {
+                out[0] = Some(u64::MAX);
+                Poll::Ready(Err(io::Error::from_raw_os_error(5)))
+            }
+        }
+        let trace = RecordingTracer::new();
+        let mut index = InvertedIndex::default();
+        index.insert(PostingList::new(
+            "a".into(),
+            PostingSource::DocId(Box::new(BatchSource)),
+        ));
+        let mut catalog = Catalog::new();
+        catalog.insert("content", &index);
+        let bound = plan(&evaluate(r#"load(CONTENT, "a", NONE)"#).unwrap(), &catalog).unwrap();
+        {
+            let mut executor = execute_traced(&bound, &trace);
+            let mut out = [Some(11), Some(22)];
+            assert_eq!(
+                drive(executor.next_batch(&mut out))
+                    .unwrap_err()
+                    .raw_os_error(),
+                Some(5)
+            );
+        }
+        let recording = trace.finish();
+        assert!(recording.is_complete());
+        assert!(events(&recording).iter().any(|e| matches!(e,
+            ExecutionEvent::CursorReturned { outcome: Outcome::NextBatch { completion: Completion::Error(error), after }, .. }
+            if error.raw_os_error == Some(5) && after == &[Some(u64::MAX), Some(22)])));
+        assert!(events(&recording).iter().any(|e| matches!(
+            e,
+            ExecutionEvent::ExecutionDropped {
+                error_observed: true,
+                ..
+            }
+        )));
+    }
+    #[test]
+    fn wake_after_executor_drop_is_linked_and_keeps_recording_open() {
+        struct WaitingSource(Rc<RefCell<Option<Waker>>>);
+        struct WaitingCursor(Rc<RefCell<Option<Waker>>>);
+        impl DynPostingSource for WaitingSource {
+            type D = u64;
+            fn num_docs(&self) -> u64 {
+                1
+            }
+            fn num_blocks(&self) -> u64 {
+                1
+            }
+            fn cursor(&self) -> Pin<Box<dyn Cursor<D = u64> + '_>> {
+                Box::pin(WaitingCursor(self.0.clone()))
+            }
+        }
+        impl Cursor for WaitingCursor {
+            type D = u64;
+            fn poll_next(
+                self: Pin<&mut Self>,
+                cx: &mut Context<'_>,
+            ) -> Poll<io::Result<Option<u64>>> {
+                *self.0.borrow_mut() = Some(cx.waker().clone());
+                Poll::Pending
+            }
+            fn poll_advance(
+                self: Pin<&mut Self>,
+                _: &mut Context<'_>,
+                _: u64,
+            ) -> Poll<io::Result<AdvanceDoc<u64>>> {
+                unreachable!()
+            }
+        }
+        let saved = Rc::new(RefCell::new(None));
+        let mut index = InvertedIndex::default();
+        index.insert(PostingList::new(
+            "a".into(),
+            PostingSource::DocId(Box::new(WaitingSource(saved.clone()))),
+        ));
+        let mut catalog = Catalog::new();
+        catalog.insert("content", &index);
+        let bound = plan(&evaluate(r#"load(CONTENT, "a", NONE)"#).unwrap(), &catalog).unwrap();
+        let trace = RecordingTracer::new();
+        {
+            let mut executor = execute_traced(&bound, &trace);
+            assert!(
+                std::pin::pin!(executor.next())
+                    .as_mut()
+                    .poll(&mut Context::from_waker(Waker::noop()))
+                    .is_pending()
+            );
+        }
+        // The captured waker's context outlives both request and executor.
+        assert!(trace.snapshot().open_contexts.len() > 1);
+        saved.borrow_mut().take().unwrap().wake();
+        let recording = trace.finish();
+        assert!(recording.is_complete());
+        let flow = events(&recording);
+        let dropped = flow
+            .iter()
+            .position(|e| {
+                matches!(
+                    e,
+                    ExecutionEvent::CursorDropped {
+                        last_poll_pending: true,
+                        ..
+                    }
+                )
+            })
+            .unwrap();
+        let wake = flow
+            .iter()
+            .position(|e| {
+                matches!(
+                    e,
+                    ExecutionEvent::Wake {
+                        cursor: 0,
+                        poll: 1,
+                        by_ref: false
+                    }
+                )
+            })
+            .unwrap();
+        assert!(wake > dropped);
+    }
+}

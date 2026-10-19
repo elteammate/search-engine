@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Download a Simple English Wikipedia sample and extract JSONL articles.
+"""Download an English or Simple English Wikipedia sample and extract JSONL articles.
 
 Uses only the Python standard library. Article text is original MediaWiki markup.
 """
@@ -65,20 +65,20 @@ def download(url, destination, expected):
             time.sleep(2 ** attempt)
 
 
-def extract(archive, output, limit, sample_dump=None):
+def extract(archive, output, limit, sample_dump=None, wiki="simplewiki"):
     temporary = output.with_suffix(".jsonl.part")
     with ExitStack() as stack:
         sample = stack.enter_context(bz2.open(sample_dump, "wb")) if sample_dump else None
         if sample:
             sample.write(b'<mediawiki>\n')
-        return _extract(archive, output, temporary, limit, sample)
+        return _extract(archive, output, temporary, limit, sample, wiki)
 
 
 def optional_int(value):
     return int(value) if value else None
 
 
-def _extract(archive, output, temporary, limit, sample):
+def _extract(archive, output, temporary, limit, sample, wiki):
     count = 0
     with bz2.open(archive, "rb") as source, temporary.open("w", encoding="utf-8") as target:
         events = ET.iterparse(source, events=("start", "end"))
@@ -92,7 +92,7 @@ def _extract(archive, output, temporary, limit, sample):
                 record = {
                     "id": int(page.findtext("{*}id")),
                     "title": title,
-                    "url": "https://simple.wikipedia.org/wiki/" + quote(title.replace(" ", "_"), safe=""),
+                    "url": ("https://en.wikipedia.org/wiki/" if wiki == "enwiki" else "https://simple.wikipedia.org/wiki/") + quote(title.replace(" ", "_"), safe=""),
                     "text": text,
                     "metadata": {
                         "last_edited_at": page.findtext("{*}revision/{*}timestamp"),
@@ -123,41 +123,45 @@ def _extract(archive, output, temporary, limit, sample):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output-dir", type=Path, default=Path(__file__).resolve().parents[1] / "data")
-    parser.add_argument("--mirror-base", default=BASE, help="Mirror URL ending in /simplewiki; full downloads use official checksums")
+    parser.add_argument("--wiki", choices=["simplewiki", "enwiki"], default="simplewiki")
+    parser.add_argument("--no-sample", action="store_true", help="Do not recompress streamed pages into a sample archive")
+    parser.add_argument("--mirror-base", default=None, help="Mirror URL ending in /enwiki or /simplewiki; full downloads use official checksums")
     parser.add_argument("--limit", type=int, default=2000, help="Article count; 0 extracts all (default: 2000)")
     parser.add_argument("--full-download", action="store_true", help="Keep and verify the complete archive before extracting")
     args = parser.parse_args()
     if args.limit < 0:
         parser.error("--limit must be nonnegative")
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    with request(f"{BASE}/latest/simplewiki-latest-sha1sums.txt") as response:
+    base = f"https://dumps.wikimedia.org/{args.wiki}"
+    with request(f"{base}/latest/{args.wiki}-latest-sha1sums.txt") as response:
         manifest = response.read().decode("utf-8")
-    match = re.search(r"^([0-9a-f]{40})\s+(simplewiki-(\d{8})-pages-articles-multistream\.xml\.bz2)$", manifest, re.M)
+    match = re.search(rf"^([0-9a-f]{{40}})\s+({args.wiki}-(\d{{8}})-pages-articles-multistream\.xml\.bz2)$", manifest, re.M)
     if not match:
         raise ValueError("Article archive missing from Wikimedia checksum manifest")
     checksum, filename, date = match.groups()
-    url = f"{BASE}/{date}/{filename}"
+    url = f"{base}/{date}/{filename}"
     archive = args.output_dir / filename
-    download_url = f"{args.mirror_base.rstrip('/')}/{date}/{filename}"
+    download_url = f"{(args.mirror_base or base).rstrip('/')}/{date}/{filename}"
     output = args.output_dir / "documents.jsonl"
     if args.full_download or not args.limit:
         download(download_url, archive, checksum)
-        count = extract(archive, output, args.limit)
+        count = extract(archive, output, args.limit, wiki=args.wiki)
         verification = "Full archive verified against Wikimedia SHA-1"
     else:
         sample = args.output_dir / "sample.xml.bz2"
         partial_sample = sample.with_suffix(".bz2.part")
         print(f"Streaming first {args.limit:,} articles from {download_url}", flush=True)
         with request(download_url) as response:
-            count = extract(response, output, args.limit, partial_sample)
-        partial_sample.replace(sample)
+            count = extract(response, output, args.limit, None if args.no_sample else partial_sample, wiki=args.wiki)
+        if not args.no_sample:
+            partial_sample.replace(sample)
         verification = "Streaming sample; complete source archive checksum not verified"
 
     metadata = {
-        "source": url, "source_archive_sha1": checksum, "articles": count,
+        "wiki": args.wiki, "source": url, "source_archive_sha1": checksum, "articles": count,
         "verification": verification,
         "format": "JSONL: id, title, url, text (original MediaWiki markup), metadata",
-        "license": "https://simple.wikipedia.org/wiki/Wikipedia:Copyrights",
+        "license": ("https://en.wikipedia.org/wiki/Wikipedia:Copyrights" if args.wiki == "enwiki" else "https://simple.wikipedia.org/wiki/Wikipedia:Copyrights"),
     }
     (args.output_dir / "source.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
     print(f"Ready: {count:,} articles in {output}", flush=True)

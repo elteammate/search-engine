@@ -40,6 +40,14 @@ class ExtractionTests(unittest.TestCase):
             self.assertEqual(extract(sample, output, 0), 1)
             self.assertEqual(json.loads(output.read_text())['title'], 'Café')
 
+    def test_english_wikipedia_urls(self):
+        xml = '<mediawiki><page><title>English article</title><ns>0</ns><id>1</id><revision><text>Example</text></revision></page></mediawiki>'
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'documents.jsonl'
+            self.assertEqual(extract(io.BytesIO(bz2.compress(xml.encode())), output, 1, wiki='enwiki'), 1)
+            row = json.loads(output.read_text())
+            self.assertEqual(row['url'], 'https://en.wikipedia.org/wiki/English_article')
+
 
 if __name__ == '__main__':
     unittest.main()

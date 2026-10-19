@@ -263,3 +263,93 @@ fn read_errors_propagate_through_dynamic_cursor_and_batches() {
         assert!(cursor.advance(3).await.is_err());
     });
 }
+
+#[test]
+fn inline_and_legacy_ram_skips_jump_over_unread_blocks() {
+    use engine::index::{
+        source::{PostingIter, PostingSource as Source},
+        storage::seq_docids::{IndexedSeqDocIdsSource, SeqDocIdsSource},
+    };
+    use std::{
+        io::{Seek, Write},
+        rc::Rc,
+    };
+    let path = Temp::new();
+    run(async {
+        let n = 40 * DOCS_PER_BLOCK as u64 + 3;
+        let mut writer = DiskIndexWriter::create(&path.0).await.unwrap();
+        writer.append("term", 0..n).await.unwrap();
+        writer.finish().await.unwrap();
+        // Corrupt an intervening block, leaving its maximum intact. A seek
+        // must jump over it; sequential traversal would reject its ordering.
+        let mut corrupt = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path.0)
+            .unwrap();
+        corrupt
+            .seek(std::io::SeekFrom::Start((2 * BLOCK_SIZE) as u64))
+            .unwrap();
+        corrupt.write_all(&u64::MAX.to_le_bytes()).unwrap();
+        drop(corrupt);
+        let loaded = engine::index::loader::open(&path.0).await.unwrap();
+        let PostingSource::DocId(source) = loaded.source("term", PostingKind::DocId).unwrap();
+        let mut loaded_cursor = source.cursor();
+        assert!(
+            matches!(loaded_cursor.advance(n-1).await.unwrap(), AdvanceDoc::Found(id) if id==n-1)
+        );
+        drop(loaded_cursor);
+        drop(loaded);
+        let maxima = (1..=n.div_ceil(DOCS_PER_BLOCK as u64))
+            .map(|b| (b * DOCS_PER_BLOCK as u64).min(n) - 1)
+            .collect::<Vec<_>>();
+        let src = IndexedSeqDocIdsSource::new(
+            SeqDocIdsSource::new(
+                Rc::new(monoio::fs::File::open(&path.0).await.unwrap()),
+                BLOCK_SIZE as u64,
+                n,
+            )
+            .unwrap(),
+            maxima,
+        )
+        .unwrap();
+        let mut cursor = src.posting_iter().into_cursor();
+        let details = cursor.advance_details(n - 1).await.unwrap();
+        assert_eq!(details.num_blocks_loaded, 1);
+        assert_eq!(cursor.block_position(), 40);
+        assert_eq!(cursor.next().await.unwrap(), Some(n - 1));
+        assert!(matches!(
+            cursor.advance(u64::MAX).await.unwrap(),
+            AdvanceDoc::End
+        ));
+
+        drop(cursor);
+        drop(src);
+        // Convert the fixture to the original v1 layout without rewriting data.
+        let mut bytes = std::fs::read(&path.0).unwrap();
+        let directory = u64::from_le_bytes(bytes[16..24].try_into().unwrap()) as usize;
+        bytes.truncate(directory + 40 + 4);
+        bytes[8..12].copy_from_slice(&1u32.to_le_bytes());
+        bytes[24..32].copy_from_slice(&44u64.to_le_bytes());
+        std::fs::write(&path.0, &bytes).unwrap();
+        assert_eq!(engine::index::skip_index::build(&path.0).unwrap(), 41);
+        assert!(engine::index::skip_index::build(&path.0).is_err()); // No overwrite.
+        let index = engine::index::loader::open(&path.0).await.unwrap();
+        let PostingSource::DocId(source) = index.source("term", PostingKind::DocId).unwrap();
+        let mut a = source.cursor();
+        let mut b = source.cursor();
+        assert!(matches!(a.advance(n-1).await.unwrap(),AdvanceDoc::Found(id) if id==n-1));
+        assert_eq!(b.next().await.unwrap(), Some(0));
+        drop(a);
+        drop(b);
+        drop(index);
+        // A sidecar for a different directory cannot silently produce bad seeks.
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .open(&path.0)
+            .unwrap();
+        file.seek(std::io::SeekFrom::Start((directory + 40) as u64))
+            .unwrap();
+        file.write_all(b"Term").unwrap();
+        assert!(engine::index::loader::open(&path.0).await.is_err());
+    });
+}

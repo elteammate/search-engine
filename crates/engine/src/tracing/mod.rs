@@ -3,8 +3,9 @@
 //! A [`Tracer`] value is an explicit execution context. Events belong to that
 //! context, so concurrent futures do not rely on a shared "current span" stack.
 //! Implementations choose how to store, display, or discard the information.
-//! This module defines the interface and a no-op implementation, not a recording
-//! format, storage backend, or replay engine.
+//! [`RecordingTracer`] records a versioned, ordered JSON-compatible session.
+//! Structured [`Tracer::record`] events are suitable for reconstruction;
+//! diagnostic Debug strings are not a lossless serialization.
 //!
 //! [`Tracer::event`] and [`Tracer::set_span_attr`] accept arbitrary `Debug`
 //! values. Use [`Tracer::capture`] for structured data that a future analysis or
@@ -45,6 +46,9 @@ use std::fmt::Debug;
 
 use serde::Serialize;
 
+mod recording;
+pub use recording::{Record, RecordKind, Recording, RecordingLevel, RecordingTracer};
+
 /// Identity of immutable captured data within a recording session.
 ///
 /// Both fields participate in identity. A block key should distinguish its
@@ -75,6 +79,18 @@ pub struct DataId<'a> {
 /// must keep their sink alive independently of the parent context's lifetime.
 /// A no-op implementation need not allocate IDs or implement `Drop`.
 pub trait Tracer: Send + Sync + Sized {
+    /// Whether instrumentation should wrap hot-path operations. Disabled
+    /// tracers must also skip payload closures in the methods below.
+    fn enabled(&self) -> bool {
+        true
+    }
+
+    /// Whether batch events should include their buffers. Producers can avoid
+    /// copying/serializing omitted payloads. Custom tracers default to full data.
+    fn buffers_enabled(&self) -> bool {
+        self.enabled()
+    }
+
     /// Create an independent child branch linked to this context.
     ///
     /// A recorder assigns it a distinct identity. This is an ownership-producing
@@ -105,6 +121,17 @@ pub trait Tracer: Send + Sync + Sized {
     where
         F: FnOnce() -> D,
         D: Debug;
+
+    /// An ordered, structured event. Recorders supporting reconstruction must
+    /// serialize this payload losslessly before returning. The default keeps
+    /// older diagnostic-only implementations compatible, but is not replayable.
+    fn record<F, D>(&self, make: F)
+    where
+        F: FnOnce() -> D,
+        D: Debug + Serialize,
+    {
+        self.event(make);
+    }
 
     /// Set a named attribute on this context; later values replace earlier ones.
     ///
@@ -138,6 +165,10 @@ pub trait Tracer: Send + Sync + Sized {
 pub struct NoopTracer;
 
 impl Tracer for NoopTracer {
+    #[inline]
+    fn enabled(&self) -> bool {
+        false
+    }
     #[inline]
     fn fork(&self) -> Self {
         Self

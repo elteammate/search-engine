@@ -126,6 +126,24 @@ pub trait PostingBlockIter {
         targets.len().min(out.len())
     }
 
+    /// Complete only the target prefix resolved inside this block. Stop before
+    /// the first End, leaving its output slot untouched so a source cursor can
+    /// load/skip to another block and retry that target. No global End is inferred.
+    fn advance_batch_in_block(
+        &mut self,
+        targets: &[DocId],
+        out: &mut [Option<AdvanceDoc<Self::D>>],
+    ) -> usize {
+        for (i, (&target, slot)) in targets.iter().zip(out.iter_mut()).enumerate() {
+            let result = self.advance(target).result;
+            if matches!(result, AdvanceDoc::End) {
+                return i;
+            }
+            *slot = Some(result);
+        }
+        targets.len().min(out.len())
+    }
+
     /// Advance the iterator to the next document that is greater than or equal
     /// to the target. If the document is present, return it. If the document is
     /// not present, return the next document that is greater than the target. If

@@ -235,3 +235,193 @@ fn block_cursor_reads_batches() {
     assert_eq!(ready(cursor.next_n(&mut out)), 2);
     assert_eq!(out, [Some(2), Some(4), None]);
 }
+
+#[test]
+fn limit_forwards_batches_and_spends_only_returned_prefix() {
+    use engine::index::operators::Limit;
+    let mut cursor = Limit::new(BatchOnly, 3);
+    let mut out = [Some(99); 5];
+    assert_eq!(ready(cursor.next_n(&mut [])), 0);
+    assert_eq!(ready(cursor.next_n(&mut out[..2])), 2);
+    assert_eq!(ready(cursor.next_n(&mut out[2..])), 1);
+    assert_eq!(out, [Some(7), Some(7), Some(7), Some(99), Some(99)]);
+    assert_eq!(ready(cursor.next_n(&mut out)), 0);
+}
+
+struct BatchBlock(Vec<u64>);
+struct BatchBlockIter(<Vec<u64> as PostingBlockHandle>::Iterator);
+impl PostingBlockHandle for BatchBlock {
+    type D = u64;
+    type Iterator = BatchBlockIter;
+    fn into_iter(self) -> Self::Iterator {
+        BatchBlockIter(PostingBlockHandle::into_iter(self.0))
+    }
+}
+impl PostingBlockIter for BatchBlockIter {
+    type D = u64;
+    fn document_offset(&self) -> u64 {
+        self.0.document_offset()
+    }
+    fn peek(&mut self) -> Option<u64> {
+        self.0.peek()
+    }
+    fn next(&mut self) -> Option<u64> {
+        panic!("source must forward block batches")
+    }
+    fn next_n(&mut self, out: &mut [Option<u64>]) -> usize {
+        let n = out.len().min(1);
+        self.0.next_n(&mut out[..n])
+    }
+    fn advance_batch_in_block(
+        &mut self,
+        targets: &[u64],
+        out: &mut [Option<AdvanceDoc<u64>>],
+    ) -> usize {
+        self.0.advance_batch_in_block(targets, out)
+    }
+    fn advance(&mut self, _: u64) -> engine::index::block::AdvanceResult<u64> {
+        panic!("source must forward the storage batch override")
+    }
+    fn skip(&mut self, n: u64) {
+        self.0.skip(n)
+    }
+}
+struct BatchBlocks(usize);
+impl<'a> PostingIter<'a> for BatchBlocks {
+    type Block = BatchBlock;
+    fn block_position(&self) -> u64 {
+        self.0 as u64
+    }
+    async fn next_block(&mut self) -> io::Result<Option<BatchBlock>> {
+        self.0 += 1;
+        if self.0 == 2 {
+            let mut first = true;
+            std::future::poll_fn(|cx| {
+                if first {
+                    first = false;
+                    cx.waker().wake_by_ref();
+                    Poll::Pending
+                } else {
+                    Poll::Ready(())
+                }
+            })
+            .await;
+        }
+        Ok(match self.0 {
+            1 => Some(BatchBlock(vec![1, 3])),
+            2 => Some(BatchBlock(vec![5, 7])),
+            _ => None,
+        })
+    }
+    async fn advance(&mut self, _: u64) -> io::Result<Option<BatchBlock>> {
+        self.next_block().await
+    }
+}
+#[test]
+fn source_batches_forward_short_blocks_and_resume_pending_loads() {
+    let mut cursor = BatchBlocks(0).into_cursor();
+    let mut out = [Some(99); 5];
+    assert_eq!(ready(cursor.next_n(&mut out)), 2);
+    assert_eq!(out, [Some(1), Some(3), Some(99), Some(99), Some(99)]);
+    assert_eq!(ready(cursor.next_n(&mut out[2..])), 2);
+    assert_eq!(out, [Some(1), Some(3), Some(5), Some(7), Some(99)]);
+    assert_eq!(ready(cursor.next_n(&mut out)), 0);
+}
+#[test]
+fn galloping_seeks_match_linear_reference_for_near_far_and_backward_targets() {
+    let docs: Vec<u64> = (0..2048).map(|i| i * i * 3).chain([u64::MAX]).collect();
+    let mut iter = PostingBlockHandle::into_iter(docs.clone());
+    let mut position = 0;
+    for target in [
+        0,
+        1,
+        3,
+        2,
+        12,
+        999,
+        1,
+        100000,
+        100001,
+        u64::MAX,
+        0,
+        u64::MAX,
+    ] {
+        let start = position;
+        while position < docs.len() && docs[position] < target {
+            position += 1;
+        }
+        let result = iter.advance(target);
+        assert_eq!(result.skipped, (position - start) as u64);
+        match (result.result, docs.get(position)) {
+            (AdvanceDoc::Found(id), Some(expected)) => {
+                assert_eq!(id, *expected);
+                assert_eq!(id, target)
+            }
+            (AdvanceDoc::NotFound(id), Some(expected)) => {
+                assert_eq!(id, *expected);
+                assert!(id > target)
+            }
+            (AdvanceDoc::End, None) => {}
+            _ => panic!("incorrect seek result"),
+        }
+        assert_eq!(iter.peek(), docs.get(position).copied());
+    }
+}
+
+struct DemandBlocks {
+    hint: usize,
+    remaining: usize,
+    seen: std::rc::Rc<std::cell::RefCell<Vec<usize>>>,
+}
+impl<'a> PostingIter<'a> for DemandBlocks {
+    type Block = Vec<u64>;
+    fn block_position(&self) -> u64 {
+        if self.remaining == 0 { 1 } else { 0 }
+    }
+    fn set_batch_hint(&mut self, n: usize) {
+        self.hint = n;
+    }
+    async fn next_block(&mut self) -> io::Result<Option<Self::Block>> {
+        self.seen.borrow_mut().push(self.hint);
+        if self.remaining == 0 {
+            return Ok(None);
+        }
+        let n = std::mem::take(&mut self.remaining);
+        Ok(Some((0..n as u64).collect()))
+    }
+    async fn advance(&mut self, _: u64) -> io::Result<Option<Self::Block>> {
+        self.next_block().await
+    }
+}
+#[test]
+fn limit_constrains_storage_demand_before_read_ahead() {
+    let seen = std::rc::Rc::new(std::cell::RefCell::new(vec![]));
+    let source = DemandBlocks {
+        hint: 0,
+        remaining: 512,
+        seen: seen.clone(),
+    };
+    let mut cursor = engine::index::operators::Limit::new(source.into_cursor(), 10);
+    let mut out = [None; 4096];
+    assert_eq!(ready(cursor.next_n(&mut out)), 10);
+    assert_eq!(*seen.borrow(), vec![10]);
+    assert_eq!(ready(cursor.next_n(&mut out)), 0);
+    assert_eq!(seen.borrow().len(), 1);
+}
+
+#[test]
+fn source_seeks_forward_batches_to_blocks_and_keep_last_match_unread() {
+    let mut cursor = BatchBlocks(0).into_cursor();
+    let mut out = std::array::from_fn::<_, 6, _>(|_| None);
+    assert_eq!(ready(cursor.advance_batch(&[1, 2, 3, 6, 5], &mut out)), 3);
+    assert!(matches!(out[0], Some(AdvanceDoc::Found(1))));
+    assert!(matches!(out[1], Some(AdvanceDoc::NotFound(3))));
+    assert!(matches!(out[2], Some(AdvanceDoc::Found(3))));
+    assert!(out[3..].iter().all(Option::is_none));
+    assert_eq!(ready(cursor.advance_batch(&[6, 5], &mut out)), 2);
+    assert!(matches!(out[0], Some(AdvanceDoc::NotFound(7))));
+    assert!(matches!(out[1], Some(AdvanceDoc::NotFound(7))));
+    let mut read = [None];
+    assert_eq!(ready(cursor.next_n(&mut read)), 1);
+    assert_eq!(read, [Some(7)]);
+}

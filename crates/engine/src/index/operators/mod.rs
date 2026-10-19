@@ -1,8 +1,9 @@
 //! Document cursor operators: intersection, union, and limiting results.
 //!
 //! Children remain positioned during `advance`; `next` consumes their steps.
-//! Neither input nor output steps need `Clone`. Batch methods use the Cursor
-//! defaults. Pinned and dynamic children work through `Pin<Box<_>>` handles.
+//! Neither input nor output steps need `Clone`. Generic operators use the Cursor
+//! batch defaults; the DocId executor uses `BatchedAnd` and `BatchedOr` with
+//! reusable buffers. Pinned and dynamic children work through `Pin<Box<_>>` handles.
 //!
 //! ```
 //! use engine::index::{
@@ -22,6 +23,10 @@
 //! # }
 //! ```
 
+mod batched_or;
+pub use batched_or::BatchedOr;
+mod batched_and;
+pub use batched_and::BatchedAnd;
 mod limit;
 pub use limit::Limit;
 
@@ -196,7 +201,7 @@ impl<L: Cursor + Unpin, R: Cursor + Unpin> Inputs<L, R> {
 
 /// How `And` positions its children before comparing their document IDs.
 /// Every strategy advances the smaller ID to the larger one when they differ.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum AndStrategy {
     /// Seek both children to the requested target, then align their IDs.
     #[default]
