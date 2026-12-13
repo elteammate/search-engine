@@ -42,6 +42,16 @@ See [measurements and limitations](docs/article-results.md),
 [CLI, HTTP and experiment commands](docs/article-reproduction.md)
 and [the sidecar format and build log](docs/article-snapshot.md).
 
+The [MonoForest audit](docs/quorum-monoforest.md) explains how the
+optional adaptive policy sets its minimum word count and which known
+targets it excludes. Run `python3 scripts/quorum/cases.py` to check
+12 worked examples with the Python standard library alone.
+
+The [posting-block experiment](docs/article-blocks.md) measures how
+much of the same ranked search can skip coordinate reads.
+Use the [opt-in CLI and server instructions](docs/article-block-replay.md)
+to try it without changing the published demo.
+
 ## Ranked passage demo
 
 This workspace includes a separate, local English/French demo with BM25,
