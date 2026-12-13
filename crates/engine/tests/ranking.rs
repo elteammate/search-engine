@@ -267,3 +267,81 @@ fn compressed_scores_match_direct_token_scan_with_duplicate_terms() {
         }
     }
 }
+
+#[test]
+fn boosted_gate_is_applied_before_ordering_and_never_becomes_a_rank_score() {
+    use engine::ranking::{GATE_FEATURES, Quorum};
+    let temp = Temp(std::env::temp_dir().join(format!("quorum-{}", std::process::id())));
+    fs::create_dir(&temp.0).unwrap();
+    let file = temp.0.join("tree.json");
+    let mut model = serde_json::json!({
+        "schema": GATE_FEATURES, "scale": 1., "bias": 0.,
+        "trees":[{"splits":[[1, 1.5]], "leaves":[-1.,1.]}]
+    });
+    fs::write(&file, model.to_string()).unwrap();
+    let gate = Quorum::open(&file).unwrap();
+    let index = RankIndex::build(vec![
+        doc(1, "Red", "red red"),
+        doc(2, "", "blue red"),
+        doc(3, "red blue", "red blue"),
+        doc(4, "", "green"),
+    ])
+    .unwrap();
+    let query = index.prepare("red red blue").unwrap();
+    assert!(query.gate_input(4).is_none());
+    assert!(query.gate_input(100).is_none());
+    assert_eq!(gate.margin(&query.gate_input(1).unwrap()), -1.);
+    assert_eq!(gate.margin(&query.gate_input(3).unwrap()), 1.);
+    let config = Config {
+        quorum_margin: Some(1.),
+        ..Default::default()
+    };
+    assert!(query.rank(&config).is_err());
+    let learned = query.rank_with_gate(&config, Some(&gate)).unwrap();
+    let fixed = query
+        .rank(&Config {
+            min_terms: 2,
+            ..Default::default()
+        })
+        .unwrap();
+    assert_eq!(fixed, learned);
+    assert_eq!(learned.hits[0].id, 3);
+    assert_eq!(
+        query.calibration(&gate, &[-1., 0., 1., 2.]).unwrap(),
+        (vec![0, 1, 2], vec![3, 2, 2, 0])
+    );
+    assert!(query.calibration(&gate, &[1., 0.]).is_err());
+    // With reversed margins, match the fixed count even though membership changes.
+    model["trees"][0]["leaves"] = serde_json::json!([1., -1.]);
+    fs::write(&file, model.to_string()).unwrap();
+    let reversed = Quorum::open(&file).unwrap();
+    let budget = Config {
+        min_terms: 2,
+        quorum_budget: true,
+        ..Default::default()
+    };
+    let mut probes = Vec::new();
+    let selected = query
+        .rank_observing(&budget, Some(&reversed), |id| probes.push(id))
+        .unwrap();
+    assert_eq!(selected.admitted, fixed.admitted);
+    assert_eq!(probes, [1, 2]);
+    assert!(
+        query
+            .rank_with_gate(
+                &Config {
+                    quorum_margin: Some(0.),
+                    ..budget
+                },
+                Some(&reversed)
+            )
+            .is_err()
+    );
+    model["trees"][0]["leaves"] = serde_json::json!([1.]);
+    fs::write(&file, model.to_string()).unwrap();
+    assert!(Quorum::open(&file).is_err());
+    model["trees"][0]["leaves"] = serde_json::json!([1., 2.]);
+    model["schema"][1] = serde_json::json!("irrelevant");
+    fs::write(&file, model.to_string()).unwrap();
+    assert!(Quorum::open(&file).is_err());
+}

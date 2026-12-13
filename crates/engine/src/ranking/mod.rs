@@ -1,8 +1,11 @@
 //! Opt-in ranked retrieval over small, independently built snapshots.
 //! This module does not reinterpret Boolean postings as term frequencies.
+mod quorum;
 mod storage;
+mod trees;
 
 use crate::{Term, tokenizer};
+pub use quorum::{GATE_FEATURES, Quorum};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 pub use storage::{IndexStats, RankIndex};
@@ -23,6 +26,10 @@ pub struct Config {
     pub limit: usize,
     pub min_terms: usize,
     pub min_fraction: f64,
+    pub quorum_margin: Option<f64>,
+    /// Use exactly the candidate count of the supplied fixed rule. Select
+    /// that many from OR by gate margin, then rank exclusively with L1.
+    pub quorum_budget: bool,
     pub order: Order,
     pub k1: f64,
     pub b: f64,
@@ -38,6 +45,8 @@ impl Default for Config {
             limit: 100,
             min_terms: 1,
             min_fraction: 0.0,
+            quorum_margin: None,
+            quorum_budget: false,
             order: Order::Bm25,
             k1: 1.2,
             b: 0.75,
@@ -54,6 +63,7 @@ impl Config {
         if !(1..=1000).contains(&self.limit)
             || self.min_terms == 0
             || !(0.0..=1.0).contains(&self.min_fraction)
+            || self.quorum_margin.is_some_and(|x| !x.is_finite())
         {
             return Err("limit must be 1..1000, min_terms positive and min_fraction in [0,1]");
         }
@@ -94,6 +104,7 @@ pub struct Ranked {
 struct Word<'a> {
     list: Option<&'a List>,
     idf: [f64; 2],
+    importance: f64,
     needed: usize,
 }
 
@@ -108,6 +119,8 @@ pub struct Query<'a> {
     words: Vec<Word<'a>>,
     sequence: Vec<usize>,
     rows: Vec<Vec<Match>>,
+    total_idf: f64,
+    max_idf: f64,
 }
 
 fn idf(n: usize, df: u32) -> f64 {
@@ -140,6 +153,7 @@ impl RankIndex {
                 words.push(Word {
                     list,
                     idf: df.map(|d| idf(self.docs.len(), d)),
+                    importance: idf(self.docs.len(), list.map_or(0, |l| l.rows.len() as u32)),
                     needed: 0,
                 });
                 word
@@ -149,6 +163,8 @@ impl RankIndex {
         }
         Ok(Query {
             index: self,
+            total_idf: words.iter().map(|w| w.importance).sum(),
+            max_idf: words.iter().map(|w| w.importance).fold(0., f64::max),
             words,
             sequence,
             rows,
@@ -282,19 +298,71 @@ impl Query<'_> {
 
     /// No DocId prefix cutoff. Rank all admissible matches before truncation.
     pub fn rank(&self, config: &Config) -> Result<Ranked, &'static str> {
+        self.rank_with_gate(config, None)
+    }
+
+    pub fn rank_with_gate(
+        &self,
+        config: &Config,
+        gate: Option<&Quorum>,
+    ) -> Result<Ranked, &'static str> {
+        self.rank_observing(config, gate, |_| {})
+    }
+
+    /// Observe admitted IDs before ranking. This hook cannot inject candidates
+    /// or change their scores.
+    pub fn rank_observing(
+        &self,
+        config: &Config,
+        gate: Option<&Quorum>,
+        mut observe: impl FnMut(u32),
+    ) -> Result<Ranked, &'static str> {
         config.validate()?;
+        if config.quorum_budget && config.quorum_margin.is_some() {
+            return Err("choose either a learned threshold or fixed budget");
+        }
+        let cutoff = match config.quorum_margin {
+            Some(margin) => Some((gate.ok_or("missing learned quorum model")?, margin)),
+            None => None,
+        };
         let minimum = config
             .min_terms
             .max((config.min_fraction * self.words.len() as f64).ceil() as usize);
         let mut hits = Vec::new();
         let mut matched = 0;
-        for (row, matches) in self.rows.iter().enumerate() {
-            if matches.is_empty() {
-                continue;
+        let mut admit = |row: usize| {
+            observe(self.index.docs[row].doc.id);
+            hits.push(self.score(row, &self.rows[row], config));
+        };
+        if config.quorum_budget {
+            let model = gate.ok_or("missing learned quorum model")?;
+            let mut budget = 0;
+            let mut candidates = Vec::new();
+            for (row, matches) in self.rows.iter().enumerate() {
+                if matches.is_empty() {
+                    continue;
+                }
+                budget += usize::from(matches.len() >= minimum);
+                candidates.push((row, model.margin(&self.coverage(matches))));
             }
-            matched += 1;
-            if matches.len() >= minimum {
-                hits.push(self.score(row, matches, config));
+            matched = candidates.len();
+            candidates.sort_unstable_by(|&(i, a), &(j, b)| b.total_cmp(&a).then(i.cmp(&j)));
+            for (row, _) in candidates.into_iter().take(budget) {
+                admit(row);
+            }
+        } else {
+            for (row, matches) in self.rows.iter().enumerate() {
+                if matches.is_empty() {
+                    continue;
+                }
+                matched += 1;
+                if matches.len() >= minimum
+                    && cutoff.is_none_or(|(model, margin)| {
+                        model.margin(&self.coverage(matches)) >= margin
+                    })
+                {
+                    admit(row);
+                }
             }
         }
         let admitted = hits.len();

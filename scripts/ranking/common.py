@@ -91,3 +91,24 @@ def summarize(data):
     """Mean across queries per language, then equally across languages."""
     means = {lang: mean_rows(data[lang]) for lang in LANGUAGES}
     return {**means, "macro": mean_rows(list(means.values()))}
+
+
+
+def gates(report, distinct, lexical):
+    controls = {}
+    for name, fractions in report["fixed_rules"].items():
+        if name == "or":
+            continue
+        fraction = (fractions[0 if distinct <= 3 else 1 if distinct <= 6 else 2]
+                    if isinstance(fractions, list) else fractions)
+        controls[name] = dict(lexical, min_fraction=fraction)
+    for name, point in report["points"].items():
+        controls[name] = dict(lexical, quorum_margin=point["quorum_margin"])
+    controls["gate_exact"] = dict(controls["half"], quorum_budget=True)
+    return controls
+
+
+def graded_run(q, run):
+    positives = {d for d, label in q["labels"].items() if label}
+    return dict(metrics(q["labels"], run["ids"]), admitted=run["admitted"],
+                admission_recall=len(positives.intersection(run["admitted_probes"])) / len(positives))
