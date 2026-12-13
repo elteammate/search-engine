@@ -69,6 +69,7 @@ def smoke(root, binary):
             with engine(root, lang, *options) as batch:
                 controls = {"or": {}, "half": {"min_fraction": .5},
                             "boosted": {"quorum_margin": config["quorum_margin"]},
+                            "recall": {"quorum_margin": config["recall_margin"]},
                             "equal_count": {"min_fraction": .5, "quorum_budget": True}}
                 for admission, changes in controls.items():
                     cfg = dict(config["lexical"], **changes)

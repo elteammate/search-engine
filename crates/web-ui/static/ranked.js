@@ -212,7 +212,8 @@ function planFromControls() {
   const quorum = {
     or: "",
     half: "At least half of the distinct words must match.",
-    boosted: "The lexical gate keeps margins of " + info.settings.quorum_margin + " or more.",
+    boosted: "A margin of " + info.settings.quorum_margin + " targeted the half-match rule’s average count on validation.",
+    recall: "A margin of " + info.settings.recall_margin + " targeted the half-match rule’s recall on validation.",
     equal_count: "The lexical gate keeps as many hits as the half-match rule.",
   };
   const rerank = {

@@ -6,9 +6,11 @@ from common import read, write
 
 
 def configure(root):
+    points = read(root / "quorum-report.json")["points"]
     settings = {
         "lexical": read(root / "lexical.json")["configs"]["lexical"],
-        "quorum_margin": read(root / "quorum-report.json")["points"]["gate_budget"]["quorum_margin"],
+        "quorum_margin": points["gate_budget"]["quorum_margin"],
+        "recall_margin": points["gate_recall"]["quorum_margin"],
         "blend": read(root / "blend.json")["weight"],
     }
     write(root / "bundle" / "config.json", settings)

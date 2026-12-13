@@ -33,6 +33,7 @@ pub enum Admission {
     Or,
     Half,
     Boosted,
+    Recall,
     EqualCount,
 }
 
@@ -58,6 +59,7 @@ pub struct Plan {
 pub struct Settings {
     pub lexical: Config,
     pub quorum_margin: f64,
+    pub recall_margin: f64,
     pub blend: f64,
 }
 
@@ -135,6 +137,7 @@ impl SearchBundle {
             || cfg.min_terms != 1
             || !(0.0..=100.).contains(&settings.blend)
             || !settings.quorum_margin.is_finite()
+            || !settings.recall_margin.is_finite()
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -198,6 +201,7 @@ impl SearchBundle {
             Admission::Or => {}
             Admission::Half => cfg.min_fraction = 0.5,
             Admission::Boosted => cfg.quorum_margin = Some(self.settings.quorum_margin),
+            Admission::Recall => cfg.quorum_margin = Some(self.settings.recall_margin),
             Admission::EqualCount => {
                 cfg.min_fraction = 0.5;
                 cfg.quorum_budget = true;

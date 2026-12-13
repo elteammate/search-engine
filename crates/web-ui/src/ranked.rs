@@ -10,7 +10,7 @@ use axum::{
 use engine::ranking::{Language, Plan, SearchBundle};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{io, sync::Arc};
+use std::{io, sync::Arc, time::Instant};
 use tokio::sync::Semaphore;
 
 #[derive(Clone)]
@@ -41,10 +41,13 @@ async fn search(
             "both search workers are busy",
         )
     })?;
+    let submitted = Instant::now();
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
+        let dispatch_ns = submitted.elapsed().as_nanos() as u64;
         let rank = demo.engine.search(&req.query, req.plan)
             .map_err(|e| api_error(StatusCode::BAD_REQUEST, e))?;
+        let rendering = Instant::now();
         let start = (req.page - 1) * PAGE_SIZE;
         let items = rank.hits.iter().enumerate().skip(start).take(PAGE_SIZE)
             .map(|(i, hit)| {
@@ -52,10 +55,11 @@ async fn search(
                     .ok_or_else(|| api_error(StatusCode::INTERNAL_SERVER_ERROR, "missing passage"))?;
                 Ok(json!({"rank":i + 1, "hit":hit, "title":doc.title, "text":doc.text, "url":doc.url}))
             }).collect::<Result<Vec<_>, ApiError>>()?;
+        let documents_ns = rendering.elapsed().as_nanos() as u64;
         Ok(Json(json!({
             "plan": req.plan, "page": req.page, "items": items, "candidates":rank.hits.len(),
             "matched":rank.matched, "admitted":rank.admitted, "consumed":rank.consumed,
-            "timings":rank.timings
+            "timings":rank.timings, "dispatch_ns":dispatch_ns, "documents_ns":documents_ns
         })))
     })
     .await

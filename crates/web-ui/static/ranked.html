@@ -66,7 +66,8 @@
           <select id="admission">
             <option value="or">Any word</option>
             <option value="half">At least half</option>
-            <option value="boosted">Learned · threshold</option>
+            <option value="boosted">Learned · match mean count</option>
+            <option value="recall">Learned · match recall</option>
             <option value="equal_count">Learned · same count as half</option>
           </select>
           <label for="rescore">Reranking</label>
@@ -78,7 +79,7 @@
           <p id="description"></p>
         </section>
         <section id="measure" hidden>
-          <div class="section-top"><h2>Query time</h2><strong id="time"></strong></div>
+          <div class="section-top"><h2>Engine time</h2><strong id="time"></strong></div>
           <div id="stages"></div>
           <dl id="counts"></dl>
         </section>
