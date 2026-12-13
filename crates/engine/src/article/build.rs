@@ -397,7 +397,17 @@ fn report(
     }
 }
 
-fn prepare(source: &Source, root: &Path) -> io::Result<(PathBuf, File)> {
+struct BuildGuard(File);
+
+impl Drop for BuildGuard {
+    fn drop(&mut self) {
+        // Explicitly release the lock on all exits. A concurrent fork may
+        // briefly hold a duplicate descriptor until its close-on-exec.
+        let _ = self.0.unlock();
+    }
+}
+
+fn prepare(source: &Source, root: &Path) -> io::Result<(PathBuf, BuildGuard)> {
     let path = if root.try_exists()? {
         root.canonicalize()?
     } else {
@@ -435,7 +445,7 @@ fn prepare(source: &Source, root: &Path) -> io::Result<(PathBuf, File)> {
     };
     lock.try_lock()
         .map_err(|e| io::Error::other(format!("snapshot busy: {e}")))?;
-    Ok((path, lock))
+    Ok((path, BuildGuard(lock)))
 }
 
 pub fn build(index: &Path, root: &Path, opts: &BuildOptions) -> io::Result<BuildReport> {
