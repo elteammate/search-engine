@@ -1,10 +1,11 @@
 """Numerical views of fixed, rank-ordered Rust pools. No network or model fitting."""
+from hashlib import sha256
 import json
 
 import numpy as np
 
 from collection import check
-from retrieve import K, blocks, load_panel, results
+from retrieve import K, blocks, checksum, load_panel, results
 
 
 CELLS = tuple((lang, kind) for lang in ("en", "fr") for kind in ("alias", "topical"))
@@ -54,6 +55,10 @@ class Outputs:
         self.scored = np.zeros(len(tasks))
         self.tasks = tasks
 
+    def id_hash(self):
+        """In split order, hash all ranked IDs with zero padding, excluding timing."""
+        return sha256(self.ids.astype("<u4", copy=False)).hexdigest()
+
     def record(self, i, task, record):
         self.times[i] = record["stats"]["total_ms"]
         self.scored[i] = record["stats"]["scored"]
@@ -95,8 +100,9 @@ class Pools(Outputs):
     def __init__(self, panels, output, split):
         tasks = load_panel(panels, split)
         super().__init__(tasks)
-        plan = json.loads((blocks(output, split, "pool") / "plan.json").read_text())
-        self.schema = plan["schema"]
+        self.plan = json.loads((blocks(output, split, "pool") / "plan.json").read_text())
+        check(self.plan["tasks"] == checksum(panels / f"{split}.jsonl"), "wrong panel for pool")
+        self.schema = self.plan["schema"]
         self.names = self.schema["article"]
         check(self.names[1] == "l1_relative", "unexpected lexical feature order")
         n = len(tasks)
@@ -117,6 +123,15 @@ class Pools(Outputs):
         self.valid = self.ids != 0
         self.weights = primary_weights(self.tasks)
         self.terms = self.q[:, 0].astype(int)
+
+    def fingerprint(self):
+        matrix = sha256()
+        for block in (self.x, self.q):
+            matrix.update(block.astype("<f4", copy=False))
+        return dict(queries=len(self.tasks), candidates=int(self.valid.sum()),
+                    ids_sha256=self.id_hash(), features_sha256=matrix.hexdigest(),
+                    panel_sha256=self.plan["tasks"], binary=self.plan["binary"],
+                    manifest=self.plan["manifest"])
 
     def orders(self, margins, lexical_weight, model_weight):
         # Use the serialized float32 relative score exactly as the Rust model does.

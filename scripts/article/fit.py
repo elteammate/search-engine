@@ -192,6 +192,7 @@ def fit_rankers(train, val, work, model_dir, gate):
                   model_weight=best["weight"], quorum_offset=gate["matched_count"]["offset"])
     save(model_dir / "config.json", config)
     report = dict(baseline=baseline, supervision=counts, base_params=BASE, fit=best, selected=selected,
+                  pools=dict(train=train.fingerprint(), validation=val.fingerprint()),
                   ablations={}, validation_grid=grid, model=model_files(model_dir))
     save(work / "selection.json", report)
     for control in ABLATIONS:
@@ -210,6 +211,8 @@ def fit(panels, retrieval, work, model_dir):
     train = Pools(panels, retrieval, "train")
     validation = Pools(panels, retrieval, "validation")
     check(train.schema == validation.schema, "feature schema changed")
+    check(all(train.plan[key] == validation.plan[key] for key in ("binary", "manifest")),
+          "different retrieval engines or snapshots for training and validation")
     check(not {r["group"] for r in train.tasks} & {r["group"] for r in validation.tasks},
           "fitting/validation overlap")
     gate = fit_gate(train, validation, work, model_dir)

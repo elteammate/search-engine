@@ -52,6 +52,21 @@ links before validation, ambiguity filtering and sampling.
 | Validation | 2,603 | 1,212 | 1,191 | 139 | 109 | 291 | 280 | 3,222 |
 | Test | 2,748 | 1,203 | 1,229 | 187 | 172 | 354 | 288 | 3,433 |
 
+### Cross-edition check
+
+There is also a deliberately easy [panel of 16 named subjects](../experiments/article-v2/entities.json).
+I chose eight with shared English and French titles and eight with
+translated names before fitting. I inspected the local opening text or
+infobox for all 32 articles to check the intended identity. The record
+contains article, source and revision IDs, the dump text hash and a
+hash of the first 50 normalized words after markup cleanup. The probe
+issues one query per shared title and both variants of translated names.
+It counts the editions present by K, using one combined result list. It
+also checks that a (wiki, page ID) never repeats. This is an illustrative
+diagnostic outside the quality splits. It does not require disjointness
+from fitting or timing subjects and cannot estimate general entity recall.
+There is no automatic merging of translations or Wikidata look-up.
+
 ## Engine and external interface
 
 `article search SNAPSHOT [--model DIR]` accepts one JSON object per line.

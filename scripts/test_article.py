@@ -8,12 +8,29 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).parent / "article"))
 from collection import canonical, digest
+from entities import describe, questions
 from evidence import audit, clean_wikitext, locate
 from links import links, words
 from panel import allocate, components
 
 
 class Evidence(unittest.TestCase):
+    def test_edition_counts_distinguish_shared_and_translated_titles(self):
+        pairs = [dict(en=dict(title="Paris"), fr=dict(title="Paris")),
+                 dict(en=dict(title="Earth"), fr=dict(title="Terre"))]
+        self.assertEqual(list(questions(pairs)),
+                         [(0, "shared", "Paris"), (1, "en", "Earth"), (1, "fr", "Terre")])
+        shared = describe([dict(kind="shared", ranks=dict(en=1, fr=2))])
+        self.assertEqual(shared["either1"], 1)
+        self.assertEqual(shared["both10"], 1)
+        self.assertNotIn("own1", shared)
+        translated = describe([dict(kind="fr", ranks=dict(en=1, fr=11)),
+                               dict(kind="fr", ranks=dict(en=None, fr=None))])
+        self.assertEqual(translated["queries"], 2)
+        self.assertEqual(translated["alternate10"], 1)
+        self.assertEqual(translated["own10"], 0)
+        self.assertEqual(translated["both50"], 1)
+
     def test_passage_credit_is_positive_only_and_collapses_by_article(self):
         # Page 7 has two surviving positives and a negative. Page 8 drifted,
         # and page 10 only has a negative. Neither negative labels a page.

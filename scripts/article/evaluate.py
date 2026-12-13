@@ -147,6 +147,9 @@ def assess(panels, output, work, split, dest, freeze):
             if mode in ("learned", "adaptive"):
                 check(plan["model"] == frozen["model"], "changed online model")
     observed = {key: controls(panels, output, split, key) for key in required[1:]}
+    if split == "validation":
+        selected = json.loads((work / "selection.json").read_text())
+        check(pool.fingerprint() == selected["pools"]["validation"], "validation candidates changed")
     gates = assess_gates(pool, work, observed)
     quality, contrasts = compare(pool, observed, gates, work)
     tasks = pool.tasks
@@ -155,6 +158,7 @@ def assess(panels, output, work, split, dest, freeze):
                          targets=int(pool.positives[sel].sum()))
               for key, sel in slices(tasks).items()}
     report = dict(split=split, counts=counts, online_orders_verified=len(tasks),
+                  pool=pool.fingerprint(), online_ids_sha256={k:v.id_hash() for k,v in observed.items()},
                   quality={k:summary(tasks,v) for k,v in quality.items()},
                   gates={k:summary(tasks,v) for k,v in gates.items()},
                   timing_ms={k:{s:np.quantile(v.times[mask],[.5,.95]).tolist()
