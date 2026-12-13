@@ -1,0 +1,659 @@
+{
+  "ablations": {
+    "navigation": {
+      "depth": 7,
+      "iterations": 256,
+      "lexical": 0.0,
+      "name": "navigation",
+      "objective": 0.4307586204678076,
+      "supervision": {
+        "candidates": 561308,
+        "groups": 9107,
+        "kinds": {
+          "en-alias": 4360,
+          "en-title": 1399,
+          "fr-alias": 4205,
+          "fr-title": 1411
+        },
+        "omitted": [],
+        "pairs": 549933,
+        "queries": 11375,
+        "share": {
+          "en-alias": 0.47046128945238735,
+          "en-title": 0.037739411923388186,
+          "fr-alias": 0.4537361748044241,
+          "fr-title": 0.03806312381980038
+        },
+        "weighting": "query"
+      },
+      "weight": 1.0
+    },
+    "no_body": {
+      "depth": 7,
+      "iterations": 256,
+      "lexical": 0.0,
+      "name": "no_body",
+      "objective": 0.4053369576491549,
+      "supervision": {
+        "candidates": 597880,
+        "groups": 9796,
+        "kinds": {
+          "en-alias": 4360,
+          "en-title": 1399,
+          "en-topical": 449,
+          "fr-alias": 4205,
+          "fr-title": 1411,
+          "fr-topical": 292
+        },
+        "omitted": [
+          "body_bm25",
+          "body_length",
+          "body_hits",
+          "body_idf_fraction",
+          "body_tf",
+          "body_density",
+          "early_body",
+          "early_body_adjacent",
+          "early_lead",
+          "early_first_weighted"
+        ],
+        "pairs": 591173,
+        "queries": 12116,
+        "share": {
+          "en-alias": 0.46305638454921033,
+          "en-title": 0.03714540607708402,
+          "en-topical": 0.009537262232229227,
+          "fr-alias": 0.44659451766730035,
+          "fr-title": 0.03746402285544356,
+          "fr-topical": 0.006202406618732573
+        },
+        "weighting": "query"
+      },
+      "weight": 1.0
+    },
+    "no_early": {
+      "depth": 7,
+      "iterations": 256,
+      "lexical": 0.0,
+      "name": "no_early",
+      "objective": 0.435013043459348,
+      "supervision": {
+        "candidates": 597880,
+        "groups": 9796,
+        "kinds": {
+          "en-alias": 4360,
+          "en-title": 1399,
+          "en-topical": 449,
+          "fr-alias": 4205,
+          "fr-title": 1411,
+          "fr-topical": 292
+        },
+        "omitted": [
+          "early_title",
+          "early_body",
+          "early_title_adjacent",
+          "early_body_adjacent",
+          "early_lead",
+          "early_first_weighted"
+        ],
+        "pairs": 591173,
+        "queries": 12116,
+        "share": {
+          "en-alias": 0.46305638454921033,
+          "en-title": 0.03714540607708402,
+          "en-topical": 0.009537262232229227,
+          "fr-alias": 0.44659451766730035,
+          "fr-title": 0.03746402285544356,
+          "fr-topical": 0.006202406618732573
+        },
+        "weighting": "query"
+      },
+      "weight": 1.0
+    },
+    "no_l1": {
+      "depth": 7,
+      "iterations": 256,
+      "lexical": 0.0,
+      "name": "no_l1",
+      "objective": 0.43844501772178784,
+      "supervision": {
+        "candidates": 597880,
+        "groups": 9796,
+        "kinds": {
+          "en-alias": 4360,
+          "en-title": 1399,
+          "en-topical": 449,
+          "fr-alias": 4205,
+          "fr-title": 1411,
+          "fr-topical": 292
+        },
+        "omitted": [
+          "l1_score",
+          "l1_relative",
+          "l1_reciprocal_rank",
+          "l1_gap"
+        ],
+        "pairs": 591173,
+        "queries": 12116,
+        "share": {
+          "en-alias": 0.46305638454921033,
+          "en-title": 0.03714540607708402,
+          "en-topical": 0.009537262232229227,
+          "fr-alias": 0.44659451766730035,
+          "fr-title": 0.03746402285544356,
+          "fr-topical": 0.006202406618732573
+        },
+        "weighting": "query"
+      },
+      "weight": 1.0
+    },
+    "no_language": {
+      "depth": 7,
+      "iterations": 256,
+      "lexical": 0.0,
+      "name": "no_language",
+      "objective": 0.43695262065132995,
+      "supervision": {
+        "candidates": 597880,
+        "groups": 9796,
+        "kinds": {
+          "en-alias": 4360,
+          "en-title": 1399,
+          "en-topical": 449,
+          "fr-alias": 4205,
+          "fr-title": 1411,
+          "fr-topical": 292
+        },
+        "omitted": [
+          "language_mean",
+          "language_match",
+          "language_vote",
+          "language_stop"
+        ],
+        "pairs": 591173,
+        "queries": 12116,
+        "share": {
+          "en-alias": 0.46305638454921033,
+          "en-title": 0.03714540607708402,
+          "en-topical": 0.009537262232229227,
+          "fr-alias": 0.44659451766730035,
+          "fr-title": 0.03746402285544356,
+          "fr-topical": 0.006202406618732573
+        },
+        "weighting": "query"
+      },
+      "weight": 1.0
+    },
+    "no_title": {
+      "depth": 7,
+      "iterations": 256,
+      "lexical": 0.0,
+      "name": "no_title",
+      "objective": 0.40941427707089645,
+      "supervision": {
+        "candidates": 597880,
+        "groups": 9796,
+        "kinds": {
+          "en-alias": 4360,
+          "en-title": 1399,
+          "en-topical": 449,
+          "fr-alias": 4205,
+          "fr-title": 1411,
+          "fr-topical": 292
+        },
+        "omitted": [
+          "title_bm25",
+          "title_length",
+          "title_hits",
+          "title_idf_fraction",
+          "title_density",
+          "title_exact",
+          "title_in_query",
+          "title_has_query",
+          "title_trigram",
+          "title_parenthesis",
+          "early_title",
+          "early_title_adjacent"
+        ],
+        "pairs": 591173,
+        "queries": 12116,
+        "share": {
+          "en-alias": 0.46305638454921033,
+          "en-title": 0.03714540607708402,
+          "en-topical": 0.009537262232229227,
+          "fr-alias": 0.44659451766730035,
+          "fr-title": 0.03746402285544356,
+          "fr-topical": 0.006202406618732573
+        },
+        "weighting": "query"
+      },
+      "weight": 1.0
+    },
+    "quarter": {
+      "depth": 7,
+      "iterations": 256,
+      "lexical": 0.0,
+      "name": "quarter",
+      "objective": 0.426592427247976,
+      "supervision": {
+        "candidates": 157691,
+        "groups": 2555,
+        "kinds": {
+          "en-alias": 1149,
+          "en-title": 363,
+          "en-topical": 113,
+          "fr-alias": 1123,
+          "fr-title": 357,
+          "fr-topical": 76
+        },
+        "omitted": [],
+        "pairs": 156149,
+        "queries": 3181,
+        "share": {
+          "en-alias": 0.46148285002811473,
+          "en-title": 0.036448710739818466,
+          "en-topical": 0.009077034299943752,
+          "fr-alias": 0.45104024419632105,
+          "fr-title": 0.035846252711061136,
+          "fr-topical": 0.006104908024740935
+        },
+        "weighting": "query"
+      },
+      "weight": 1.0
+    }
+  },
+  "base_params": {
+    "allow_writing_files": false,
+    "bootstrap_type": "No",
+    "border_count": 64,
+    "l2_leaf_reg": 3.0,
+    "learning_rate": 0.09,
+    "random_seed": 4123,
+    "random_strength": 0.0,
+    "task_type": "CPU",
+    "thread_count": 1,
+    "verbose": false
+  },
+  "baseline": 0.33568706840117146,
+  "fit": {
+    "depth": 7,
+    "iterations": 256,
+    "lexical": 0.0,
+    "name": "depth7",
+    "objective": 0.43913534005070437,
+    "weight": 1.0,
+    "weighting": "query"
+  },
+  "model": {
+    "config.json": "6249f4965660bf8f98dc77c371e6ade189756eb8a7c1290551bc91e5a7f7e4fa",
+    "quorum.json": "bc63e7371fb5870464332b6fce5cfbd41d014b35da9bf31a3873095de9c2a4dd",
+    "ranker.json": "edc3bec37a552ce6d470a5974cb7da6e880c03cb7d1ed15c0bdda9a8319091e6"
+  },
+  "pair_weights": {
+    "cell": {
+      "candidates": 597880,
+      "groups": 9796,
+      "kinds": {
+        "en-alias": 4360,
+        "en-title": 1399,
+        "en-topical": 449,
+        "fr-alias": 4205,
+        "fr-title": 1411,
+        "fr-topical": 292
+      },
+      "omitted": [],
+      "pairs": 591173,
+      "queries": 12116,
+      "share": {
+        "en-alias": 0.34482758620688553,
+        "en-title": 0.08620689655172589,
+        "en-topical": 0.06896551724137934,
+        "fr-alias": 0.34482758620690507,
+        "fr-title": 0.08620689655172538,
+        "fr-topical": 0.06896551724137884
+      },
+      "weighting": "cell"
+    },
+    "query": {
+      "candidates": 597880,
+      "groups": 9796,
+      "kinds": {
+        "en-alias": 4360,
+        "en-title": 1399,
+        "en-topical": 449,
+        "fr-alias": 4205,
+        "fr-title": 1411,
+        "fr-topical": 292
+      },
+      "omitted": [],
+      "pairs": 591173,
+      "queries": 12116,
+      "share": {
+        "en-alias": 0.46305638454921033,
+        "en-title": 0.03714540607708402,
+        "en-topical": 0.009537262232229227,
+        "fr-alias": 0.44659451766730035,
+        "fr-title": 0.03746402285544356,
+        "fr-topical": 0.006202406618732573
+      },
+      "weighting": "query"
+    }
+  },
+  "pools": {
+    "train": {
+      "binary": "387773cbfd5acbd9b867e8a965288fc4c3a29a7d168a3e55eb2f50a74f9d591c",
+      "candidates": 749294,
+      "features_sha256": "609dcf6a1a4b32e988ca83d32e10618b00bf1a9270c0a82bfda81dbb81b93a30",
+      "ids_sha256": "6f25f8944e82161743073d2f030bd08970d15a9092230abbcf6a823772578633",
+      "manifest": "24576a94e61f620303dffa7512fed7f31c6928ad2049f0612640674b9e59d4f7",
+      "panel_sha256": "91beecf43925bb0b51a8da46e394c624620e30202c9c00c5861bf95bb849aad3",
+      "queries": 15189
+    },
+    "validation": {
+      "binary": "387773cbfd5acbd9b867e8a965288fc4c3a29a7d168a3e55eb2f50a74f9d591c",
+      "candidates": 158551,
+      "features_sha256": "715139155cc11674f8b66e6657c9b703abb53a3476bc83b5d477f8bc1192976c",
+      "ids_sha256": "5d4e5fbc7ebc79af7ebe4c6e9ce0c1773eabf5ada687688bd25d7c8576fd1d9a",
+      "manifest": "24576a94e61f620303dffa7512fed7f31c6928ad2049f0612640674b9e59d4f7",
+      "panel_sha256": "788275fbad53405fdb7b430ebe7a28b312d8293815c14facaa3a021282166bfb",
+      "queries": 3222
+    }
+  },
+  "selected": "depth7",
+  "supervision": {
+    "candidates": 597880,
+    "groups": 9796,
+    "kinds": {
+      "en-alias": 4360,
+      "en-title": 1399,
+      "en-topical": 449,
+      "fr-alias": 4205,
+      "fr-title": 1411,
+      "fr-topical": 292
+    },
+    "omitted": [],
+    "pairs": 591173,
+    "queries": 12116,
+    "share": {
+      "en-alias": 0.46305638454921033,
+      "en-title": 0.03714540607708402,
+      "en-topical": 0.009537262232229227,
+      "fr-alias": 0.44659451766730035,
+      "fr-title": 0.03746402285544356,
+      "fr-topical": 0.006202406618732573
+    },
+    "weighting": "query"
+  },
+  "validation_grid": [
+    {
+      "depth": 4,
+      "iterations": 64,
+      "lexical": 1.0,
+      "name": "depth4",
+      "objective": 0.38607384933307964,
+      "weight": 0.03,
+      "weighting": "query"
+    },
+    {
+      "depth": 4,
+      "iterations": 64,
+      "lexical": 1.0,
+      "name": "depth4",
+      "objective": 0.4069255278915254,
+      "weight": 0.1,
+      "weighting": "query"
+    },
+    {
+      "depth": 4,
+      "iterations": 64,
+      "lexical": 1.0,
+      "name": "depth4",
+      "objective": 0.4191273665329437,
+      "weight": 0.3,
+      "weighting": "query"
+    },
+    {
+      "depth": 4,
+      "iterations": 64,
+      "lexical": 1.0,
+      "name": "depth4",
+      "objective": 0.4244654451303243,
+      "weight": 1.0,
+      "weighting": "query"
+    },
+    {
+      "depth": 4,
+      "iterations": 64,
+      "lexical": 0.0,
+      "name": "depth4",
+      "objective": 0.4255940842754377,
+      "weight": 1.0,
+      "weighting": "query"
+    },
+    {
+      "depth": 6,
+      "iterations": 160,
+      "lexical": 1.0,
+      "name": "depth6",
+      "objective": 0.40018169388072533,
+      "weight": 0.03,
+      "weighting": "query"
+    },
+    {
+      "depth": 6,
+      "iterations": 160,
+      "lexical": 1.0,
+      "name": "depth6",
+      "objective": 0.4220891768863921,
+      "weight": 0.1,
+      "weighting": "query"
+    },
+    {
+      "depth": 6,
+      "iterations": 160,
+      "lexical": 1.0,
+      "name": "depth6",
+      "objective": 0.4325048585161497,
+      "weight": 0.3,
+      "weighting": "query"
+    },
+    {
+      "depth": 6,
+      "iterations": 160,
+      "lexical": 1.0,
+      "name": "depth6",
+      "objective": 0.43666829017028136,
+      "weight": 1.0,
+      "weighting": "query"
+    },
+    {
+      "depth": 6,
+      "iterations": 160,
+      "lexical": 0.0,
+      "name": "depth6",
+      "objective": 0.4371391147871143,
+      "weight": 1.0,
+      "weighting": "query"
+    },
+    {
+      "depth": 7,
+      "iterations": 256,
+      "lexical": 1.0,
+      "name": "depth7",
+      "objective": 0.40367328962288074,
+      "weight": 0.03,
+      "weighting": "query"
+    },
+    {
+      "depth": 7,
+      "iterations": 256,
+      "lexical": 1.0,
+      "name": "depth7",
+      "objective": 0.4272663012787582,
+      "weight": 0.1,
+      "weighting": "query"
+    },
+    {
+      "depth": 7,
+      "iterations": 256,
+      "lexical": 1.0,
+      "name": "depth7",
+      "objective": 0.4339014449230507,
+      "weight": 0.3,
+      "weighting": "query"
+    },
+    {
+      "depth": 7,
+      "iterations": 256,
+      "lexical": 1.0,
+      "name": "depth7",
+      "objective": 0.4379136616440311,
+      "weight": 1.0,
+      "weighting": "query"
+    },
+    {
+      "depth": 7,
+      "iterations": 256,
+      "lexical": 0.0,
+      "name": "depth7",
+      "objective": 0.43913534005070437,
+      "weight": 1.0,
+      "weighting": "query"
+    },
+    {
+      "depth": 4,
+      "iterations": 64,
+      "lexical": 1.0,
+      "name": "balanced4",
+      "objective": 0.38530854059340236,
+      "weight": 0.03,
+      "weighting": "cell"
+    },
+    {
+      "depth": 4,
+      "iterations": 64,
+      "lexical": 1.0,
+      "name": "balanced4",
+      "objective": 0.4052580718005695,
+      "weight": 0.1,
+      "weighting": "cell"
+    },
+    {
+      "depth": 4,
+      "iterations": 64,
+      "lexical": 1.0,
+      "name": "balanced4",
+      "objective": 0.4185324396450358,
+      "weight": 0.3,
+      "weighting": "cell"
+    },
+    {
+      "depth": 4,
+      "iterations": 64,
+      "lexical": 1.0,
+      "name": "balanced4",
+      "objective": 0.4211896239013631,
+      "weight": 1.0,
+      "weighting": "cell"
+    },
+    {
+      "depth": 4,
+      "iterations": 64,
+      "lexical": 0.0,
+      "name": "balanced4",
+      "objective": 0.4241149137734176,
+      "weight": 1.0,
+      "weighting": "cell"
+    },
+    {
+      "depth": 6,
+      "iterations": 160,
+      "lexical": 1.0,
+      "name": "balanced6",
+      "objective": 0.3939470454684517,
+      "weight": 0.03,
+      "weighting": "cell"
+    },
+    {
+      "depth": 6,
+      "iterations": 160,
+      "lexical": 1.0,
+      "name": "balanced6",
+      "objective": 0.41937681044715514,
+      "weight": 0.1,
+      "weighting": "cell"
+    },
+    {
+      "depth": 6,
+      "iterations": 160,
+      "lexical": 1.0,
+      "name": "balanced6",
+      "objective": 0.4273938305935776,
+      "weight": 0.3,
+      "weighting": "cell"
+    },
+    {
+      "depth": 6,
+      "iterations": 160,
+      "lexical": 1.0,
+      "name": "balanced6",
+      "objective": 0.4305259789428609,
+      "weight": 1.0,
+      "weighting": "cell"
+    },
+    {
+      "depth": 6,
+      "iterations": 160,
+      "lexical": 0.0,
+      "name": "balanced6",
+      "objective": 0.4323458683360872,
+      "weight": 1.0,
+      "weighting": "cell"
+    },
+    {
+      "depth": 7,
+      "iterations": 256,
+      "lexical": 1.0,
+      "name": "balanced7",
+      "objective": 0.3991482709670883,
+      "weight": 0.03,
+      "weighting": "cell"
+    },
+    {
+      "depth": 7,
+      "iterations": 256,
+      "lexical": 1.0,
+      "name": "balanced7",
+      "objective": 0.42213862106966704,
+      "weight": 0.1,
+      "weighting": "cell"
+    },
+    {
+      "depth": 7,
+      "iterations": 256,
+      "lexical": 1.0,
+      "name": "balanced7",
+      "objective": 0.43002330397656696,
+      "weight": 0.3,
+      "weighting": "cell"
+    },
+    {
+      "depth": 7,
+      "iterations": 256,
+      "lexical": 1.0,
+      "name": "balanced7",
+      "objective": 0.43027757865074057,
+      "weight": 1.0,
+      "weighting": "cell"
+    },
+    {
+      "depth": 7,
+      "iterations": 256,
+      "lexical": 0.0,
+      "name": "balanced7",
+      "objective": 0.43131995570666554,
+      "weight": 1.0,
+      "weighting": "cell"
+    }
+  ]
+}
