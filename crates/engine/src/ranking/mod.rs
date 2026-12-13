@@ -1,11 +1,13 @@
 //! Opt-in ranked retrieval over small, independently built snapshots.
 //! This module does not reinterpret Boolean postings as term frequencies.
 mod quorum;
+mod rerank;
 mod storage;
 mod trees;
 
 use crate::{Term, tokenizer};
 pub use quorum::{GATE_FEATURES, Quorum};
+pub use rerank::{FeatureRow, RERANK_FEATURES, RerankedHit, Reranker};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 pub use storage::{IndexStats, RankIndex};

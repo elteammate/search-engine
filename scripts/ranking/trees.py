@@ -32,11 +32,11 @@ def export(model, schema, dest):
         print(json.dumps(result, allow_nan=False, separators=(",", ":"), sort_keys=True), file=f)
 
 
-def verify(model, features, observed):
+def verify(model, features, observed, *, classifier=True):
     if not observed:
         raise ValueError("no margins to verify")
-    expected = model.predict(np.asarray(features, dtype=np.float32),
-                             prediction_type="RawFormulaVal", thread_count=1)
+    kwargs = {"prediction_type": "RawFormulaVal"} if classifier else {}
+    expected = model.predict(np.asarray(features, dtype=np.float32), thread_count=1, **kwargs)
     delta = float(np.max(np.abs(expected - observed)))
     if not np.isfinite(delta) or delta > 1e-9:
         raise ValueError(f"Rust and CatBoost disagree by {delta}")

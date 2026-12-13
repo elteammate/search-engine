@@ -345,3 +345,68 @@ fn boosted_gate_is_applied_before_ordering_and_never_becomes_a_rank_score() {
     fs::write(&file, model.to_string()).unwrap();
     assert!(Quorum::open(&file).is_err());
 }
+
+#[test]
+fn reranking_has_one_row_per_candidate_and_uses_no_pool_position_hints() {
+    use engine::ranking::{RERANK_FEATURES, Reranker};
+    let index = RankIndex::build(vec![
+        doc(1, "art blue", "red red x blue"),
+        doc(4, "red blue", "red"),
+        doc(5, "red", "red blue red"),
+        doc(7, "", "other"),
+    ])
+    .unwrap();
+    let config = Config::default();
+    let query = index.prepare("red red blue").unwrap();
+    let ids = [1, 4, 5, 7];
+    let rows = query.rerank_features(&config, &ids).unwrap();
+    assert_eq!(rows, query.rerank_features(&config, &[7, 5, 1, 4]).unwrap());
+    assert!(query.rerank_features(&config, &[1, 1]).is_err());
+    assert!(query.rerank_features(&config, &[1, 2]).is_err());
+    let column = |name| RERANK_FEATURES.iter().position(|&f| f == name).unwrap();
+    let value = |id, name| rows.iter().find(|r| r.id == id).unwrap().features[column(name)];
+    assert_eq!(value(7, "l1_score"), 0.);
+    assert_eq!(value(1, "title_hits"), 1.);
+    assert_eq!(value(1, "body_tf"), 3.);
+    assert_eq!(value(1, "position_body_pairs"), 0.5);
+    assert_eq!(value(1, "position_body_near"), 1.);
+    assert_eq!(value(1, "position_body_window"), 0.75);
+    assert_eq!(value(4, "position_body_near"), 0.);
+    assert_eq!(value(5, "position_body_window"), 1.);
+    assert!(
+        rows.iter()
+            .all(|r| r.features.iter().all(|v| v.is_finite()))
+    );
+    let temp = Temp(std::env::temp_dir().join(format!("l2-{}", std::process::id())));
+    fs::create_dir(&temp.0).unwrap();
+    let file = temp.0.join("ranker.json");
+    let model = serde_json::json!({
+        "schema": RERANK_FEATURES, "scale": 1., "bias": 0.,
+        "trees":[{"splits":[[column("position_body_window"), 0.8]], "leaves":[-1.,1.]}]
+    });
+    fs::write(&file, model.to_string()).unwrap();
+    let reranker = Reranker::open(&file).unwrap();
+    let ranked = reranker.rerank(&rows);
+    let blend = reranker.blend(&rows, 0.2).unwrap();
+    for hit in &blend {
+        close(
+            hit.score,
+            f64::from(value(hit.id, "l1_relative")) + 0.2 * hit.margin,
+        );
+    }
+    assert!(reranker.blend(&rows, f64::INFINITY).is_err());
+    assert!(blend.windows(2).all(|w| w[0].score >= w[1].score));
+    assert_eq!(
+        ranked.iter().map(|s| s.id).collect::<Vec<_>>(),
+        [5, 1, 4, 7]
+    );
+    assert!(
+        index
+            .prepare("")
+            .unwrap()
+            .rerank_features(&config, &ids)
+            .unwrap()
+            .iter()
+            .all(|r| r.features.iter().all(|v| v.is_finite()))
+    );
+}

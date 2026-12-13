@@ -1,5 +1,5 @@
 //! Offline JSONL driver for the same engine used by the ranked demo.
-use engine::ranking::{Config, GATE_FEATURES, Quorum, RankIndex};
+use engine::ranking::{Config, GATE_FEATURES, Quorum, RERANK_FEATURES, RankIndex, Reranker};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -19,9 +19,22 @@ struct Request {
     #[serde(default)]
     inspect: Vec<u32>,
     cuts: Option<Vec<f64>>,
+    #[serde(default)]
+    features: bool,
+    #[serde(default)]
+    rerank: bool,
+    blend: Option<f64>,
 }
 
-fn execute(index: &RankIndex, gate: Option<&Quorum>, req: Request) -> Result<Value, &'static str> {
+fn execute(
+    index: &RankIndex,
+    gate: Option<&Quorum>,
+    rerankers: &[Reranker],
+    req: Request,
+) -> Result<Value, &'static str> {
+    if (req.rerank || req.blend.is_some()) && rerankers.is_empty() {
+        return Err("missing reranker");
+    }
     let started = Instant::now();
     let query = index.prepare(&req.query)?;
     let prepare_ns = started.elapsed().as_nanos() as u64;
@@ -54,10 +67,45 @@ fn execute(index: &RankIndex, gate: Option<&Quorum>, req: Request) -> Result<Val
                     .collect::<Vec<_>>()
             );
         }
+        if req.features || req.rerank || req.blend.is_some() {
+            let ids: Vec<_> = ranked.hits.iter().map(|h| h.id).collect();
+            let start = Instant::now();
+            let rows = query.rerank_features(&config, &ids)?;
+            result["features_ns"] = json!(start.elapsed().as_nanos() as u64);
+            if req.features {
+                result["features"] = json!(rows);
+            }
+            if let Some(weight) = req.blend {
+                let start = Instant::now();
+                let scored = rerankers[0].blend(&rows, weight)?;
+                let elapsed = start.elapsed().as_nanos() as u64;
+                result["blended"] = json!({"elapsed_ns": elapsed,
+                    "ids": scored.iter().map(|h|h.id).collect::<Vec<_>>()});
+            }
+            if req.rerank {
+                let mut models = Vec::new();
+                for model in rerankers {
+                    let start = Instant::now();
+                    let scored = model.rerank(&rows);
+                    let elapsed = start.elapsed().as_nanos() as u64;
+                    let mut model = json!({"elapsed_ns": elapsed,
+                        "ids": scored.iter().map(|h|h.id).collect::<Vec<_>>()});
+                    if req.features || req.details {
+                        model["margins"] =
+                            json!(scored.iter().map(|h| h.margin).collect::<Vec<_>>());
+                    }
+                    models.push(model);
+                }
+                result["reranked"] = Value::Array(models);
+            }
+        }
         results.push(result);
     }
     let mut answer =
         json!({"distinct": query.distinct_terms(), "prepare_ns": prepare_ns, "results": results});
+    if req.features {
+        answer["schema"] = json!(RERANK_FEATURES);
+    }
     if !req.inspect.is_empty() {
         answer["gate_features"] = json!(GATE_FEATURES);
         answer["inspected"] = Value::Array(req.inspect.into_iter().filter_map(|id|{
@@ -86,11 +134,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             );
         }
         [action, path, options @ ..] if action == "batch" => {
-            let gate = match options {
-                [] => None,
-                [flag, file] if flag == "--gate" => Some(Quorum::open(file)?),
-                _ => return Err("expected --gate MODEL".into()),
-            };
+            let mut gate = None;
+            let mut rerankers = Vec::new();
+            for pair in options.chunks(2) {
+                match pair {
+                    [flag, file] if flag == "--gate" && gate.is_none() => {
+                        gate = Some(Quorum::open(file)?)
+                    }
+                    [flag, file] if flag == "--l2" => rerankers.push(Reranker::open(file)?),
+                    _ => return Err("expected --gate MODEL or --l2 MODEL".into()),
+                }
+            }
             let index = RankIndex::open(path)?;
             let mut out = io::BufWriter::new(io::stdout().lock());
             for line in io::stdin().lock().lines() {
@@ -98,7 +152,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let response = serde_json::from_str(&line)
                     .map_err(|e| e.to_string())
                     .and_then(|request| {
-                        execute(&index, gate.as_ref(), request).map_err(str::to_owned)
+                        execute(&index, gate.as_ref(), &rerankers, request).map_err(str::to_owned)
                     })
                     .unwrap_or_else(|message| json!({"error": message}));
                 writeln!(out, "{response}")?;
@@ -107,7 +161,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         _ => {
             return Err(
-                "usage: rank build DOCUMENTS.jsonl NEW_FILE | rank batch FILE [--gate MODEL] < REQUESTS.jsonl"
+                "usage: rank build DOCUMENTS.jsonl NEW_FILE | rank batch FILE [--gate MODEL] [--l2 MODEL] < REQUESTS.jsonl"
                     .into(),
             );
         }
