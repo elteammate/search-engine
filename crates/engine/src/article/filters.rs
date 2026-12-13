@@ -1,7 +1,7 @@
 //! Metadata predicates and lossless frequency prechecks. Only a contiguous
 //! token scan of the original field can accept or reject an exact phrase.
 use super::{
-    ArticleIndex, Page, Wiki, date,
+    ArticleIndex, Coordinates, Page, Wiki, date,
     reader::{Cursor, PostingList},
     search::{analyze_text, bad},
 };
@@ -87,6 +87,33 @@ impl Predicate {
 
     pub fn exact(&self) -> bool {
         !self.include.is_empty() || !self.exclude.is_empty()
+    }
+
+    /// Both clauses have the same scope. An occurrence of the required
+    /// phrase would itself satisfy the veto, even when the scope is Either.
+    pub fn contradictory(&self) -> bool {
+        !self.exclude.is_empty()
+            && self
+                .include
+                .windows(self.exclude.len())
+                .any(|w| w == self.exclude)
+    }
+
+    pub fn excluded_word(&self) -> Option<&Term> {
+        match self.exclude.as_slice() {
+            [word] => Some(word),
+            _ => None,
+        }
+    }
+
+    /// A single-word veto can use full per-field tf when the query already
+    /// decoded the word. No inference about phrases from capped positions.
+    pub fn veto(&self, hit: Coordinates) -> bool {
+        match self.field {
+            Scope::Title => hit.title.tf != 0,
+            Scope::Body => hit.body.tf != 0,
+            Scope::Either => true,
+        }
     }
 
     pub fn requirements(

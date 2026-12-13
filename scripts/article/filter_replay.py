@@ -26,6 +26,10 @@ def requests(kind):
 def run(args):
     seen, report = {}, []
     opts = ["--model", args.model] if args.model else []
+    # With L2, request the entire pool. If we requested ten results from
+    # a 50-candidate model, the other forty successful checks could look
+    # like failed predicates and inflate the backfill count.
+    cap = json.loads((args.model/"config.json").read_text())["candidate_budget"] if args.model else 10
     with args.out.open("x") as f, subprocess.Popen(
         [args.binary, "search", args.snapshot, *opts], text=True,
         stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -33,6 +37,7 @@ def run(args):
         for r in range(args.rounds):
             stats, counts = [], Counter()
             for lang, key, request in requests(args.kind):
+                request["limit"] = cap
                 request["ranking"] = "learned" if args.model else "early"
                 print(encode(request), file=cli.stdin, flush=True)
                 result = json.loads(cli.stdout.readline())
@@ -50,7 +55,10 @@ def run(args):
                 counts["hits"] += len(hits)
                 counts["forward_checked"] += row["forward_checked"]
                 counts["forward_reads"] += row.get("forward_reads", row["forward_checked"])
-                counts["backfilled"] += int(row["forward_checked"] > len(hits) and len(hits) == request["limit"])
+                if args.kind != "date":
+                    check(row["forward_checked"] >= len(hits), "unchecked result")
+                    counts["rejected"] += row["forward_checked"] - len(hits)
+                    counts["backfilled"] += int(row["forward_checked"] > cap and len(hits) == cap)
                 print(encode(row), file=f, flush=True)
                 stats.append(row)
             measures = {k: [percentile([s[k] for s in stats], p) for p in (.5, .95)]
@@ -58,7 +66,7 @@ def run(args):
             report.append(dict(n=len(stats), **counts, **measures))
         cli.stdin.close()
         check(cli.wait() == 0, "CLI failed")
-    print(json.dumps(dict(kind=args.kind, rounds=report, hashes=digest(*seen.values())), indent=2))
+    print(json.dumps(dict(kind=args.kind, cap=cap, rounds=report, hashes=digest(*seen.values())), indent=2))
 
 
 if __name__ == "__main__":

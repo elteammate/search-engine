@@ -1,0 +1,134 @@
+{
+  "order": [
+    "baseline",
+    "veto",
+    "veto",
+    "baseline"
+  ],
+  "hits_sha256": "b03cc84227fb0ae1fb1031785e4307d51c8165c2c0b3a64f736e0c467e3b6ff8",
+  "pilot": [
+    {
+      "total_ms": 207.012,
+      "forward_ms": 206.816,
+      "body_reads": [
+        83,
+        30,
+        27,
+        84
+      ],
+      "checked": [
+        84,
+        30,
+        29,
+        84
+      ],
+      "nonempty_hits": [
+        0,
+        0,
+        10,
+        0
+      ]
+    },
+    {
+      "total_ms": 5.684,
+      "forward_ms": 5.579,
+      "body_reads": [
+        0,
+        0,
+        10,
+        0
+      ],
+      "checked": [
+        0,
+        0,
+        10,
+        0
+      ],
+      "nonempty_hits": [
+        0,
+        0,
+        10,
+        0
+      ]
+    },
+    {
+      "total_ms": 5.634,
+      "forward_ms": 5.539,
+      "body_reads": [
+        0,
+        0,
+        10,
+        0
+      ],
+      "checked": [
+        0,
+        0,
+        10,
+        0
+      ],
+      "nonempty_hits": [
+        0,
+        0,
+        10,
+        0
+      ]
+    },
+    {
+      "total_ms": 203.034,
+      "forward_ms": 202.869,
+      "body_reads": [
+        83,
+        30,
+        27,
+        84
+      ],
+      "checked": [
+        84,
+        30,
+        29,
+        84
+      ],
+      "nonempty_hits": [
+        0,
+        0,
+        10,
+        0
+      ]
+    }
+  ],
+  "binary_sha256": {
+    "baseline": "a44d3ce6ed5d06089558a041dc356b4a0bea0b7dd64b57a0d57b0408bd2e83f5",
+    "veto": "cbb87d5c50a0ef6727e993803b67173d00aabae42e350d9ad1981c8c0f2e5fa8"
+  },
+  "queries": [
+    {
+      "query": "Einstein",
+      "filters": {
+        "exclude_phrase": "Einstein"
+      }
+    },
+    {
+      "query": "quantum mechanics",
+      "filters": {
+        "phrase": "quantum mechanics",
+        "exclude_phrase": "quantum",
+        "field": "body"
+      }
+    },
+    {
+      "query": "Nelson Mandela",
+      "filters": {
+        "exclude_phrase": "Mandela",
+        "field": "either"
+      }
+    },
+    {
+      "query": "Einstein",
+      "filters": {
+        "exclude_phrase": "Einstein",
+        "field": "body"
+      }
+    }
+  ],
+  "warm": true
+}

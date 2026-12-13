@@ -345,6 +345,12 @@ impl ArticleIndex {
         results: &mut Pool,
         stats: &mut Stats,
     ) -> io::Result<Vec<Scored>> {
+        if filter.contradictory() {
+            return Ok(Vec::new());
+        }
+        let veto = filter
+            .excluded_word()
+            .and_then(|t| q.words.iter().position(|w| &w.text == t));
         let required = filter.requirements(|t| {
             if let Some(word) = q.words.iter().find(|w| w.text == *t) {
                 Ok(word.list.clone())
@@ -423,6 +429,9 @@ impl ArticleIndex {
                         .ok_or_else(|| invalid("row beyond page count"))?;
                     if (matched as usize) < request.minimum_match
                         || !filter.meta(p)
+                        || veto.is_some_and(|i| {
+                            mask & (1 << i) != 0 && filter.veto(coords[offset * n + i])
+                        })
                         || !filter.possible(row, &mut checks)?
                     {
                         continue;

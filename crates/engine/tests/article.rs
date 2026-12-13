@@ -299,6 +299,30 @@ fn unified_top_k_inclusive_dates_and_uncapped_exact_backfill() {
     assert_eq!(title.stats.forward_reads, 0);
     // The title includes the desired phrase but the body vetoes it.
     assert!(ids(10, json!({"phrase":"red blue","exclude_phrase":"rocket"})).is_empty());
+    // The word veto is evaluated with the full tf for the relevant
+    // field. A query hit in just the other field does not disqualify it.
+    let vetoed = run(10, json!({"exclude_phrase":"ROCKET"}));
+    assert_eq!(vetoed.stats.forward_reads, 0);
+    assert_eq!(vetoed.stats.scored, 0);
+    assert!(vetoed.hits.is_empty());
+    assert_eq!(
+        ids(10, json!({"exclude_phrase":"rocket", "field":"title"})),
+        [99, 45]
+    );
+    let body = idx
+        .search(&query(json!({
+            "query":"RED", "filters":{"exclude_phrase":"red","field":"body"}
+        })))
+        .unwrap();
+    assert_eq!(body.stats.forward_reads, 2);
+    assert_eq!(body.hits.iter().map(|h| h.id).collect::<Vec<_>>(), [50, 99]);
+    let contradiction = run(
+        10,
+        json!({"phrase":"blue RED blue","exclude_phrase":"red, blue"}),
+    );
+    assert!(contradiction.hits.is_empty());
+    assert_eq!(contradiction.stats.scored, 0);
+    assert_eq!(contradiction.stats.forward_reads, 0);
     assert_eq!(
         ids(
             10,

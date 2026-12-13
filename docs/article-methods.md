@@ -126,8 +126,11 @@ match in either eligible field excludes the page. Wikitext, including
 template and reference words, participates just as in the original store.
 
 The engine applies wiki and date predicates at the row and prechecks all
-required word counts in the same field. These checks can only disqualify
-impossible matches. With exact clauses, a heap retains the possible articles
+required word counts in the same field. It rejects a required phrase that
+contains the entire excluded phrase. If the exclusion is one query word,
+its full frequency in the relevant field can veto a page immediately.
+These checks can only disqualify impossible matches. With exact clauses,
+a heap retains the possible articles
 in score order. Only a full forward-field token check can admit a page.
 The page directory stores complete original titles. A title-only filter
 checks the tokens there, avoiding a second read of the compressed body.
