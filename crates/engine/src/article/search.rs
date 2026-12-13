@@ -452,7 +452,9 @@ impl<'a> Scorer<'a> {
 
     /// The same admission counter, row bound, floating addition order and
     /// tie-breaking heap for the exhaustive and block-at-a-time traversals.
-    #[inline]
+    // The full-list loop still hits this for every admitted row, even
+    // when the row bound immediately rules it out.
+    #[inline(always)]
     pub fn admit(&self, doc: Match<'_>, results: &mut Pool, stats: &mut Stats) {
         let Match {
             row,
