@@ -49,17 +49,47 @@ function working(value) {
   for (const button of document.querySelectorAll('.samples button')) button.disabled = !ready || running;
 }
 
+function minimumVisibility() {
+  const custom = get('gate').value === 'custom';
+  get('minimum-row').hidden = get('minimum').disabled = !custom;
+}
+get('gate').addEventListener('change', minimumVisibility);
+
 function request() {
   const opt = id => get(id).value.trim() || undefined;
+  const custom = get('gate').value === 'custom';
   return {
     query: get('query').value.trim(), limit,
-    ranking: get('ranker').value, quorum: get('gate').value,
+    ranking: get('ranker').value, quorum: custom ? 'fixed' : get('gate').value,
+    minimum_match: custom ? get('minimum').valueAsNumber : undefined,
     filters: {
       wiki: opt('wiki'), edited_from: opt('from'), edited_to: opt('to'),
       include_missing_dates: get('undated').checked,
       phrase: opt('phrase'), exclude_phrase: opt('exclude'), field: get('field').value,
     },
   };
+}
+
+function appliedOptions(input, minimum) {
+  const f = input.filters;
+  const labels = [];
+  if (f.wiki) labels.push(f.wiki === 'enwiki' ? 'English' : 'Français');
+  const start = f.edited_from;
+  const end = f.edited_to;
+  if (start && end) labels.push(start === end ? 'Edited ' + start : 'Edited ' + start + ' to ' + end);
+  else if (start) labels.push('Edited from ' + start);
+  else if (end) labels.push('Edited through ' + end);
+  if ((start || end) && f.include_missing_dates) labels.push('Including undated pages');
+  const field = {title:'Title', body:'Body', either:'Title or body'}[f.field];
+  if (f.phrase) labels.push(field + ' includes “' + f.phrase + '”');
+  if (f.exclude_phrase) {
+    const scope = f.field === 'either' ? 'Neither field includes ' : field + ' excludes ';
+    labels.push(scope + '“' + f.exclude_phrase + '”');
+  }
+  if (input.quorum !== 'fixed' || input.minimum_match) {
+    labels.push('At least ' + minimum + (minimum === 1 ? ' word' : ' words'));
+  }
+  return labels.join(' · ');
 }
 
 function details() {
@@ -95,9 +125,10 @@ function render() {
   const query = '“' + submitted.query + '”';
   const count = data.hits.length;
   const top = count === limit ? 'the top ' + count : count;
-  get('summary').textContent = count
-    ? (first + 1) + '–' + (first + list.length) + ' of ' + top + ' for ' + query
-    : 'Try fewer words or relax the filters for ' + query + '.';
+  const shown = count === 1 ? '1 result' : (first + 1) + '–' + (first + list.length) + ' of ' + top;
+  get('summary').textContent = count ? shown + ' for ' + query : 'Try fewer words or relax the filters for ' + query + '.';
+  get('applied').textContent = submitted.options;
+  get('applied').hidden = !submitted.options;
   get('hits').start = first + 1;
   get('hits').replaceChildren(...list.map(hit => {
     const item = document.createElement('li');
@@ -109,7 +140,7 @@ function render() {
     row.append(
       element('span', title.lang.toUpperCase(), 'lang ' + hit.wiki),
       element('span', hit.edited_on ? 'Edited ' + hit.edited_on : 'Edit date unknown'),
-      element('span', hit.matched_words + ' of ' + data.terms.length + ' words'),
+      element('span', hit.matched_words + ' of ' + data.terms.length + (data.terms.length === 1 ? ' word' : ' words')),
       source,
     );
     item.append(title, row);
@@ -134,6 +165,11 @@ async function run() {
     get('query').focus();
     return error('Enter a search query.');
   }
+  if (!get('minimum').checkValidity()) {
+    controls.open = true;
+    get('minimum').reportValidity();
+    return;
+  }
   if (input.filters.edited_from && input.filters.edited_to &&
       input.filters.edited_from > input.filters.edited_to) {
     controls.open = true;
@@ -156,7 +192,7 @@ async function run() {
     if (!response.ok) throw new Error(result.error || 'Search failed.');
     data = result;
     page = 0;
-    submitted = {query:input.query, rank};
+    submitted = {query:input.query, rank, options:appliedOptions(input, result.stats.minimum_match)};
     history.replaceState(null,'','/?' + params.toString());
     document.title = submitted.query + ' · Article search';
     if (compact.matches) controls.open = false;
@@ -182,6 +218,7 @@ get('next').addEventListener('click', () => {page++; render();});
 get('clear').addEventListener('click', () => {
   const query = get('query').value;
   form.reset();
+  minimumVisibility();
   get('query').value = query;
   get('ranker').value = defaultOrder;
   error('');
@@ -216,6 +253,7 @@ async function init() {
     if (el.type === 'checkbox') el.checked = val === 'on';
     else if (!el.options || [...el.options].some(o => o.value === val)) el.value = val;
   }
+  minimumVisibility();
   ready = true;
   working(false);
   if (get('query').value) await run();

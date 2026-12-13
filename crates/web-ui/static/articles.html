@@ -79,7 +79,12 @@
               <select id="gate" name="quorum">
                 <option value="fixed">At least one</option>
                 <option value="half">At least half</option>
+                <option value="custom">Choose a minimum</option>
               </select>
+              <div id="minimum-row" hidden>
+                <label for="minimum">Minimum distinct words</label>
+                <input type="number" id="minimum" name="minimum_match" min="1" max="24" value="2" required disabled>
+              </div>
             </fieldset>
             <button id="apply" class="primary" disabled>Apply options</button>
           </div>
@@ -110,6 +115,7 @@
               <span id="duration"></span>
             </div>
             <p id="summary"></p>
+            <p id="applied" hidden></p>
             <ol id="hits"></ol>
             <nav aria-label="Results pages" hidden>
               <button type="button" id="prev">Previous</button>

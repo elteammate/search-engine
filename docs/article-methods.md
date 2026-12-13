@@ -106,6 +106,10 @@ from the collection still count toward the minimum. Use `quorum=half` to
 require the ceiling of half the distinct words, `adaptive` with the model,
 or `fixed` to supply an explicit `minimum_match`. Unknown fields, malformed
 dates, impossible minima and reversed ranges are errors.
+The browser's **Choose a minimum** option sends the fixed policy with an
+integer threshold. Applied options remain visible in the results summary,
+including when narrow screens collapse the form. The URL restores a search
+on reload. Use **Reset** then **Search** to keep the query and clear filters.
 
 Date bounds are inclusive calendar days in UTC, taken from the latest
 revision timestamp stored in the dump. They do not represent creation,
