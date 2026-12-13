@@ -75,7 +75,8 @@ def fixture(web, binary, root):
     for lang in ("en", "fr"):
         for kind, mass in fit.TYPE_MASS.items():
             np.testing.assert_allclose(shares[lang+"-"+kind], mass/(2*sum(fit.TYPE_MASS.values())))
-    verify(binary, panels, output, work, model, snap)
+    fit.fit(panels, output, root/"repeat-fit", root/"repeat-model")
+    verify(binary, panels, output, work, model, snap, root/"repeat-fit")
     for f in ("links.jsonl", "passages.jsonl", "alignment.json", "topics.jsonl"):
         (panels/f).write_text("")
     args.split, args.freeze = "test", frozen

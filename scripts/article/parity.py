@@ -3,14 +3,15 @@ import argparse
 import json
 from pathlib import Path
 import subprocess
+from tempfile import TemporaryDirectory
 
 import catboost as cb
 import numpy as np
 
 from collection import check, encode
 from experiment import Pools
-from fit import save
-from retrieve import model_files
+from fit import ABLATIONS, export, save, variants
+from retrieve import checksum, model_files
 
 
 def models(work):
@@ -20,7 +21,32 @@ def models(work):
             cb.CatBoostRegressor().load_model(str(work / ("gate-" + gate["name"] + ".cbm"))))
 
 
-def verify(binary, panels, output, work, model, snapshot=None):
+def repeat_fit(before, after):
+    """Compare the numeric models independently of native timestamps and run IDs."""
+    for name in ("gate-grid.json", "gate-selection.json"):
+        check(checksum(before/name) == checksum(after/name), "quorum selection drift")
+    reports = []
+    for root in (before, after):
+        report = json.loads((root/"selection.json").read_text())
+        for pool in report["pools"].values():
+            del pool["binary"]
+        reports.append(report)
+    check(reports[0] == reports[1], "fit inputs or validation results changed")
+    hashes = {}
+    for name in ["gate-mean", "gate-lower", *variants(), *ABLATIONS]:
+        factory = cb.CatBoostRegressor if name.startswith("gate-") else cb.CatBoostRanker
+        with TemporaryDirectory() as directory:
+            for i, root in enumerate((before, after)):
+                native = factory().load_model(str(root / f"{name}.cbm"))
+                dest = Path(directory)/str(i)
+                export(native, native.feature_names_, dest)
+                digest = checksum(dest)
+                check(hashes.setdefault(name, digest) == digest,
+                      f"different parameters for {name}")
+    return hashes
+
+
+def verify(binary, panels, output, work, model, snapshot=None, reference=None):
     val = Pools(panels, output, "validation")
     trees, quorum = models(work)
     check(model_files(model) == json.loads((work / "selection.json").read_text())["model"],
@@ -57,6 +83,8 @@ def verify(binary, panels, output, work, model, snapshot=None):
             ids = [h["id"] for h in json.loads(line)["hits"]]
             check(ids == [doc for doc in val.ids[i, order[i]] if doc], "online and offline orders differ")
         info["online_top50_orders"] = len(subset)
+    if reference:
+        info["replicated_numeric_models_sha256"] = repeat_fit(reference, work)
     save(work / "parity.json", info)
     print(encode(info))
 
@@ -66,5 +94,6 @@ if __name__ == "__main__":
     for key in ("binary", "panels", "output", "work", "model"):
         parser.add_argument(key, type=Path)
     parser.add_argument("--snapshot", type=Path)
+    parser.add_argument("--reference", type=Path, help="another fit on a separately collected pool")
     args = parser.parse_args()
-    verify(args.binary, args.panels, args.output, args.work, args.model, args.snapshot)
+    verify(args.binary, args.panels, args.output, args.work, args.model, args.snapshot, args.reference)

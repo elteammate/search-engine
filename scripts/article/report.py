@@ -86,6 +86,17 @@ def render(report):
               ([s, *[num(quality[m][s]["r50"]) for m in ("bm25", "fields", "early")],
                 num(quality["early"][s]["r10"]), num(quality["learned"][s]["r10"]),
                 num(quality["learned"][s]["rr10"])] for s in CELLS)),
+        "### Where known targets fall out",
+        "Each query counts once. No overlap means no known target shares a query word. "
+        "Outside pool means a target shares a word but none reached the early top 50. "
+        "The remaining columns require at least one target in that pool and count "
+        "whether either order places a target in the top ten. Missing judgments "
+        "can make observed coverage look low.",
+        table(("Slice", "No overlap", "Outside pool", "Neither at 10", "Reranker only",
+               "Early only", "Both at 10"),
+              ([s, *[num(report["miss_counts"][s][m],0) for m in
+                  ("no_overlap","outside_pool","below_both","promoted","demoted","both")]]
+               for s in (*CELLS, "all"))),
         "## Paired differences",
         "Each cell shows the first method minus the second and a 95% percentile interval. "
         f"Resampling uses {num(report['replicates'],0)} paired draws of connected groups "
@@ -100,6 +111,10 @@ def render(report):
         table(("Slice", "Reranked vs early nDCG@10", "Δ RR@10", "Δ R@10"),
               ([s, *[change(paired[s]["learned-early."+m]) for m in ("ndcg10","rr10","r10")]]
                for s in (*CELLS, "alias", "topical", "title", "all"))),
+        table(("Slice", "Fields vs merged Δ R@50", "Early vs fields Δ R@50",
+               "Reranked vs merged Δ nDCG@10"),
+              ([s, *[change(paired[s][m]) for m in
+                  ("fields-bm25.r50", "early-fields.r50", "learned-bm25.ndcg10")]] for s in CELLS)),
         table(("Full fit vs control", "Primary Δ nDCG@10", "Alias Δ", "Topical Δ"),
               ([NAMES[m], *[change(paired[s]["learned-"+m+".ndcg10"])
                             for s in ("primary","alias","topical")]]

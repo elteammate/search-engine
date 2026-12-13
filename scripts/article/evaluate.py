@@ -118,6 +118,23 @@ def by_length(pool, admission):
     return out
 
 
+def miss_counts(pool, reranked):
+    """Account for every question once, keeping all misses in the denominator."""
+    overlap = np.array([max(probes) > 0 for probes in pool.probes])
+    present = pool.positive.any(axis=1)
+    early = pool.positive[:, :10].any(axis=1)
+    learned = reranked.positive[:, :10].any(axis=1)
+    check(np.all(~present | overlap), "positive in pool without word overlap")
+    check(np.array_equal(pool.positive.sum(axis=1), reranked.positive.sum(axis=1)),
+          "positive count changed after reranking")
+    states = dict(no_overlap=~overlap, outside_pool=overlap & ~present,
+                  below_both=present & ~early & ~learned, promoted=~early & learned,
+                  demoted=early & ~learned, both=early & learned)
+    check(np.all(sum(states.values()) == 1), "incomplete failure accounting")
+    return {key: {state: int((mask & rows).sum()) for state, rows in states.items()}
+            for key, mask in slices(pool.tasks).items()}
+
+
 def compare(pool, modes, admission, work, include_online=True):
     meta = json.loads((work / "selection.json").read_text())
     fit = meta["fit"]
@@ -182,7 +199,7 @@ def assess(panels, output, work, split, dest, freeze):
                   pool=pool.fingerprint(), online_ids_sha256={k:v.id_hash() for k,v in observed.items()},
                   quality={k:summary(tasks,v) for k,v in quality.items()},
                   gates={k:summary(tasks,v) for k,v in gates.items()},
-                  by_length=by_length(pool, gates),
+                  by_length=by_length(pool, gates), miss_counts=miss_counts(pool, observed["learned"]),
                   timing_ms={k:{s:np.quantile(v.times[mask],[.5,.95]).tolist()
                                 for s,mask in slices(tasks).items() if mask.any()}
                              for k,v in dict(observed, pool=pool).items()},
