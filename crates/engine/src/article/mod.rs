@@ -1,5 +1,6 @@
 //! A sidecar for ranked retrieval of whole articles from a shared v5 document store.
 //! No Boolean postings or v1 passage artifacts are opened by the builder.
+mod blocks;
 mod build;
 mod coordinate;
 mod date;
@@ -20,6 +21,7 @@ mod snapshot;
 #[path = "../ranking/trees.rs"]
 mod trees;
 
+pub use blocks::BlockInfo;
 pub use build::{BuildOptions, BuildReport, build};
 pub use coordinate::{Coordinates, Field, POSITION_CAP};
 pub use features::{ARTICLE_FEATURES, Candidate, CandidatePool, QUORUM_FEATURES};

@@ -682,3 +682,51 @@ fn full_mask_bound_preserves_top_k_admissions_and_all_ties() {
         }
     }
 }
+
+#[test]
+fn block_directory_is_optional_checksummed_and_bound_to_the_open_segments() {
+    let root = Fixture::new("block-store");
+    let original = root.index((1..=131).map(|i| {
+        let wiki = if i % 3 == 0 { "frwiki" } else { "enwiki" };
+        let text = if (65..=128).contains(&i) {
+            "ici"
+        } else {
+            "ici là"
+        };
+        record(3 * i, wiki, i.into(), "Ici", text, None)
+    }));
+    let dest = root.0.join("snapshot");
+    build(&original, &dest, &options()).unwrap();
+    let path = root.0.join("blocks");
+    let mut index = ArticleIndex::open(&dest).unwrap();
+    let request = query(json!({"query":"ici là"}));
+    let expected = index.search(&request).unwrap().hits;
+    let info = index.build_blocks(&path).unwrap();
+    assert_eq!(info.terms, 2);
+    assert_eq!(info.postings, 131 + 67);
+    assert_eq!(info.table_bytes, 2 * 3 * 24);
+    let bytes = fs::read(&path).unwrap();
+    assert!(index.build_blocks(&path).is_err());
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    let loaded = index.enable_blocks(&path).unwrap();
+    assert_eq!(loaded.original_payload_bytes, info.original_payload_bytes);
+    let damaged = root.0.join("damaged");
+    let mut wrong = bytes.clone();
+    *wrong.last_mut().unwrap() ^= 0x80;
+    for payload in [&bytes[..bytes.len() / 2], &wrong[..], b"ARTBLK00"] {
+        fs::write(&damaged, payload).unwrap();
+        assert!(index.enable_blocks(&damaged).is_err());
+    }
+    // A second generation with exactly the same documents and term spans.
+    let other = root.0.join("other");
+    build(&original, &other, &options()).unwrap();
+    let mut replacement = ArticleIndex::open(&other).unwrap();
+    assert!(replacement.enable_blocks(&path).is_err());
+    for engine in [&index, &replacement] {
+        let actual = engine.search(&request).unwrap();
+        assert_eq!(
+            serde_json::to_value(actual.hits).unwrap(),
+            serde_json::to_value(&expected).unwrap()
+        );
+    }
+}

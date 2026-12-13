@@ -37,6 +37,10 @@ fn word(bytes: &[u8], offset: usize) -> u32 {
 }
 
 impl PostingList {
+    pub fn payload_bytes(&self) -> usize {
+        self.payload.len()
+    }
+
     fn header(&mut self, header: &[u8], rows: u32) -> io::Result<usize> {
         let size = word(header, 0) as usize;
         self.df = word(header, 4);
@@ -127,6 +131,10 @@ pub(super) struct Cursor<'a> {
 }
 
 impl Cursor<'_> {
+    pub fn byte_offset(&self) -> usize {
+        self.list.payload.len() - self.data.len()
+    }
+
     pub fn count_before(&mut self, row: u32) -> io::Result<u32> {
         Ok(if self.seek(row)? {
             self.count - 1

@@ -198,7 +198,8 @@ pub struct ArticleIndex {
     pub(super) info: Info,
     pub(super) pages: Vec<Page>,
     pub(super) english_first: bool,
-    parts: Vec<Part>,
+    pub(super) parts: Vec<Part>,
+    pub(super) blocks: Option<super::blocks::Directory>,
     docs: Documents,
 }
 
@@ -249,6 +250,7 @@ impl ArticleIndex {
             info,
             pages,
             parts,
+            blocks: None,
             docs,
         })
     }

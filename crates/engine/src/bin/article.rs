@@ -16,6 +16,8 @@ article build V5_INDEX SNAPSHOT [--workers 2] [--run-mib 192] [--pilot 0]
               [--budget-gib 160] [--reserve-gib 64] [--runs-only]
               [--stop-after N] [--stop-segments N]
 article check SNAPSHOT [--deep] [--samples N]
+article build-blocks SNAPSHOT NEW_FILE
+article check-blocks SNAPSHOT FILE
 article search SNAPSHOT [--model DIR]  # one JSON request per line
 article predict DIR           # raw model margins for numeric rows
 article schema                # ordered numeric feature names
@@ -85,6 +87,25 @@ fn driver() -> io::Result<()> {
             }
             let report = build(Path::new(&path), Path::new(&dest), &opts)?;
             println!("{}", json!(report));
+        }
+        "build-blocks" | "check-blocks" => {
+            let file = args.next().ok_or_else(|| bad(HELP))?;
+            if args.next().is_some() {
+                return Err(bad(HELP));
+            }
+            let t = Instant::now();
+            let mut idx = ArticleIndex::open(Path::new(&path))?;
+            let opened = t.elapsed().as_secs_f64();
+            let info = if action == "build-blocks" {
+                idx.build_blocks(Path::new(&file))?
+            } else {
+                idx.enable_blocks(Path::new(&file))?
+            };
+            println!(
+                "{}",
+                json!({"info":info, "open_seconds":opened,
+                                 "blocks_seconds":t.elapsed().as_secs_f64()-opened})
+            );
         }
         "check" => {
             let mut samples = 0;
