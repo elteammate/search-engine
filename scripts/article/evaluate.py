@@ -101,6 +101,23 @@ def assess_gates(pool, models, observed):
     return values
 
 
+def by_length(pool, admission):
+    """Expose the often large share for which a quorum cannot change admission."""
+    out = {}
+    for lo, hi in ((1, 1), (2, 2), (3, 5), (6, 24)):
+        mask = (lo <= pool.terms) & (pool.terms <= hi)
+        if not mask.any():
+            continue
+        key = str(lo) if lo == hi else f"{lo}–{hi}"
+        row = dict(queries=int(mask.sum()))
+        for mode, scores in admission.items():
+            changed = scores["min_words"] != admission["half"]["min_words"]
+            row[mode] = dict(changed_from_half=int(changed[mask].sum()),
+                             **{m:finite_mean(v, mask) for m,v in scores.items()})
+        out[key] = row
+    return out
+
+
 def compare(pool, modes, admission, work, include_online=True):
     meta = json.loads((work / "selection.json").read_text())
     fit = meta["fit"]
@@ -161,6 +178,7 @@ def assess(panels, output, work, split, dest, freeze):
                   pool=pool.fingerprint(), online_ids_sha256={k:v.id_hash() for k,v in observed.items()},
                   quality={k:summary(tasks,v) for k,v in quality.items()},
                   gates={k:summary(tasks,v) for k,v in gates.items()},
+                  by_length=by_length(pool, gates),
                   timing_ms={k:{s:np.quantile(v.times[mask],[.5,.95]).tolist()
                                 for s,mask in slices(tasks).items() if mask.any()}
                              for k,v in dict(observed, pool=pool).items()},

@@ -1,5 +1,6 @@
 """Tiny deterministic plumbing check. No quality claim, real dump or network."""
 import argparse
+import json
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -11,6 +12,7 @@ import fit
 from experiment import relevance
 from freeze import build_freeze
 from parity import verify
+from report import render
 from retrieve import checksum, run
 
 
@@ -81,7 +83,9 @@ def fixture(web, binary, root):
         args.model = model if mode in ("adaptive", "learned") else None
         run(args)
     evaluate.assess(panels, output, work, "test", root/"report.json", frozen)
-    check((root/"report.json").stat().st_size > 0, "missing report")
+    data = json.loads((root/"report.json").read_text())
+    check("Reranked vs early" in render(data), "missing comparison")
+    check(data["pool"]["queries"] == splits["test"]["rows"], "incomplete replay")
 
 
 if __name__ == "__main__":
