@@ -172,6 +172,28 @@ boundary or failure cases. Ranks are one-based.
 | Canterbury's → EN 3988621, Canterbury cricket team | .600190 | 0 / 1 | No overlap even with any-word search |
 | Euro espoirs → FR 567201, Championnat d'Europe de football espoirs | 1.281379 | 1 / 1 | Admitted, outside 50 |
 
+### A decision with a small margin
+
+For **Version large du SXGA+** the French target contains `large` and
+`sxga`. The gate asks for three distinct words. With four requested
+words the change from two to three occurs at a raw prediction of about
+.955. The four largest active products illustrate why cancellations
+matter. As above, `I` is the sum of IDFs and `F` the sum of DF fractions.
+
+| Condition | Queries / groups | This query | Validation mean |
+|---|---:|---:|---:|
+| I > 14.5641212 and F > .000002940714 | 928 / 827 | +.064836 | +.018674 |
+| I > 14.5641212 | 940 / 837 | −.063374 | −.018489 |
+| I > 15.2045107 and F > .000002940714 | 838 / 753 | +.049132 | +.012779 |
+| I > 15.2045107 | 847 / 761 | −.045133 | −.011865 |
+
+Using the unrounded coefficients, these four add **+.005462**. The
+other 289 active products add +.023831. Together with the .927254
+intercept that gives .956547, or 2.506187 words after calibration.
+Omitting just these four with everything else fixed gives 2.484340 and
+the page would pass. This calculation describes one prediction. Changing
+the query itself could change many other products and the overlap.
+
 ## Reproduce locally
 
 Run at the repository root with the **numeric environment only** from
