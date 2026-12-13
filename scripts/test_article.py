@@ -1,12 +1,14 @@
 """Local article evaluation tests. No network, dump or numerical stack needed."""
 from collections import Counter
 import json
+from math import log2
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
 import unittest
 
 sys.path.insert(0, str(Path(__file__).parent / "article"))
+from check_scores import scores
 from collection import canonical, digest
 from entities import describe, questions
 from evidence import audit, clean_wikitext, locate
@@ -16,6 +18,17 @@ from replay import panel
 
 
 class Evidence(unittest.TestCase):
+    def test_rust_recount_includes_misses_and_rejects_duplicates(self):
+        gold = [2, 11, 51]
+        values = scores(list(range(1, 51)), gold)
+        self.assertAlmostEqual(values["ndcg10"], (1/log2(3)) / (1+1/log2(3)+.5))
+        self.assertEqual((values["rr10"], values["r10"], values["r50"]), (.5, 1/3, 2/3))
+        self.assertEqual(sum(scores([], gold).values()), 0.)
+        with self.assertRaises(ValueError):
+            scores([2, 2], gold)
+        with self.assertRaises(ValueError):
+            scores([2], [2, 2])
+
     def test_timing_aliases_only_use_distinct_training_groups(self):
         rows = [dict(group=i, lang=lang, kind=kind, qid=f"{lang}-{i}")
                 for lang in ("en", "fr") for i in range(6) for kind in ("alias", "title")]
