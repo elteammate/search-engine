@@ -13,6 +13,7 @@ article build V5_INDEX SNAPSHOT [--workers 2] [--run-mib 192] [--pilot 0]
               [--budget-gib 160] [--reserve-gib 64] [--runs-only]
               [--stop-after N] [--stop-segments N]
 article check SNAPSHOT [--deep] [--samples N]
+article search SNAPSHOT       # one JSON request per line
 article coords SNAPSHOT DOCUMENT_ID WORD
 article documents SNAPSHOT    # one original document ID per line";
 
@@ -93,6 +94,18 @@ fn driver() -> io::Result<()> {
                 "{}",
                 json!({"page":page,"edited_on":page.edited_on(),"term":term,"coordinates":idx.coordinates(id,&term)?})
             );
+        }
+        "search" if args.peek().is_none() => {
+            let idx = ArticleIndex::open(Path::new(&path))?;
+            let mut out = io::BufWriter::new(io::stdout().lock());
+            for (i, line) in io::stdin().lock().lines().enumerate() {
+                let request = serde_json::from_str(&line?)
+                    .map_err(|e| bad(format!("request {}: {e}", i + 1)))?;
+                let result = idx.search(&request)?;
+                serde_json::to_writer(&mut out, &result)?;
+                writeln!(out)?;
+                out.flush()?;
+            }
         }
         "documents" if args.peek().is_none() => {
             let idx = ArticleIndex::open(Path::new(&path))?;

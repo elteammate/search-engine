@@ -196,3 +196,177 @@ fn rejects_foreign_directories_and_incompatible_data() {
     fs::write(original.join("manifest.json"), "{}").unwrap();
     assert!(ArticleIndex::open(&dest).is_err());
 }
+
+fn query(data: serde_json::Value) -> engine::article::SearchRequest {
+    serde_json::from_value(data).unwrap()
+}
+
+#[test]
+fn unified_top_k_inclusive_dates_and_uncapped_exact_backfill() {
+    let root = Fixture::new("search");
+    let original = root.index([
+        record(
+            7,
+            "enwiki",
+            44,
+            "Rocket rocket",
+            "rocket red separated blue rocket",
+            Some("2023-12-31T23:59:59Z"),
+        ),
+        record(
+            8,
+            "frwiki",
+            44,
+            "Rocket rocket",
+            "rocket red separated blue rocket",
+            Some("2024-01-01T00:00:00Z"),
+        ),
+        record(
+            20,
+            "frwiki",
+            24,
+            "Rocket",
+            "red x red x red x blue blue blue red blue rocket",
+            Some("2024-02-29T23:59:59Z"),
+        ),
+        record(45, "enwiki", 25, "Lower", "rocket blue red blue", None),
+        record(
+            50,
+            "enwiki",
+            26,
+            "Rocket red",
+            "blue rocket",
+            Some("2024-03-01T00:00:00Z"),
+        ),
+        record(
+            99,
+            "enwiki",
+            27,
+            "Red blue",
+            "rocket",
+            Some("2024-03-02T00:00:00Z"),
+        ),
+    ]);
+    let dest = root.0.join("v2");
+    build(&original, &dest, &options()).unwrap();
+    let idx = ArticleIndex::open(&dest).unwrap();
+    let run = |n, filters| {
+        idx.search(&query(
+            json!({"query":"ROCKET","limit":n,"filters":filters}),
+        ))
+        .unwrap()
+    };
+    let ids = |n, filters| {
+        run(n, filters)
+            .hits
+            .into_iter()
+            .map(|h| h.id)
+            .collect::<Vec<_>>()
+    };
+    let first = run(2, json!({}));
+    assert_eq!(first.hits.iter().map(|h| h.id).collect::<Vec<_>>(), [7, 8]);
+    assert_eq!(first.hits[0].source_page_id, first.hits[1].source_page_id);
+    assert_ne!(first.hits[0].wiki, first.hits[1].wiki);
+    assert_eq!(first.hits[0].score, first.hits[1].score);
+    assert_eq!(ids(10, json!({"wiki":"frwiki"})), [8, 20]);
+    assert_eq!(
+        ids(
+            10,
+            json!({"edited_from":"2024-01-01","edited_to":"2024-02-29"})
+        ),
+        [8, 20]
+    );
+    assert_eq!(
+        ids(
+            10,
+            json!({"edited_from":"2024-01-01","edited_to":"2024-02-29","include_missing_dates":true})
+        ),
+        [8, 20, 45]
+    );
+    assert_eq!(ids(10, json!({"edited_to":"2023-12-31"})), [7]);
+    assert_eq!(ids(10, json!({"edited_from":"2024-03-02"})), [99]);
+    assert_eq!(ids(10, json!({})).len(), 6);
+    let filtered = run(2, json!({"phrase":"red BLUE","field":"body"}));
+    assert_eq!(
+        filtered.hits.iter().map(|h| h.id).collect::<Vec<_>>(),
+        [20, 45]
+    );
+    assert_eq!(filtered.stats.forward_checked, 4);
+    assert_eq!(ids(10, json!({"phrase":"red blue","field":"title"})), [99]);
+    let both = ids(10, json!({"phrase":"red blue","exclude_phrase":"blue red"}));
+    assert_eq!(both, [99]); // doc 50 must not match across the title/body boundary
+    assert_eq!(ids(10, json!({"phrase":"red red"})), Vec::<u32>::new());
+    assert_eq!(
+        ids(
+            10,
+            json!({"exclude_phrase":"red separated","wiki":"frwiki"})
+        ),
+        [20]
+    );
+    assert_eq!(
+        ids(10, json!({"phrase":"thistermisabsent"})),
+        Vec::<u32>::new()
+    );
+    let repeated = idx
+        .search(&query(
+            json!({"query":"rocket rocket unknownword","minimum_match":2}),
+        ))
+        .unwrap();
+    assert_eq!(repeated.terms.len(), 2);
+    assert!(repeated.hits.is_empty());
+    for req in [
+        json!({"query":""}),
+        json!({"query":"🚀"}),
+        json!({"query":"rocket","limit":0}),
+        json!({"query":"rocket","limit":101}),
+        json!({"query":"rocket","minimum_match":2}),
+        json!({"query":"rocket","filters":{"edited_to":"2022-02-29"}}),
+        json!({"query":"rocket","filters":{"edited_from":"2025-01-02","edited_to":"2025-01-01"}}),
+        json!({"query":"rocket","filters":{"phrase":"!!!"}}),
+    ] {
+        assert_eq!(
+            idx.search(&query(req)).unwrap_err().kind(),
+            std::io::ErrorKind::InvalidInput
+        );
+    }
+    assert!(
+        serde_json::from_value::<engine::article::SearchRequest>(
+            json!({"query":"rocket","filters":{"date":"2024"}})
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn bm25_uses_combined_df_and_proximity_only_uses_stored_offsets() {
+    let root = Fixture::new("rank");
+    let original = root.index([
+        record(10, "enwiki", 1, "X", "red x blue", None),
+        record(12, "frwiki", 1, "Y", "red blue x", None),
+        record(22, "frwiki", 2, "Z", "red x y", None),
+    ]);
+    let dest = root.0.join("articles");
+    build(&original, &dest, &options()).unwrap();
+    let idx = ArticleIndex::open(&dest).unwrap();
+    let bm = idx
+        .search(&query(json!({"query":"red blue","ranking":"bm25"})))
+        .unwrap();
+    assert_eq!(bm.hits[0].id, 10);
+    let expected = (4.0_f64 / 3.5).ln() + (4.0_f64 / 2.5).ln();
+    assert!((bm.hits[0].score - expected).abs() < 1e-9);
+    let early = idx
+        .search(&query(
+            json!({"query":"red blue","ranking":"early","minimum_match":2}),
+        ))
+        .unwrap();
+    assert_eq!(
+        early.hits.iter().map(|h| h.id).collect::<Vec<_>>(),
+        [12, 10]
+    );
+    let fr = idx
+        .search(&query(
+            json!({"query":"red blue","ranking":"bm25","filters":{"wiki":"frwiki"}}),
+        ))
+        .unwrap();
+    assert_eq!(fr.hits[0].score, bm.hits[0].score);
+}

@@ -3,13 +3,17 @@
 mod build;
 mod coordinate;
 mod date;
+mod filters;
 mod format;
 mod merge;
 mod reader;
+mod search;
 mod snapshot;
 
 pub use build::{BuildOptions, BuildReport, build};
 pub use coordinate::{Coordinates, Field, POSITION_CAP};
+pub use filters::{Filters, Scope};
+pub use search::{Hit, Ranking, SearchRequest, SearchResult, Stats};
 pub use snapshot::{ArticleIndex, Info, Page, Wiki};
 
 use std::io;

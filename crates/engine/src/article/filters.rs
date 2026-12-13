@@ -1,0 +1,158 @@
+//! Metadata predicates and lossless frequency prechecks. Only a contiguous
+//! token scan of the original field can accept or reject an exact phrase.
+use super::{
+    ArticleIndex, Page, Wiki, date,
+    reader::{Cursor, PostingList},
+    search::{analyze_text, bad},
+};
+use crate::{Term, tokenizer};
+use serde::{Deserialize, Serialize};
+use std::{collections::HashMap, io, sync::Arc};
+
+#[derive(Clone, Copy, Default, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Scope {
+    #[default]
+    Either,
+    Title,
+    Body,
+}
+
+#[derive(Clone, Default, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Filters {
+    pub wiki: Option<Wiki>,
+    /// UTC day of the latest revision present in this dump. Both bounds inclusive.
+    pub edited_from: Option<String>,
+    pub edited_to: Option<String>,
+    /// Without a date bound undated records always participate.
+    #[serde(default)]
+    pub include_missing_dates: bool,
+    pub phrase: Option<String>,
+    pub exclude_phrase: Option<String>,
+    #[serde(default)]
+    pub field: Scope,
+}
+
+pub(super) struct Predicate {
+    wiki: Option<Wiki>,
+    from: u32,
+    to: u32,
+    undated: bool,
+    include: Vec<Term>,
+    exclude: Vec<Term>,
+    field: Scope,
+}
+
+impl Filters {
+    pub(super) fn prepare(&self) -> io::Result<Predicate> {
+        let day = |s: &str| date::parse(s).map_err(|e| bad(e.to_string()));
+        let from = self.edited_from.as_deref().map(day).transpose()?;
+        let to = self.edited_to.as_deref().map(day).transpose()?;
+        if matches!((from,to),(Some(a),Some(b)) if a>b) {
+            return Err(bad("edited_from must be on or before edited_to"));
+        }
+        let tokens = |v: &Option<String>| {
+            v.as_deref()
+                .map(analyze_text)
+                .transpose()
+                .map(Option::unwrap_or_default)
+        };
+        Ok(Predicate {
+            wiki: self.wiki,
+            from: from.unwrap_or(1),
+            to: to.unwrap_or(u32::MAX),
+            undated: self.include_missing_dates || (from.is_none() && to.is_none()),
+            include: tokens(&self.phrase)?,
+            exclude: tokens(&self.exclude_phrase)?,
+            field: self.field,
+        })
+    }
+}
+
+pub(super) struct Required {
+    count: u32,
+    list: Arc<PostingList>,
+}
+
+impl Predicate {
+    pub fn meta(&self, p: &Page) -> bool {
+        self.wiki.is_none_or(|w| w == p.wiki)
+            && if p.day == 0 {
+                self.undated
+            } else {
+                (self.from..=self.to).contains(&p.day)
+            }
+    }
+
+    pub fn exact(&self) -> bool {
+        !self.include.is_empty() || !self.exclude.is_empty()
+    }
+
+    pub fn requirements(
+        &self,
+        mut lookup: impl FnMut(&Term) -> io::Result<Arc<PostingList>>,
+    ) -> io::Result<Vec<Required>> {
+        let mut counts = HashMap::new();
+        for t in &self.include {
+            *counts.entry(t).or_default() += 1;
+        }
+        let mut rows = Vec::new();
+        for (term, count) in counts {
+            rows.push(Required {
+                count,
+                list: lookup(term)?,
+            });
+        }
+        rows.sort_unstable_by_key(|r| r.list.df);
+        Ok(rows)
+    }
+
+    pub fn cursors<'a>(&self, required: &'a [Required]) -> Vec<(u32, Cursor<'a>)> {
+        required
+            .iter()
+            .map(|v| (v.count, v.list.cursor()))
+            .collect()
+    }
+
+    pub fn possible(&self, row: u32, cursors: &mut [(u32, Cursor<'_>)]) -> io::Result<bool> {
+        let mut title = !matches!(self.field, Scope::Body);
+        let mut body = !matches!(self.field, Scope::Title);
+        for (tf, c) in cursors {
+            if !c.seek(row)? || c.row != row {
+                return Ok(false);
+            }
+            title &= c.hit.title.tf >= *tf;
+            body &= c.hit.body.tf >= *tf;
+            if !title && !body {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    pub fn accepts(&self, index: &ArticleIndex, p: &Page) -> io::Result<bool> {
+        let doc = index.document(p.id)?;
+        let mut found = self.include.is_empty();
+        for (scope, text) in [(Scope::Title, &doc.title), (Scope::Body, &doc.text)] {
+            if matches!(
+                (scope, self.field),
+                (Scope::Title, Scope::Body) | (Scope::Body, Scope::Title)
+            ) {
+                continue;
+            }
+            let words: Vec<_> = tokenizer::tokenize(text).collect();
+            let present = |phrase: &[Term]| {
+                !phrase.is_empty() && words.windows(phrase.len()).any(|w| w == phrase)
+            };
+            if present(&self.exclude) {
+                return Ok(false);
+            }
+            found |= present(&self.include);
+            if found && self.exclude.is_empty() {
+                return Ok(true);
+            }
+        }
+        Ok(found)
+    }
+}
