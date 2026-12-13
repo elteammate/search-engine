@@ -730,3 +730,135 @@ fn block_directory_is_optional_checksummed_and_bound_to_the_open_segments() {
         );
     }
 }
+
+#[test]
+fn skipping_preserves_every_pool_position_score_and_counter_with_retuned_bm25() {
+    use engine::article::{ArticleModel, SearchResult};
+    use std::path::Path;
+    fn observable(r: &SearchResult) -> serde_json::Value {
+        let mut r = serde_json::to_value(r).unwrap();
+        r["stats"]
+            .as_object_mut()
+            .unwrap()
+            .retain(|name, _| !name.ends_with("_ms"));
+        r
+    }
+    let root = Fixture::new("block-skip");
+    let phrase = (0..24)
+        .map(|n| format!("q{n}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    // More than two batches. Sparse document IDs, interleaved editions,
+    // partial last block, missing dates, equal scores and late replacements.
+    let original = root.index((1..=8453u32).map(|i| {
+        let title = if i <= 100 || i % 809 == 0 {
+            &phrase
+        } else if i % 7 == 1 {
+            "q0"
+        } else {
+            "ailleurs"
+        };
+        let mut body = match i % 11 {
+            1 => "q0 q1 q1 q2 q3".to_owned(),
+            4 => "q1 q2 q0".to_owned(),
+            6 => "q0 q3 q3 q3 q3 q4".to_owned(),
+            _ => "q0".to_owned(),
+        };
+        if i % 97 == 0 {
+            body.push_str(" rare");
+        }
+        if i % 809 == 0 {
+            body.push_str(&format!(" {phrase}"));
+        }
+        if i == 8448 {
+            body = "q1 ".repeat(65539);
+        } // saturated block maximum
+        let lang = if i % 2 == 0 { "enwiki" } else { "frwiki" };
+        let date = match i % 3 {
+            0 => Some("2023-06-11T00:00:00Z"),
+            1 => Some("2024-04-01T00:00:00Z"),
+            _ => None,
+        };
+        record(i * 5, lang, i.into(), title, &body, date)
+    }));
+    let dest = root.0.join("snapshot");
+    build(&original, &dest, &options()).unwrap();
+    let stock = ArticleIndex::open(&dest).unwrap();
+    let mut fast = ArticleIndex::open(&dest).unwrap();
+    let path = root.0.join("blocks");
+    stock.build_blocks(&path).unwrap();
+    fast.enable_blocks(&path).unwrap();
+    let model_dir =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../experiments/article-v2/models");
+    let model = ArticleModel::open(&model_dir).unwrap();
+    let mut skipped = 0;
+    let mut checked = 0;
+    for tuning in [
+        None,
+        Some([0., 1., 1.]),
+        Some([3.7, 0.05, 0.99]),
+        Some([16., 1., 0.]),
+    ] {
+        for rank in ["early", "bm25", "fields", "learned"] {
+            for mut req in [
+                query(json!({"query":phrase, "limit":5})),
+                query(json!({"query":"q1 q0 q1 q0 rare q4 q4","limit":17,"minimum_match":2})),
+                query(json!({"query":"q0 q1 q3 q4 q8 q23 absent","quorum":"adaptive","limit":10})),
+                query(json!({"query":"q0 q1 rare", "quorum":"half","limit":4,
+                             "filters":{"wiki":"enwiki","edited_from":"2024-04-01",
+                                        "edited_to":"2024-04-01","include_missing_dates":true}})),
+                query(json!({"query":"q0","limit":50})),
+            ] {
+                req.ranking = serde_json::from_value(json!(rank)).unwrap();
+                let (a, original) = stock.audit_rank(&req, Some(&model), tuning).unwrap();
+                let (b, actual) = fast.audit_rank(&req, Some(&model), tuning).unwrap();
+                assert_eq!(original.df, actual.df);
+                assert_eq!(original.payload_bytes, actual.payload_bytes);
+                assert_eq!(observable(&a), observable(&b), "{req:?} {tuning:?}");
+                assert_eq!(original.lexical, actual.lexical);
+                let w = actual.blocks;
+                assert!(w.available > 0 && w.read <= w.available);
+                assert!(
+                    w.read_runs <= w.read && w.decoded <= w.postings && w.bytes_read <= w.bytes
+                );
+                if w.read < w.available {
+                    assert!(w.decoded < w.postings && w.bytes_read < w.bytes);
+                    skipped += 1;
+                }
+                // A no-op forward veto forces exhaustive evaluation with no
+                // row or block pruning. All checks visit just the title.
+                req.filters.exclude_phrase = Some("neverpresent".into());
+                req.filters.field = engine::article::Scope::Title;
+                let (truth, unpruned) = fast.audit_rank(&req, Some(&model), tuning).unwrap();
+                assert_eq!(truth.stats.pruned, 0);
+                assert_eq!(truth.stats.scored, a.stats.scored);
+                assert_eq!(unpruned.blocks.available, 0);
+                assert_eq!(unpruned.lexical, actual.lexical);
+                assert_eq!(
+                    serde_json::to_value(truth.hits).unwrap(),
+                    serde_json::to_value(b.hits).unwrap()
+                );
+                checked += 1;
+            }
+        }
+    }
+    assert_eq!(checked, 80);
+    assert!(skipped >= 20);
+    // All rows tie at the BM25 saturation bound. Equality must be read.
+    let ties = query(json!({"query":"q0","ranking":"bm25","limit":10}));
+    let (r, trace) = fast.audit_rank(&ties, None, Some([0., 0., 0.])).unwrap();
+    assert_eq!(trace.blocks.read, trace.blocks.available);
+    assert_eq!(
+        r.hits.iter().map(|h| h.id).collect::<Vec<_>>(),
+        (1..=10).map(|i| i * 5).collect::<Vec<_>>()
+    );
+    for bad in [[-1., 0., 0.], [1., 0., 1.1], [1., f64::NAN, 0.]] {
+        assert!(fast.audit_rank(&ties, None, Some(bad)).is_err());
+    }
+    // The complete OR histogram and probe counts always use full lists.
+    let pa = stock.candidate_pool(&ties, &[5, 8453 * 5]).unwrap();
+    let pb = fast.candidate_pool(&ties, &[5, 8453 * 5]).unwrap();
+    assert_eq!(pa.stats.match_counts, pb.stats.match_counts);
+    assert_eq!(pa.probe_counts, pb.probe_counts);
+    assert_eq!(pa.query_features, pb.query_features);
+}

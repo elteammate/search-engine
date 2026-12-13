@@ -1,8 +1,8 @@
 //! Shared article retrieval. Frequencies and IDF are global, even when a
 //! filter admits just one wiki. Score ties use ascending original document ID.
 use super::{
-    ArticleIndex, ArticleModel, Coordinates, Field, Filters, Page, Wiki, features::Context,
-    filters::Predicate, invalid, reader::PostingList,
+    ArticleIndex, ArticleModel, BlockWork, Coordinates, Field, Filters, Page, SearchAudit, Wiki,
+    features::Context, filters::Predicate, invalid, reader::PostingList,
 };
 use crate::{Term, tokenizer};
 use serde::{Deserialize, Serialize};
@@ -116,20 +116,41 @@ pub struct SearchResult {
     pub stats: Stats,
 }
 
+pub(super) enum Source {
+    Full(Arc<PostingList>),
+    Blocks(Arc<super::blocks::List>),
+}
+
 pub(super) struct Word {
     pub text: Term,
-    pub list: Arc<PostingList>,
+    pub source: Source,
     pub idf: f64,
+}
+
+impl Word {
+    pub fn df(&self) -> u32 {
+        match &self.source {
+            Source::Full(list) => list.df,
+            Source::Blocks(list) => list.df,
+        }
+    }
+    pub fn full(&self) -> io::Result<&Arc<PostingList>> {
+        match &self.source {
+            Source::Full(list) => Ok(list),
+            Source::Blocks(_) => Err(invalid("this request requires a complete posting list")),
+        }
+    }
 }
 
 pub(super) struct Query {
     pub words: Vec<Word>,
     pub sequence: Vec<usize>,
     pub avg: [f64; 2],
+    pub tuning: Tuning,
 }
 
 impl Query {
-    pub(super) fn new(index: &ArticleIndex, words: Vec<Term>) -> io::Result<Self> {
+    fn new(index: &ArticleIndex, words: Vec<Term>, blocked: bool) -> io::Result<Self> {
         let n = f64::from(index.info.documents);
         let mut unique: Vec<Word> = Vec::new();
         let mut sequence = Vec::new();
@@ -137,21 +158,46 @@ impl Query {
             if let Some(i) = unique.iter().position(|w| w.text == term) {
                 sequence.push(i);
             } else {
-                let list = Arc::new(index.lookup(&term)?);
-                let idf = ((n + 1.) / (f64::from(list.df) + 0.5)).ln();
-                sequence.push(unique.len());
-                unique.push(Word {
+                let mut word = Word {
+                    source: if blocked
+                        && let Some(list) = index.blocks.as_ref().and_then(|t| t.get(&term))
+                    {
+                        Source::Blocks(Arc::clone(list))
+                    } else {
+                        Source::Full(Arc::new(index.lookup(&term)?))
+                    },
                     text: term,
-                    idf,
-                    list,
-                });
+                    idf: 0.,
+                };
+                word.idf = ((n + 1.) / (f64::from(word.df()) + 0.5)).ln();
+                sequence.push(unique.len());
+                unique.push(word);
             }
         }
         Ok(Self {
             words: unique,
             sequence,
             avg: index.info.tokens.map(|v| (v as f64 / n).max(f64::EPSILON)),
+            tuning: Tuning::default(),
         })
+    }
+}
+
+/// Tunable only by the offline audit. Server defaults are unchanged.
+#[derive(Clone, Copy)]
+pub(super) struct Tuning {
+    pub k: f64,
+    pub title: f64,
+    pub body: f64,
+}
+
+impl Default for Tuning {
+    fn default() -> Self {
+        Self {
+            k: 1.2,
+            title: 0.35,
+            body: 0.75,
+        }
     }
 }
 
@@ -182,13 +228,14 @@ pub(super) fn early(a: Field, b: Field) -> f64 {
 }
 
 #[inline]
-fn contribution(avg: [f64; 2], p: &Page, c: Coordinates, ranking: Ranking) -> f64 {
+fn contribution(q: &Query, p: &Page, c: Coordinates, ranking: Ranking) -> f64 {
     let [t, b] = p.lengths;
-    let [at, ab] = avg;
+    let [at, ab] = q.avg;
+    let v = q.tuning;
     let (title, body) = (c.title.tf, c.body.tf);
     match ranking {
-        Ranking::Bm25 => bm25(title + body, t + b, at + ab, 1.2, 0.75),
-        _ => 2. * bm25(title, t, at, 1.2, 0.35) + bm25(body, b, ab, 1.2, 0.75),
+        Ranking::Bm25 => bm25(title + body, t + b, at + ab, v.k, v.body),
+        _ => 2. * bm25(title, t, at, v.k, v.title) + bm25(body, b, ab, v.k, v.body),
     }
 }
 
@@ -263,7 +310,11 @@ impl Pool {
         }
     }
 
-    fn finish(
+    pub fn cutoff(&self) -> Option<f64> {
+        (self.best.len() == self.limit).then(|| self.best.peek().unwrap().0.value)
+    }
+
+    pub fn finish(
         &mut self,
         index: &ArticleIndex,
         filter: &Predicate,
@@ -297,17 +348,18 @@ impl Pool {
     }
 }
 
-/// A title-free page gets at most 2.2 * idf from each BM25 term.
+/// A title-free page gets at most (k1 + 1) * idf from each BM25 term.
 /// Give each potential early body bonus to one of its required words.
 /// The sum stays an upper bound even for repeated pairs. Use one table
 /// per mask byte to keep lookup constant-time without a 2^24 allocation.
 struct BodyBounds([[f64; 256]; MAX_WORDS / 8]);
 
 impl BodyBounds {
-    fn new(q: &Query, pairs: &[(u32, usize, usize, f64)]) -> Self {
+    fn new(q: &Query, pairs: &[(u32, usize, usize, f64)]) -> (Self, [f64; MAX_WORDS]) {
         let mut weights = [0.; MAX_WORDS];
+        let mut pair_caps = [0.; MAX_WORDS];
         for (i, word) in q.words.iter().enumerate() {
-            weights[i] = 2.2 * word.idf;
+            weights[i] = (q.tuning.k + 1.) * word.idf;
         }
         for &(_, i, j, weight) in pairs {
             let rarer = if q.words[i].idf > q.words[j].idf {
@@ -316,6 +368,7 @@ impl BodyBounds {
                 j
             };
             weights[rarer] += 0.5 * weight;
+            pair_caps[rarer] += 0.5 * weight;
         }
         let mut table = [[0.; 256]; MAX_WORDS / 8];
         for (block, values) in table.iter_mut().enumerate() {
@@ -325,7 +378,7 @@ impl BodyBounds {
                 values[mask] = weights[i] + values[mask & (mask - 1)];
             }
         }
-        Self(table)
+        (Self(table), pair_caps)
     }
 
     #[inline]
@@ -333,6 +386,109 @@ impl BodyBounds {
         let [a, b, c, _] = mask.to_le_bytes();
         // Allow for different addition order. Keep ties for exact scoring.
         (self.0[0][a as usize] + self.0[1][b as usize] + self.0[2][c as usize]) * (1. + 1e-10)
+    }
+}
+
+pub(super) struct Match<'a> {
+    pub row: u32,
+    pub mask: u32,
+    pub in_title: bool,
+    pub page: &'a Page,
+    pub hits: &'a [Coordinates],
+}
+
+pub(super) struct Scorer<'a> {
+    pub q: &'a Query,
+    pub ranking: Ranking,
+    pairs: Vec<(u32, usize, usize, f64)>,
+    bounds: BodyBounds,
+    pub pair_caps: [f64; MAX_WORDS],
+}
+
+impl<'a> Scorer<'a> {
+    pub fn new(q: &'a Query, ranking: Ranking) -> Self {
+        let pairs: Vec<_> = if ranking == Ranking::Early {
+            q.sequence
+                .windows(2)
+                .map(|pair| {
+                    let (i, j) = (pair[0], pair[1]);
+                    (
+                        (1u32 << i) | (1u32 << j),
+                        i,
+                        j,
+                        q.words[i].idf.min(q.words[j].idf),
+                    )
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let (bounds, pair_caps) = BodyBounds::new(q, &pairs);
+        Self {
+            q,
+            ranking,
+            pairs,
+            bounds,
+            pair_caps,
+        }
+    }
+
+    pub fn upper(&self, mask: u32) -> f64 {
+        self.bounds.upper(mask)
+    }
+
+    /// The same admission counter, row bound, floating addition order and
+    /// tie-breaking heap for the exhaustive and block-at-a-time traversals.
+    #[inline]
+    pub fn admit(&self, doc: Match<'_>, results: &mut Pool, stats: &mut Stats) {
+        let Match {
+            row,
+            mask,
+            in_title,
+            page: p,
+            hits,
+        } = doc;
+        let q = self.q;
+        let matched = mask.count_ones();
+        stats.scored += 1;
+        if !stats.match_counts.is_empty() {
+            stats.match_counts[matched as usize] += 1;
+        }
+        // With pending forward predicates the best heap stays
+        // empty. A rejected article cannot establish a cutoff.
+        if !in_title
+            && results.best.len() == results.limit
+            && self.bounds.upper(mask) < results.best.peek().unwrap().0.value
+        {
+            stats.pruned += 1;
+            return;
+        }
+        let mut value = 0.;
+        let mut remaining = mask;
+        while remaining != 0 {
+            let i = remaining.trailing_zeros() as usize;
+            remaining &= remaining - 1;
+            value += q.words[i].idf * contribution(q, p, hits[i], self.ranking);
+        }
+        let mut title = 0.;
+        let mut body = 0.;
+        for &(need, i, j, weight) in &self.pairs {
+            if mask & need == need {
+                let (l, r) = (hits[i], hits[j]);
+                title += weight * early(l.title, r.title);
+                body += weight * early(l.body, r.body);
+            }
+        }
+        value += 0.5 * (2. * title + body);
+        results.push(
+            Scored {
+                row,
+                matched,
+                value,
+            },
+            mask,
+            hits,
+        );
     }
 }
 
@@ -353,14 +509,18 @@ impl ArticleIndex {
             .and_then(|t| q.words.iter().position(|w| &w.text == t));
         let required = filter.requirements(|t| {
             if let Some(word) = q.words.iter().find(|w| w.text == *t) {
-                Ok(word.list.clone())
+                Ok(Arc::clone(word.full()?))
             } else {
                 self.lookup(t).map(Arc::new)
             }
         })?;
         let mut checks = filter.cursors(&required);
         let filtered = filter.active();
-        let mut cursors: Vec<_> = q.words.iter().map(|w| w.list.cursor()).collect();
+        let mut cursors: Vec<_> = q
+            .words
+            .iter()
+            .map(|w| Ok(w.full()?.cursor()))
+            .collect::<io::Result<_>>()?;
         // Accumulate one small range at a time. Each list advances linearly.
         // The mask avoids probing all the words for every matching article,
         // while visiting touched rows in order keeps the filter cursors monotone.
@@ -373,24 +533,8 @@ impl ArticleIndex {
                     .map(|yes| if yes { u64::from(c.row) } else { u64::MAX })
             })
             .collect::<io::Result<_>>()?;
-        let pairs: Vec<_> = if request.ranking == Ranking::Early {
-            q.sequence
-                .windows(2)
-                .map(|pair| {
-                    let (i, j) = (pair[0], pair[1]);
-                    (
-                        (1u32 << i) | (1u32 << j),
-                        i,
-                        j,
-                        q.words[i].idf.min(q.words[j].idf),
-                    )
-                })
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let scorer = Scorer::new(q, request.ranking);
         let mut coords = vec![Coordinates::default(); n * ROWS];
-        let bounds = BodyBounds::new(q, &pairs);
         let mut title_hits = [false; ROWS];
         let mut masks = [0u32; ROWS];
         loop {
@@ -438,45 +582,16 @@ impl ArticleIndex {
                     {
                         continue;
                     }
-                    stats.scored += 1;
-                    if !stats.match_counts.is_empty() {
-                        stats.match_counts[matched as usize] += 1;
-                    }
-                    // With pending forward predicates the best heap stays
-                    // empty. A rejected article cannot establish a cutoff.
-                    if !in_title
-                        && results.best.len() == results.limit
-                        && bounds.upper(mask) < results.best.peek().unwrap().0.value
-                    {
-                        stats.pruned += 1;
-                        continue;
-                    }
-                    let mut value = 0.;
-                    let mut remaining = mask;
-                    while remaining != 0 {
-                        let i = remaining.trailing_zeros() as usize;
-                        remaining &= remaining - 1;
-                        value += q.words[i].idf
-                            * contribution(q.avg, p, coords[offset * n + i], request.ranking);
-                    }
-                    let mut title = 0.;
-                    let mut body = 0.;
-                    for &(need, i, j, weight) in &pairs {
-                        if mask & need == need {
-                            let (l, r) = (coords[offset * n + i], coords[offset * n + j]);
-                            title += weight * early(l.title, r.title);
-                            body += weight * early(l.body, r.body);
-                        }
-                    }
-                    value += 0.5 * (2. * title + body);
-                    results.push(
-                        Scored {
+                    scorer.admit(
+                        Match {
                             row,
-                            matched,
-                            value,
+                            mask,
+                            in_title,
+                            page: p,
+                            hits: &coords[offset * n..(offset + 1) * n],
                         },
-                        mask,
-                        &coords[offset * n..(offset + 1) * n],
+                        results,
+                        stats,
                     );
                 }
             }
@@ -505,13 +620,17 @@ impl ArticleIndex {
         }
     }
 
-    pub(super) fn prepare(&self, request: &SearchRequest) -> io::Result<(Query, Predicate)> {
+    pub(super) fn prepare(
+        &self,
+        request: &SearchRequest,
+        blocked: bool,
+    ) -> io::Result<(Query, Predicate)> {
         if !(1..=100).contains(&request.limit) {
             return Err(bad("limit must be between 1 and 100"));
         }
         let filter = request.filters.prepare()?;
         let tokens = analyze_text(&request.query)?;
-        let q = Query::new(self, tokens)?;
+        let q = Query::new(self, tokens, blocked && !filter.exact())?;
         if !(1..=q.words.len()).contains(&request.minimum_match) {
             return Err(bad(
                 "minimum_match must be between one and the distinct query word count",
@@ -529,6 +648,40 @@ impl ArticleIndex {
         request: &SearchRequest,
         model: Option<&ArticleModel>,
     ) -> io::Result<SearchResult> {
+        self.run(request, model, Tuning::default(), None)
+    }
+
+    /// Offline comparison only. Override lexical [k1, title b, body b]
+    /// for bound tests without changing the model or the HTTP request.
+    pub fn audit_rank(
+        &self,
+        request: &SearchRequest,
+        model: Option<&ArticleModel>,
+        bm25: Option<[f64; 3]>,
+    ) -> io::Result<(SearchResult, SearchAudit)> {
+        let mut audit = SearchAudit::default();
+        let tuning = match bm25 {
+            None => Tuning::default(),
+            Some([k, title, body])
+                if (0.0..=16.).contains(&k)
+                    && (0.0..=1.).contains(&title)
+                    && (0.0..=1.).contains(&body) =>
+            {
+                Tuning { k, title, body }
+            }
+            Some(_) => return Err(bad("expected k1 in [0,16] and b in [0,1]")),
+        };
+        let result = self.run(request, model, tuning, Some(&mut audit))?;
+        Ok((result, audit))
+    }
+
+    fn run(
+        &self,
+        request: &SearchRequest,
+        model: Option<&ArticleModel>,
+        tuning: Tuning,
+        audit: Option<&mut SearchAudit>,
+    ) -> io::Result<SearchResult> {
         let start = Instant::now();
         let mut req = request.clone();
         let required =
@@ -543,7 +696,8 @@ impl ArticleIndex {
         } else {
             req.limit
         };
-        let (q, filter) = self.prepare(&req)?;
+        let (mut q, filter) = self.prepare(&req, self.blocks.is_some())?;
+        q.tuning = tuning;
         if req.quorum != Quorum::Fixed && req.minimum_match != 1 {
             return Err(bad("use either minimum_match or a quorum policy"));
         }
@@ -560,14 +714,46 @@ impl ArticleIndex {
         };
         let mut stats = Stats {
             minimum_match: req.minimum_match,
-            postings: q.words.iter().map(|w| u64::from(w.list.df)).sum(),
+            postings: q.words.iter().map(|w| u64::from(w.df())).sum(),
             lookup_ms: start.elapsed().as_secs_f64() * 1000.,
             ..Default::default()
         };
         let scoring = Instant::now();
         let mut pool = Pool::new(budget, filter.exact(), request.ranking == Ranking::Learned);
-        let mut rows = self.collect(&q, &filter, &req, &mut pool, &mut stats)?;
+        let mut work = BlockWork::default();
+        let mut rows = if q
+            .words
+            .iter()
+            .any(|w| matches!(w.source, Source::Blocks(_)))
+        {
+            self.collect_blocks(
+                &Scorer::new(&q, req.ranking),
+                &filter,
+                req.minimum_match,
+                &mut pool,
+                &mut stats,
+                &mut work,
+            )?
+        } else {
+            self.collect(&q, &filter, &req, &mut pool, &mut stats)?
+        };
         stats.scoring_ms = scoring.elapsed().as_secs_f64() * 1000. - stats.forward_ms;
+        if let Some(audit) = audit {
+            audit.blocks = work;
+            audit.df = q.words.iter().map(Word::df).collect();
+            audit.payload_bytes = q
+                .words
+                .iter()
+                .map(|w| match &w.source {
+                    Source::Full(list) => list.payload_bytes() as u64,
+                    Source::Blocks(list) => u64::from(list.bytes()),
+                })
+                .sum();
+            audit.lexical = rows
+                .iter()
+                .map(|s| (self.pages[s.row as usize - 1].id, s.value))
+                .collect();
+        }
         if request.ranking == Ranking::Learned {
             let start = Instant::now();
             let matrix = self.features(&q, context.as_ref().unwrap(), &rows, pool)?;

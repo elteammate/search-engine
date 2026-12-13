@@ -2,7 +2,7 @@
 //! share this code. Relevance labels and target IDs are never inputs to scoring.
 use super::{
     ArticleIndex, Coordinates, Page, SearchRequest, Stats, Wiki, invalid,
-    search::{Query, Scored, bad, bm25, early},
+    search::{Query, Scored, Source, bad, bm25, early},
 };
 use crate::{Term, tokenizer};
 use serde::Serialize;
@@ -130,11 +130,14 @@ impl Context {
         let mut sum_idf = 0.;
         let mut max_idf = 0.0_f64;
         for word in &q.words {
-            let mut cursor = word.list.cursor();
-            let df = f64::from(word.list.df);
-            let df_en = if index.english_first {
+            let df = f64::from(word.df());
+            let df_en = if let Source::Blocks(list) = &word.source {
+                f64::from(list.english)
+            } else if index.english_first {
+                let mut cursor = word.full()?.cursor();
                 f64::from(cursor.count_before(index.info.enwiki.saturating_add(1))?)
             } else {
+                let mut cursor = word.full()?.cursor();
                 let mut english = 0.;
                 while cursor.next()? {
                     let page = index
@@ -205,12 +208,12 @@ impl Context {
         let mut chars = 0.;
         let mut function = 0.;
         for w in &q.words {
-            let freq = f64::from(w.list.df) / f64::from(documents);
+            let freq = f64::from(w.df()) / f64::from(documents);
             total += freq;
             min = min.min(w.idf);
             common += f64::from(freq > 0.1);
             rare += f64::from(freq < 0.001);
-            missing += f64::from(w.list.df == 0);
+            missing += f64::from(w.df() == 0);
             chars += w.text.chars().count() as f64;
             function += language_vote(&w.text).abs();
         }
@@ -368,7 +371,7 @@ impl ArticleIndex {
             sorted.sort_unstable();
             let mut coords = vec![vec![Coordinates::default(); q.words.len()]; rows.len()];
             for (i, w) in q.words.iter().enumerate() {
-                let mut c = w.list.cursor();
+                let mut c = w.full()?.cursor();
                 for &(row, rank) in &sorted {
                     if c.seek(row)? && c.row == row {
                         coords[rank][i] = c.hit;
@@ -394,7 +397,7 @@ impl ArticleIndex {
 
     pub fn candidate_pool(&self, req: &SearchRequest, probe: &[u32]) -> io::Result<CandidatePool> {
         let start = Instant::now();
-        let (q, filter) = self.prepare(req)?;
+        let (q, filter) = self.prepare(req, false)?;
         if filter.exact()
             || req.minimum_match != 1
             || req.quorum != super::Quorum::Fixed
@@ -407,7 +410,7 @@ impl ArticleIndex {
         }
         let mut stats = Stats {
             minimum_match: 1,
-            postings: q.words.iter().map(|w| u64::from(w.list.df)).sum(),
+            postings: q.words.iter().map(|w| u64::from(w.df())).sum(),
             match_counts: vec![0; q.words.len() + 1],
             lookup_ms: start.elapsed().as_secs_f64() * 1000.,
             ..Default::default()
@@ -433,7 +436,7 @@ impl ArticleIndex {
                 + 1;
             let mut count = 0;
             for w in &q.words {
-                let mut c = w.list.cursor();
+                let mut c = w.full()?.cursor();
                 if c.seek(row)? && c.row == row {
                     count += 1;
                 }

@@ -21,7 +21,7 @@ mod snapshot;
 #[path = "../ranking/trees.rs"]
 mod trees;
 
-pub use blocks::BlockInfo;
+pub use blocks::{BlockInfo, BlockWork, SearchAudit};
 pub use build::{BuildOptions, BuildReport, build};
 pub use coordinate::{Coordinates, Field, POSITION_CAP};
 pub use features::{ARTICLE_FEATURES, Candidate, CandidatePool, QUORUM_FEATURES};

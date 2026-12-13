@@ -1,6 +1,7 @@
 //! Optional shallow directory over immutable v2 posting payloads.
 //! A block covers the same 64 article rows in each list. Its masks also
 //! let us preserve the API's exact admission and row-pruning counts.
+mod scan;
 mod store;
 
 use crate::Term;
@@ -22,6 +23,7 @@ struct Block {
 pub(super) struct List {
     pub df: u32,
     pub english: u32,
+    nonempty: u32,
     part: usize,
     start: u64,
     blocks: Vec<Block>,
@@ -34,6 +36,29 @@ impl List {
 }
 
 pub(super) type Directory = HashMap<Term, Arc<List>>;
+
+/// Counts of *coordinate payload* spans, excluding run headers, dictionaries
+/// and the metadata loaded once at open. No estimate of OS cache misses.
+#[derive(Default, Serialize, Debug)]
+pub struct BlockWork {
+    pub available: u64,
+    pub read: u64,
+    pub read_runs: u64,
+    pub postings: u64,
+    pub decoded: u64,
+    pub bytes: u64,
+    pub bytes_read: u64,
+    pub rows_bypassed: u32,
+}
+
+/// Offline trace of the complete ordered lexical pool just before L2.
+#[derive(Default, Serialize, Debug)]
+pub struct SearchAudit {
+    pub df: Vec<u32>,
+    pub payload_bytes: u64,
+    pub blocks: BlockWork,
+    pub lexical: Vec<(u32, f64)>,
+}
 
 #[derive(Serialize, Debug)]
 pub struct BlockInfo {

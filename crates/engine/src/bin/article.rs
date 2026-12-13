@@ -18,7 +18,8 @@ article build V5_INDEX SNAPSHOT [--workers 2] [--run-mib 192] [--pilot 0]
 article check SNAPSHOT [--deep] [--samples N]
 article build-blocks SNAPSHOT NEW_FILE
 article check-blocks SNAPSHOT FILE
-article search SNAPSHOT [--model DIR]  # one JSON request per line
+article search SNAPSHOT [--model DIR] [--blocks FILE]  # one JSON request per line
+article audit-search SNAPSHOT [--model DIR] [--blocks FILE] [--bm25 K1 TITLE_B BODY_B]
 article predict DIR           # raw model margins for numeric rows
 article schema                # ordered numeric feature names
 article analyze               # one JSON string per line, emits actual word tokens
@@ -186,24 +187,48 @@ fn driver() -> io::Result<()> {
             }
             out.flush()?;
         }
-        "search" => {
-            let model = match args.next().as_deref() {
-                Some("--model") => Some(ArticleModel::open(Path::new(
-                    &args.next().ok_or_else(|| bad(HELP))?,
-                ))?),
-                None => None,
-                _ => return Err(bad(HELP)),
-            };
-            if args.next().is_some() {
-                return Err(bad(HELP));
+        "search" | "audit-search" => {
+            let (mut model, mut blocks, mut tuning) = (None, None, None);
+            while let Some(flag) = args.next() {
+                match flag.as_str() {
+                    "--model" if model.is_none() => {
+                        model = Some(ArticleModel::open(Path::new(
+                            &args.next().ok_or_else(|| bad(HELP))?,
+                        ))?);
+                    }
+                    "--blocks" if blocks.is_none() => {
+                        blocks = Some(args.next().ok_or_else(|| bad(HELP))?)
+                    }
+                    "--bm25" if action == "audit-search" && tuning.is_none() => {
+                        let mut value = || {
+                            args.next()
+                                .ok_or_else(|| bad(HELP))?
+                                .parse::<f64>()
+                                .map_err(|_| bad("expected BM25 parameter"))
+                        };
+                        tuning = Some([value()?, value()?, value()?]);
+                    }
+                    _ => return Err(bad(HELP)),
+                }
             }
-            let idx = ArticleIndex::open(Path::new(&path))?;
+            let mut idx = ArticleIndex::open(Path::new(&path))?;
+            if let Some(file) = blocks {
+                match idx.enable_blocks(Path::new(&file)) {
+                    Ok(info) => eprintln!("block directory: {}", json!(info)),
+                    Err(e) => eprintln!("block directory unavailable, scanning full lists: {e}"),
+                }
+            }
             let mut out = io::BufWriter::new(io::stdout().lock());
             for (i, line) in io::stdin().lock().lines().enumerate() {
                 let request = serde_json::from_str(&line?)
                     .map_err(|e| bad(format!("request {}: {e}", i + 1)))?;
-                let result = idx.rank(&request, model.as_ref())?;
-                serde_json::to_writer(&mut out, &result)?;
+                if action == "audit-search" {
+                    let (result, audit) = idx.audit_rank(&request, model.as_ref(), tuning)?;
+                    serde_json::to_writer(&mut out, &json!({"result":result,"audit":audit}))?;
+                } else {
+                    let result = idx.rank(&request, model.as_ref())?;
+                    serde_json::to_writer(&mut out, &result)?;
+                }
                 writeln!(out)?;
                 out.flush()?;
             }

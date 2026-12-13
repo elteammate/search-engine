@@ -276,6 +276,7 @@ fn read_list(index: &ArticleIndex, input: &mut impl Read, e: &Entry) -> io::Resu
     Ok(List {
         df,
         english,
+        nonempty: blocks.iter().filter(|b| b.present != 0).count() as u32,
         part: e.part,
         start: e.start,
         blocks,
