@@ -4,6 +4,10 @@ This document records the original proposal. The [first ranked experiment](ranki
 uses a bounded passage collection and internal grouped splits of MIRACL train.
 The [methods](ranking-methods.md) explain the adjustments. The [Boolean contract](engine-foundation.md)
 remains the correctness baseline.
+The [whole-article study](article-methods.md) uses a fixed bilingual
+corpus independent of the questions. It reports sampled link targets and
+verified positive passage evidence separately. Human relevance judgments
+for the current full articles remain an open evaluation task.
 Build the lexical controls first, then evaluate the learned gate, reranker
 and hybrid system. Profile and optimize only after measuring a bottleneck.
 

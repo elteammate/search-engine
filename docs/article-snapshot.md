@@ -59,6 +59,20 @@ The source inventory agreed before and after. This compares inode, byte
 size and nanosecond mtime, plus SHA-256 for files up to 1 MiB. It does
 not hash every byte of the original dump or inverted files.
 
+For the v2 additions, a separate SHA-256 list covers all 694 serving
+files, including the manifest. The list is outside the snapshot. Its
+own SHA-256 is
+`1435135b6f769269932e018ab4b356917882af6defa79f503b68d32897da4112`.
+Check it on the reference host with the commands below. The second
+command streams the full 23.73 GB addition. The command never opens
+any Boolean posting files.
+
+```bash
+H=/hdd/search-engine/ranking-scale-20261213
+sha256sum "$H/serving.sha256"
+(cd "$H/articles-v2" && sha256sum --quiet -c "$H/serving.sha256")
+```
+
 ## Reproduction and recovery
 
 Use Linux, the locked Rust workspace and Python 3.11+ for measurement.
@@ -104,6 +118,10 @@ python3 scripts/article/measure.py --memory-mib 4608 --cpu-seconds 18000 \
 python3 scripts/article/measure.py --memory-mib 4608 --cpu-seconds 3600 \
   "$A" check "$SNAP" --deep --samples 256 2>&1 | tee -a "$H/full-check.log"
 python3 scripts/article/inventory.py "$ORIG" | cmp - "$H/source-before.json"
+test ! -e "$H/serving.sha256"
+(cd "$SNAP" && LC_ALL=C bash -c 'sha256sum manifest.json pages/*.bin segments/*.bin segments/*.fst') \
+  > "$H/serving.pending"
+mv -- "$H/serving.pending" "$H/serving.sha256"
 ```
 
 `--stop-after N` limits new sorted runs. `--runs-only` pauses before the
