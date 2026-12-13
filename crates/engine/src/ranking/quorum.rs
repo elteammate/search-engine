@@ -88,7 +88,7 @@ impl Query<'_> {
             .docs
             .binary_search_by_key(&id, |r| r.doc.id)
             .ok()?;
-        let m = &self.rows[row];
+        let m = self.row(row);
         (!m.is_empty()).then(|| self.coverage(m))
     }
 
@@ -105,7 +105,7 @@ impl Query<'_> {
         let mut counts = vec![0; self.words.len() + 1];
         let mut bins = vec![0; cuts.len() + 1];
         let mut margins = MarginCache::default();
-        for matches in &self.rows {
+        for matches in self.rows() {
             if matches.is_empty() {
                 continue;
             }

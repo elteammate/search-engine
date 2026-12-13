@@ -159,7 +159,7 @@ impl Query<'_> {
                 .docs
                 .binary_search_by_key(&id, |r| r.doc.id)
                 .map_err(|_| "unknown L2 candidate")?;
-            let hit = self.score(row, &self.rows[row], config);
+            let hit = self.score(row, self.row(row), config);
             pool.push((row, hit));
         }
         pool.sort_unstable_by(|(i, a), (j, b)| b.score.total_cmp(&a.score).then_with(|| i.cmp(j)));
@@ -168,7 +168,7 @@ impl Query<'_> {
             .into_iter()
             .enumerate()
             .map(|(rank, (row, hit))| {
-                let matches = &self.rows[row];
+                let matches = self.row(row);
                 let [
                     words,
                     hits,

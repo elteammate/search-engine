@@ -52,7 +52,7 @@ fn next(bytes: &mut &[u8], last: u32, end: u32) -> io::Result<u32> {
         .ok_or_else(|| invalid("invalid posting gap"))
 }
 
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Posting {
     pub row: u32,
     pub tf: [u32; 2],

@@ -132,7 +132,7 @@ struct Word<'a> {
     needed: usize,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct Match {
     word: usize,
     posting: Posting,
@@ -142,7 +142,8 @@ pub struct Query<'a> {
     index: &'a RankIndex,
     words: Vec<Word<'a>>,
     sequence: Vec<usize>,
-    rows: Vec<Vec<Match>>,
+    matches: Vec<Match>,
+    offsets: Vec<usize>,
     total_idf: f64,
     max_idf: f64,
 }
@@ -160,7 +161,7 @@ impl RankIndex {
         let mut slots = HashMap::<Term, usize>::new();
         let mut sequence = Vec::new();
         let mut words = Vec::new();
-        let mut rows = vec![Vec::new(); self.docs.len()];
+        let mut offsets = vec![0; self.docs.len() + 1];
         for term in tokenizer::tokenize(text) {
             if sequence.len() >= MAX_WORDS {
                 return Err("query exceeds 64 tokens");
@@ -169,8 +170,8 @@ impl RankIndex {
                 let word = words.len();
                 let list = self.terms.get(key);
                 if let Some(list) = list {
-                    for &posting in &list.rows {
-                        rows[posting.row as usize].push(Match { word, posting });
+                    for posting in &list.rows {
+                        offsets[posting.row as usize + 1] += 1;
                     }
                 }
                 let df = list.map_or([0; 2], |l| l.df);
@@ -185,13 +186,32 @@ impl RankIndex {
             words[slot].needed += 1;
             sequence.push(slot);
         }
+        // Store one compact row per document in a single allocation. Counts
+        // become write cursors, then exclusive ends as we fill in query order.
+        let mut count = 0;
+        for offset in &mut offsets[1..] {
+            let n = *offset;
+            *offset = count;
+            count += n;
+        }
+        let mut matches = vec![Match::default(); count];
+        for (word, item) in words.iter().enumerate() {
+            if let Some(list) = item.list {
+                for &posting in &list.rows {
+                    let cursor = &mut offsets[posting.row as usize + 1];
+                    matches[*cursor] = Match { word, posting };
+                    *cursor += 1;
+                }
+            }
+        }
         Ok(Query {
             index: self,
             total_idf: words.iter().map(|w| w.importance).sum(),
             max_idf: words.iter().map(|w| w.importance).fold(0., f64::max),
             words,
             sequence,
-            rows,
+            offsets,
+            matches,
         })
     }
 }
@@ -203,6 +223,14 @@ struct Proximity {
 }
 
 impl Query<'_> {
+    fn row(&self, row: usize) -> &[Match] {
+        &self.matches[self.offsets[row]..self.offsets[row + 1]]
+    }
+
+    fn rows(&self) -> impl Iterator<Item = &[Match]> {
+        self.offsets.windows(2).map(|w| &self.matches[w[0]..w[1]])
+    }
+
     pub fn distinct_terms(&self) -> usize {
         self.words.len()
     }
@@ -357,13 +385,13 @@ impl Query<'_> {
         let mut margins = quorum::MarginCache::default();
         let mut admit = |row: usize| {
             observe(self.index.docs[row].doc.id);
-            hits.push(self.score(row, &self.rows[row], config));
+            hits.push(self.score(row, self.row(row), config));
         };
         if config.quorum_budget {
             let model = gate.ok_or("missing learned quorum model")?;
             let mut budget = 0;
             let mut candidates = Vec::new();
-            for (row, matches) in self.rows.iter().enumerate() {
+            for (row, matches) in self.rows().enumerate() {
                 if matches.is_empty() {
                     continue;
                 }
@@ -378,7 +406,7 @@ impl Query<'_> {
                 admit(row);
             }
         } else {
-            for (row, matches) in self.rows.iter().enumerate() {
+            for (row, matches) in self.rows().enumerate() {
                 if matches.is_empty() {
                     continue;
                 }
