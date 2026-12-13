@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
-"""Download an English or Simple English Wikipedia sample and extract JSONL articles.
+"""Download an English, French or Simple English Wikipedia corpus and extract JSONL articles.
 
-Uses only the Python standard library. Article text is original MediaWiki markup.
+Uses the Python standard library and, with --zstd, the zstd CLI.
+Article text is original MediaWiki markup.
 """
 import argparse
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import bz2
 import hashlib
 import json
+import os
+import io
+import subprocess
 from pathlib import Path
 import re
 import sys
@@ -65,8 +69,50 @@ def download(url, destination, expected):
             time.sleep(2 ** attempt)
 
 
+@contextmanager
+def article_input(archive, full):
+    # Streaming callers and limited samples keep the standard-library path.
+    # The portable tool only accelerates complete local archives.
+    decoder = Path(__file__).resolve().parents[1] / "data/download-tools/usr/bin/lbzip2"
+    if not full or not isinstance(archive, (str, Path)) or not decoder.exists():
+        with bz2.open(archive, "rb") as source:
+            yield source
+        return
+    process = subprocess.Popen([decoder, "-n", os.environ.get("WIKI_DECODE_THREADS", "2"), "-dc", archive], stdout=subprocess.PIPE)
+    try:
+        yield process.stdout
+        process.stdout.close()
+        if process.wait() != 0:
+            raise OSError("bzip2 decompression failed")
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            process.wait()
+        process.stdout.close()
+
+
+@contextmanager
+def article_output(path, compressed=False):
+    if not compressed:
+        with path.open("w", encoding="utf-8") as target:
+            yield target
+        return
+    with path.open("wb") as target:
+        process = subprocess.Popen(["zstd", "-q", "-T1", "-3", "-c"], stdin=subprocess.PIPE, stdout=target)
+        text = io.TextIOWrapper(process.stdin, encoding="utf-8")
+        try:
+            yield text
+            text.close()
+            if process.wait() != 0:
+                raise OSError("zstd compression failed")
+        finally:
+            if process.poll() is None:
+                process.terminate()
+                process.wait()
+
+
 def extract(archive, output, limit, sample_dump=None, wiki="simplewiki"):
-    temporary = output.with_suffix(".jsonl.part")
+    temporary = output.with_name(output.name + ".part")
     with ExitStack() as stack:
         sample = stack.enter_context(bz2.open(sample_dump, "wb")) if sample_dump else None
         if sample:
@@ -80,7 +126,8 @@ def optional_int(value):
 
 def _extract(archive, output, temporary, limit, sample, wiki):
     count = 0
-    with bz2.open(archive, "rb") as source, temporary.open("w", encoding="utf-8") as target:
+    started = time.monotonic()
+    with article_input(archive, full=not limit) as source, article_output(temporary, output.suffix == ".zst") as target:
         events = ET.iterparse(source, events=("start", "end"))
         _, root = next(events)
         for event, page in events:
@@ -92,9 +139,11 @@ def _extract(archive, output, temporary, limit, sample, wiki):
                 record = {
                     "id": int(page.findtext("{*}id")),
                     "title": title,
-                    "url": ("https://en.wikipedia.org/wiki/" if wiki == "enwiki" else "https://simple.wikipedia.org/wiki/") + quote(title.replace(" ", "_"), safe=""),
+                    "url": ("https://" + {"enwiki":"en", "frwiki":"fr", "simplewiki":"simple"}[wiki] + ".wikipedia.org/wiki/") + quote(title.replace(" ", "_"), safe=""),
                     "text": text,
                     "metadata": {
+                        "source_wiki": wiki,
+                        "source_page_id": int(page.findtext("{*}id")),
                         "last_edited_at": page.findtext("{*}revision/{*}timestamp"),
                         "revision_id": optional_int(page.findtext("{*}revision/{*}id")),
                         "parent_revision_id": optional_int(page.findtext("{*}revision/{*}parentid")),
@@ -109,6 +158,13 @@ def _extract(archive, output, temporary, limit, sample, wiki):
                 count += 1
                 if count % 1000 == 0:
                     print(f"  Extracted {count:,} articles", flush=True)
+                if count % 10000 == 0 and not limit:
+                    elapsed = time.monotonic() - started
+                    progress = output.with_name(output.name + ".progress.json")
+                    part = progress.with_suffix(progress.suffix + ".part")
+                    part.write_text(json.dumps({"wiki":wiki,"articles":count,"elapsed_seconds":elapsed,"documents_per_second":count/max(elapsed,0.001)})+"\n")
+                    part.replace(progress)
+
             root.clear()
             if limit and count >= limit:
                 break
@@ -122,11 +178,12 @@ def _extract(archive, output, temporary, limit, sample, wiki):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--output-dir", type=Path, default=Path(__file__).resolve().parents[1] / "data")
-    parser.add_argument("--wiki", choices=["simplewiki", "enwiki"], default="simplewiki")
+    parser.add_argument("--output-dir", type=Path, default=Path("/hdd/search-engine/sample-unicode-v1"))
+    parser.add_argument("--wiki", choices=["simplewiki", "enwiki", "frwiki"], default="simplewiki")
     parser.add_argument("--no-sample", action="store_true", help="Do not recompress streamed pages into a sample archive")
     parser.add_argument("--mirror-base", default=None, help="Mirror URL ending in /enwiki or /simplewiki; full downloads use official checksums")
     parser.add_argument("--limit", type=int, default=2000, help="Article count; 0 extracts all (default: 2000)")
+    parser.add_argument("--zstd", action="store_true", help="Write a streaming zstd-compressed JSONL corpus")
     parser.add_argument("--full-download", action="store_true", help="Keep and verify the complete archive before extracting")
     args = parser.parse_args()
     if args.limit < 0:
@@ -142,7 +199,7 @@ def main():
     url = f"{base}/{date}/{filename}"
     archive = args.output_dir / filename
     download_url = f"{(args.mirror_base or base).rstrip('/')}/{date}/{filename}"
-    output = args.output_dir / "documents.jsonl"
+    output = args.output_dir / ("documents.jsonl.zst" if args.zstd else "documents.jsonl")
     if args.full_download or not args.limit:
         download(download_url, archive, checksum)
         count = extract(archive, output, args.limit, wiki=args.wiki)

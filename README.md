@@ -16,11 +16,14 @@ From the workspace root:
 
 ```sh
 python3 scripts/download_wikipedia.py
+cargo run --release -p web-ui -- --build-index /hdd/search-engine/sample-unicode-v1/documents.jsonl
 cargo run --release -p web-ui
 ```
 
-Open http://127.0.0.1:3000. The server builds its index on startup; the default
-2,000-article sample may take a few seconds to load. Ctrl-C stops the server.
+Open http://127.0.0.1:3000. These commands explicitly build the default 2,000-article sample into
+`/hdd/search-engine/index-unicode-v1`; the server reopens that index. Ctrl-C stops it.
+Existing indexes are preserved. Analyzer changes require a new-directory rebuild;
+no full-corpus reindex or service restart happens automatically.
 
 ```sh
 # Use another JSONL corpus or bind address:
@@ -99,14 +102,14 @@ These are local experimentation limits, not a hardened public hosting service.
 
 ```sh
 # English Wikipedia (not Simple English), separate from previous corpora:
-python3 scripts/download_wikipedia.py --wiki enwiki --limit 200000 --no-sample --output-dir /mnt/E/search-engine/enwiki-200k
-cargo run --release -p web-ui -- --build-index /mnt/E/search-engine/enwiki-200k/documents.jsonl /mnt/E/search-engine/enwiki-200k/index-v2
-SEARCH_ADDR=127.0.0.1:3017 cargo run --release -p web-ui -- /mnt/E/search-engine/enwiki-200k/index-v2
+python3 scripts/download_wikipedia.py --wiki enwiki --limit 200000 --no-sample --output-dir /hdd/search-engine/enwiki-200k
+cargo run --release -p web-ui -- --build-index /hdd/search-engine/enwiki-200k/documents.jsonl /hdd/search-engine/enwiki-200k/index-unicode-v1
+SEARCH_ADDR=127.0.0.1:3017 cargo run --release -p web-ui -- /hdd/search-engine/enwiki-200k/index-unicode-v1
 ```
 
 The destination must be new. The builder streams JSONL, spills posting runs at
 250,000 token/document pairs, then performs merges with fan-in limited to 64.
-Merge inputs use 1 MiB buffers to reduce seeks on HDD storage such as `/mnt/E/`.
+Merge inputs use 1 MiB buffers to reduce seeks on HDD storage such as `/hdd/`.
 The data directory is configurable; the executable can remain on the SSD.
 It writes `title-N.bin` and `content-N.bin` shards, document snippets, a sorted document-offset
 directory, and finally a completion manifest. Posting files roll over at a
@@ -195,14 +198,19 @@ inverted indexes. For example:
 (load(TITLE, "rust", NONE) | load(CONTENT, "rust", NONE)).limit(10)
 ```
 
-Only `NONE` (DocId-only output) is currently supported. Terms are exact keys;
+Only `NONE` (DocId-only output) is currently supported. Loads analyze one Unicode word
+with shared NFKC normalization and full case folding;
 results are ordered by DocId, with limits allowed only at the query root.
+Use `a.and_not(b)` or `a & !b` for document exclusion; `X AND_NOT X` is planned as Empty.
+The optimizer canonicalizes AND/OR and applies bounded Boolean rewrites.
+An explicitly prepared, snapshot-bound common-term complement cache is optional.
+See [query details](docs/query-language.md) and [benchmarks](docs/and-not-benchmark.md).
 The web UI at `/` runs this pipeline. The original ranked search remains at
 `/search` and `/api/search`.
 
 ```sh
 # Creates field indexes, prints plan + results, and writes trace.json:
-cargo run -p engine --example query_index -- /tmp/query-demo
+cargo run -p engine --example query_index -- /hdd/search-engine/query-demo
 ```
 
 See [the language and execution design draft](docs/query-language.md) for the

@@ -1,5 +1,6 @@
 const fn d(value: u64) -> engine::core::DocId {
-    engine::core::DocId::new(value).unwrap()
+    assert!(value <= u32::MAX as u64);
+    engine::core::DocId::new(value as u32).unwrap()
 }
 use engine::{
     core::DocId,
@@ -178,8 +179,8 @@ fn pending_children_resume_after_dropped_futures_and_batches() {
         (true, AndStrategy::LeftFirst),
         (true, AndStrategy::RightFirst),
     ] {
-        let left = Yielding::new(resident(vec![d(1), d(2), d(4), d(8), d(u64::MAX)]));
-        let right = Yielding::new(resident(vec![d(1), d(4), d(6), d(8), d(u64::MAX)]));
+        let left = Yielding::new(resident(vec![d(1), d(2), d(4), d(8), d(u32::MAX as u64)]));
+        let right = Yielding::new(resident(vec![d(1), d(4), d(6), d(8), d(u32::MAX as u64)]));
         let mut cursor: Box<dyn Cursor<D = DocId> + Unpin> = if and {
             Box::new(And::with_strategy(left, right, strategy))
         } else {
@@ -201,7 +202,7 @@ fn pending_children_resume_after_dropped_futures_and_batches() {
             drive(cursor.advance(d(4))).unwrap(),
             AdvanceDoc::Found(doc0) if doc0.get() == d(4).get()));
         assert_eq!(drive(cursor.next()).unwrap(), Some(d(4)));
-        let targets = [d(7), d(8), d(1), d(u64::MAX), d(1)];
+        let targets = [d(7), d(8), d(1), d(u32::MAX as u64), d(1)];
         let mut out = [None, None, None, None, None];
         let mut n = 0;
         while n < targets.len() {
@@ -212,11 +213,13 @@ fn pending_children_resume_after_dropped_futures_and_batches() {
         assert!(matches!(out[0], Some(AdvanceDoc::NotFound(doc0)) if doc0.get() == d(8).get()));
         assert!(matches!(out[1], Some(AdvanceDoc::Found(doc0)) if doc0.get() == d(8).get()));
         assert!(matches!(out[2], Some(AdvanceDoc::NotFound(doc0)) if doc0.get() == d(8).get()));
-        assert!(matches!(out[3], Some(AdvanceDoc::Found(doc0)) if doc0.get() == d(u64::MAX).get()));
         assert!(
-            matches!(out[4], Some(AdvanceDoc::NotFound(doc0)) if doc0.get() == d(u64::MAX).get())
+            matches!(out[3], Some(AdvanceDoc::Found(doc0)) if doc0.get() == d(u32::MAX as u64).get())
         );
-        assert_eq!(drive(cursor.next()).unwrap(), Some(d(u64::MAX)));
+        assert!(
+            matches!(out[4], Some(AdvanceDoc::NotFound(doc0)) if doc0.get() == d(u32::MAX as u64).get())
+        );
+        assert_eq!(drive(cursor.next()).unwrap(), Some(d(u32::MAX as u64)));
         assert_eq!(drive(cursor.next()).unwrap(), None);
     }
 }

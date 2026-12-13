@@ -1,5 +1,6 @@
 const fn d(value: u64) -> engine::core::DocId {
-    engine::core::DocId::new(value).unwrap()
+    assert!(value <= u32::MAX as u64);
+    engine::core::DocId::new(value as u32).unwrap()
 }
 use engine::{
     core::DocId,
@@ -137,11 +138,11 @@ fn index(
     stats: &Rc<Stats>,
     yielding: bool,
     failing: bool,
-) -> InvertedIndex<'static, String> {
+) -> InvertedIndex<'static, engine::Term> {
     let mut index = InvertedIndex::default();
     for (key, docs) in entries {
         index.insert(PostingList::new(
-            key.to_string(),
+            engine::Term::new(key),
             PostingSource::DocId(Box::new(Source {
                 docs: docs.to_vec(),
                 stats: stats.clone(),
@@ -191,7 +192,7 @@ fn scripts_build_shared_dags_and_run_with_distinct_fields() {
     catalog.insert("content", &content);
     let bound = plan(&dag, &catalog).unwrap();
     assert_eq!(stats.opens.get(), 0);
-    assert!(bound.explain().contains("RightFirst"));
+    assert!(!bound.explain().contains("And("));
     let executor = execute(&bound);
     assert_eq!(stats.polls.get(), 0);
     assert_eq!(collect(executor), [d(1), d(3), d(9)]);
@@ -278,7 +279,7 @@ fn planner_validates_even_empty_branches_and_zero_limits() {
 fn planner_simplifies_missing_terms_duplicates_and_limits() {
     let stats = Rc::new(Stats::default());
     let index = index(
-        &[("café", &const { [d(1), d(3), d(u64::MAX)] })],
+        &[("café", &const { [d(1), d(3), d(u32::MAX as u64)] })],
         &stats,
         false,
         false,
@@ -288,14 +289,17 @@ fn planner_simplifies_missing_terms_duplicates_and_limits() {
     for (script, expected) in [
         (r#"load(TITLE, "café", NONE).limit(2)"#, vec![d(1), d(3)]),
         (r#"load(TITLE, "café", NONE).limit(0)"#, vec![]),
-        (r#"load(TITLE, "CAFÉ", NONE)"#, vec![]),
+        (
+            r#"load(TITLE, "CAFÉ", NONE)"#,
+            vec![d(1), d(3), d(u32::MAX as u64)],
+        ),
         (
             r#"load(TITLE, "café", NONE) & load(TITLE, "missing", NONE)"#,
             vec![],
         ),
         (
             r#"load(TITLE, "café", NONE) | load(TITLE, "missing", NONE)"#,
-            vec![d(1), d(3), d(u64::MAX)],
+            vec![d(1), d(3), d(u32::MAX as u64)],
         ),
     ] {
         let bound = plan(&evaluate(script).unwrap(), &catalog).unwrap();
@@ -312,7 +316,7 @@ fn planner_simplifies_missing_terms_duplicates_and_limits() {
 }
 
 #[test]
-fn planner_chooses_the_smaller_side_without_reordering_properties() {
+fn planner_chooses_the_smaller_side_after_canonical_ordering() {
     let stats = Rc::new(Stats::default());
     let index = index(
         &[
@@ -326,7 +330,7 @@ fn planner_chooses_the_smaller_side_without_reordering_properties() {
     let mut catalog = Catalog::new();
     catalog.insert("content", &index);
     for (lhs, rhs, expected) in [
-        ("small", "large", AndStrategy::LeftFirst),
+        ("small", "large", AndStrategy::RightFirst),
         ("large", "small", AndStrategy::RightFirst),
     ] {
         let draft = QueryDraft::new();
@@ -385,7 +389,7 @@ fn dag_expansion_is_bounded_before_execution() {
         let b = format!("b{i}");
         for key in [&a, &b] {
             index.insert(PostingList::new(
-                key.clone(),
+                engine::Term::new(&key),
                 PostingSource::DocId(Box::new(Source {
                     docs: vec![d(1)],
                     stats: stats.clone(),
@@ -530,7 +534,7 @@ mod tracing_tests {
                 .is_pending()
         );
         let mut docs = Vec::new();
-        let mut out = [Some(d(u64::MAX)); 3];
+        let mut out = [Some(d(u32::MAX as u64)); 3];
         loop {
             let count = drive(runner.next_batch(&mut out)).unwrap();
             if count == 0 {
@@ -697,9 +701,12 @@ mod tracing_tests {
             let stats = Rc::new(Stats::default());
             let index = index(
                 &[
-                    ("common", &const { [d(1), d(2), d(3), d(4), d(u64::MAX)] }),
+                    (
+                        "common",
+                        &const { [d(1), d(2), d(3), d(4), d(u32::MAX as u64)] },
+                    ),
                     ("a", &const { [d(2), d(4)] }),
-                    ("b", &const { [d(1), d(3), d(u64::MAX)] }),
+                    ("b", &const { [d(1), d(3), d(u32::MAX as u64)] }),
                 ],
                 &stats,
                 true,
@@ -782,7 +789,7 @@ mod tracing_tests {
         for id in ids {
             let (field, term, docs) = leaves.remove(&id).unwrap();
             grouped
-                .entry((field, term))
+                .entry((field, term.to_string()))
                 .or_insert_with(|| (docs, VecDeque::new()))
                 .1
                 .push_back(streams.remove(&id).unwrap());
@@ -791,7 +798,7 @@ mod tracing_tests {
         for ((field, term), (docs, replies)) in grouped {
             assert_eq!(field, "content");
             index.insert(PostingList::new(
-                term,
+                term.into(),
                 PostingSource::DocId(Box::new(ReplaySource {
                     docs,
                     replies: RefCell::new(replies),
@@ -897,7 +904,7 @@ mod tracing_tests {
                 _: &mut Context<'_>,
                 out: &mut [Option<DocId>],
             ) -> Poll<io::Result<usize>> {
-                out[0] = Some(d(u64::MAX));
+                out[0] = Some(d(u32::MAX as u64));
                 Poll::Ready(Err(io::Error::from_raw_os_error(5)))
             }
         }
@@ -924,7 +931,7 @@ mod tracing_tests {
         assert!(recording.is_complete());
         assert!(events(&recording).iter().any(|e| matches!(e,
             ExecutionEvent::CursorReturned { outcome: Outcome::NextBatch { completion: Completion::Error(error), after }, .. }
-            if error.raw_os_error == Some(5) && after == &[Some(d(u64::MAX)), Some(d(22))])));
+            if error.raw_os_error == Some(5) && after == &[Some(d(u32::MAX as u64)), Some(d(22))])));
         assert!(events(&recording).iter().any(|e| matches!(
             e,
             ExecutionEvent::ExecutionDropped {
@@ -1025,4 +1032,293 @@ mod tracing_tests {
             .unwrap();
         assert!(wake > dropped);
     }
+}
+
+#[test]
+fn canonical_boolean_planning_validates_before_rewriting() {
+    let stats = Rc::new(Stats::default());
+    let index = index(
+        &[
+            ("a", &[d(1), d(2), d(3)]),
+            ("b", &[d(2), d(3)]),
+            ("c", &[d(3), d(4)]),
+        ],
+        &stats,
+        false,
+        false,
+    );
+    let mut catalog = Catalog::new();
+    catalog.insert("content", &index);
+    let definitions = r#"let a=load(CONTENT,"A",NONE);let b=load(CONTENT,"b",NONE);let c=load(CONTENT,"c",NONE);"#;
+    for (expression, expected, operator) in [
+        ("a.and_not(a)", vec![], "Empty"),
+        ("(a & b).and_not(b & a)", vec![], "Empty"),
+        ("((a & b) & c).and_not(c & (b & a))", vec![], "Empty"),
+        ("(a | (b | a)).and_not(b | a)", vec![], "Empty"),
+        ("a & (a | b)", vec![d(1), d(2), d(3)], "Load"),
+        ("a | (a & b)", vec![d(1), d(2), d(3)], "Load"),
+        ("a.and_not(b) & b", vec![], "Empty"),
+        ("(a & b).and_not(a)", vec![], "Empty"),
+        ("a.and_not(b).and_not(c)", vec![d(1)], "AndNot"),
+        ("a.and_not(empty())", vec![d(1), d(2), d(3)], "Load"),
+        ("a - b", vec![d(1)], "AndNot"),
+        ("a & !a", vec![], "Empty"),
+        ("a & !b", vec![d(1)], "AndNot"),
+        ("!b & a", vec![d(1)], "AndNot"),
+        ("(a & b & c) | (c & a & b)", vec![d(3)], "And"),
+        ("(a | b).and_not(c)", vec![d(1), d(2)], "AndNot"),
+    ] {
+        let dag = evaluate(&format!("{definitions}{expression}")).unwrap();
+        let bound = plan(&dag, &catalog).unwrap();
+        assert!(
+            bound.explain().contains(operator),
+            "{expression}: {}",
+            bound.explain()
+        );
+        assert_eq!(collect(execute(&bound)), expected, "{expression}");
+    }
+    for expression in [
+        r#"empty() & load("unknown","a",NONE)"#,
+        r#"load("unknown","a",NONE).and_not(load("unknown","a",NONE))"#,
+        r#"empty().and_not(load(CONTENT,"a",POSITIONS))"#,
+        r#"load(CONTENT,"a",NONE).limit(0).and_not(empty())"#,
+    ] {
+        assert!(
+            plan(&evaluate(expression).unwrap(), &catalog).is_err(),
+            "{expression}"
+        );
+    }
+}
+#[test]
+fn rejection_work_limits_deadlines_and_cancellation_are_observed_inside_batches() {
+    use engine::query::{budget::ExecutionOptions, execute::execute_with_options};
+    use std::{
+        sync::{
+            Arc,
+            atomic::{AtomicBool, Ordering},
+        },
+        time::Duration,
+    };
+    let stats = Rc::new(Stats::default());
+    let docs = (1..1_000).map(d).collect::<Vec<_>>();
+    let index = index(&[("a", &docs), ("b", &docs)], &stats, false, false);
+    let mut catalog = Catalog::new();
+    catalog.insert("content", &index);
+    let bound = plan(
+        &evaluate(r#"load(CONTENT,"a",NONE).and_not(load(CONTENT,"b",NONE)).limit(1)"#).unwrap(),
+        &catalog,
+    )
+    .unwrap();
+    let cancellation = Arc::new(AtomicBool::new(false));
+    let options = ExecutionOptions {
+        max_work: 100,
+        work_per_poll: 1,
+        cancellation: cancellation.clone(),
+        ..ExecutionOptions::default()
+    };
+    let mut executor = execute_with_options(&bound, options);
+    assert!(
+        drive(executor.next())
+            .unwrap_err()
+            .to_string()
+            .contains("budget")
+    );
+    let mut executor = execute_with_options(
+        &bound,
+        ExecutionOptions {
+            timeout: Duration::ZERO,
+            ..ExecutionOptions::default()
+        },
+    );
+    assert_eq!(
+        drive(executor.next()).unwrap_err().kind(),
+        io::ErrorKind::TimedOut
+    );
+    let mut executor = execute_with_options(
+        &bound,
+        ExecutionOptions {
+            work_per_poll: 1,
+            cancellation: cancellation.clone(),
+            ..ExecutionOptions::default()
+        },
+    );
+    assert!(
+        std::pin::pin!(executor.next())
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+            .is_pending()
+    );
+    cancellation.store(true, Ordering::Relaxed);
+    assert_eq!(
+        drive(executor.next()).unwrap_err().kind(),
+        io::ErrorKind::Interrupted
+    );
+    // A quantum of one must still progress through nested operator wrappers.
+    let mut executor = execute_with_options(
+        &bound,
+        ExecutionOptions {
+            work_per_poll: 1,
+            ..ExecutionOptions::default()
+        },
+    );
+    assert_eq!(drive(executor.next()).unwrap(), None);
+}
+
+#[test]
+fn prepared_complements_use_live_snapshots_respect_limits_and_invalidate_on_rebind() {
+    use engine::query::complement::ComplementOptions;
+    let stats = Rc::new(Stats::default());
+    let index = index(
+        &[
+            ("all", &[d(1), d(2), d(3), d(4), d(5), d(6)]),
+            ("the", &[d(1), d(2), d(3), d(4)]),
+        ],
+        &stats,
+        false,
+        false,
+    );
+    let mut catalog = Catalog::new();
+    catalog.insert("content", &index);
+    let options = || ComplementOptions {
+        min_document_frequency: 0.5,
+        max_bytes: 32,
+        ..ComplementOptions::default()
+    };
+    let report = drive(catalog.prepare_complements(
+        vec![d(1), d(2), d(3), d(5)],
+        [("content".into(), "the".into())],
+        options(),
+    ))
+    .unwrap();
+    assert_eq!(report.terms_built, 1);
+    assert_eq!(report.retained_bytes, 20);
+    for (script, expected) in [
+        (
+            r#"load(CONTENT,"all",NONE).and_not(load(CONTENT,"the",NONE))"#,
+            vec![d(5)],
+        ),
+        (
+            r#"load(CONTENT,"all",NONE).and_not(load(CONTENT,"the",NONE)).limit(1)"#,
+            vec![d(5)],
+        ),
+        (
+            r#"load(CONTENT,"all",NONE).limit(4)"#,
+            vec![d(1), d(2), d(3), d(5)],
+        ),
+        (
+            r#"load(CONTENT,"all",NONE).and_not(load(CONTENT,"the",NONE)) | load(CONTENT,"all",NONE)"#,
+            vec![d(1), d(2), d(3), d(5)],
+        ),
+    ] {
+        let bound = plan(&evaluate(script).unwrap(), &catalog).unwrap();
+        assert_eq!(collect(execute(&bound)), expected);
+        for (id, node) in bound.nodes().iter().enumerate() {
+            match node.operation {
+                PlanOperation::And { lhs, rhs, .. }
+                | PlanOperation::Or { lhs, rhs }
+                | PlanOperation::AndNot { lhs, rhs } => assert!(lhs < id && rhs < id),
+                PlanOperation::Limit { input, .. } => assert!(input < id),
+                _ => {}
+            }
+        }
+    }
+    let bound = plan(
+        &evaluate(r#"load(CONTENT,"all",NONE).and_not(load(CONTENT,"the",NONE))"#).unwrap(),
+        &catalog,
+    )
+    .unwrap();
+    assert!(bound.explain().contains("[complement]"));
+    drop(bound);
+    // Failed replacement is transactional: the old snapshot is still valid.
+    assert!(drive(catalog.prepare_complements(vec![d(2), d(1)], [], options())).is_err());
+    assert_eq!(catalog.complement_report().unwrap().retained_bytes, 20);
+    catalog.insert("content", &index);
+    assert!(catalog.complement_report().is_none());
+    // Newly live document 6 must appear after explicit snapshot preparation.
+    drive(catalog.prepare_complements(
+        vec![d(1), d(2), d(3), d(5), d(6)],
+        [("content".into(), "the".into())],
+        options(),
+    ))
+    .unwrap();
+    let bound = plan(
+        &evaluate(r#"load(CONTENT,"all",NONE).and_not(load(CONTENT,"the",NONE))"#).unwrap(),
+        &catalog,
+    )
+    .unwrap();
+    assert_eq!(collect(execute(&bound)), vec![d(5), d(6)]);
+    drop(bound);
+    // Universe fills the byte cap: no unbounded complement allocation.
+    let report = drive(catalog.prepare_complements(
+        vec![d(1), d(2), d(3), d(5)],
+        [("content".into(), "the".into())],
+        ComplementOptions {
+            max_bytes: 16,
+            ..options()
+        },
+    ))
+    .unwrap();
+    assert_eq!(report.terms_built, 0);
+    assert_eq!(report.terms_skipped, 1);
+    assert_eq!(report.retained_bytes, 16);
+}
+
+#[test]
+fn exhaustion_remains_permanent_when_work_allowance_is_spent() {
+    use engine::query::{budget::ExecutionOptions, execute::execute_with_options};
+    let stats = Rc::new(Stats::default());
+    let index = index(&[], &stats, false, false);
+    let mut catalog = Catalog::new();
+    catalog.insert("content", &index);
+    let bound = plan(&evaluate("empty()").unwrap(), &catalog).unwrap();
+    let mut executor = execute_with_options(
+        &bound,
+        ExecutionOptions {
+            max_work: 1,
+            ..ExecutionOptions::default()
+        },
+    );
+    assert_eq!(drive(executor.next()).unwrap(), None);
+    assert_eq!(drive(executor.next()).unwrap(), None);
+}
+
+#[test]
+fn shared_complements_require_the_same_immutable_snapshot() {
+    use engine::query::complement::{ComplementOptions, SnapshotId};
+    let stats = Rc::new(Stats::default());
+    let source = index(
+        &[("a", &[d(1), d(2)]), ("b", &[d(1)])],
+        &stats,
+        false,
+        false,
+    );
+    let snapshot = SnapshotId::new();
+    let mut startup = Catalog::for_snapshot(snapshot);
+    startup.insert("content", &source);
+    drive(startup.prepare_complements(
+        vec![d(1), d(2)],
+        [("content".into(), "b".into())],
+        ComplementOptions {
+            min_document_frequency: 0.5,
+            ..Default::default()
+        },
+    ))
+    .unwrap();
+    let prepared = startup.prepared_complements().unwrap();
+    drop(startup);
+    let mut query = Catalog::for_snapshot(snapshot);
+    query.insert("content", &source);
+    query.use_prepared_complements(&prepared).unwrap();
+    let bound = plan(
+        &evaluate(r#"load(CONTENT,"a",NONE).and_not(load(CONTENT,"b",NONE))"#).unwrap(),
+        &query,
+    )
+    .unwrap();
+    assert_eq!(collect(execute(&bound)), vec![d(2)]);
+    drop(bound);
+    query.insert("content", &source);
+    assert!(query.use_prepared_complements(&prepared).is_err());
+    let mut different = Catalog::new();
+    different.insert("content", &source);
+    assert!(different.use_prepared_complements(&prepared).is_err());
 }

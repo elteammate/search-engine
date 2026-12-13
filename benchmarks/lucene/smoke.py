@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Integration check against known IDs, including Unicode and unsigned 64-bit IDs."""
+"""Integration check against known IDs, including Unicode and 32-bit IDs."""
 import json, pathlib, subprocess, tempfile, os, random
 ROOT=pathlib.Path(__file__).resolve().parents[2]
 L0=ROOT/'target/release/examples/lucene_bench';LUCENE=ROOT/'data/lucene-portable/lucene'
-BIG=2**63+1
+BIG=2**32-1
 with tempfile.TemporaryDirectory(prefix='lucene-l0-') as tmp:
  root=pathlib.Path(tmp);source=root/'docs.jsonl'
  docs=[(1,'Anarchism','science art café CAFÉ İ'),(7,'History','science history'),(1000,'Art','art'),(BIG,'Science','science')]
@@ -41,4 +41,4 @@ with tempfile.TemporaryDirectory(prefix='lucene-l0-') as tmp:
     assert len(row['samples_ns'])==3
    metrics=json.loads(pathlib.Path(str(prefix)+f'-w{worker}.metrics.json').read_text())
    assert metrics['requests']==3*len(queries)
- print('PASS: both engines match all known IDs across Unicode, u64 IDs, AND/OR, limits and empty results.')
+ print('PASS: both engines match all known IDs across Unicode, 32-bit IDs, AND/OR, limits and empty results.')

@@ -25,11 +25,11 @@ def vocabulary(index, rng):
         for path in sorted(index.glob(f"{field}-*.bin")):
             with path.open("rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
                 version, block_size, pos, _, entries = struct.unpack_from("<IIQQQ", data, 8)
-                if version != 2 or block_size != 4096:
+                if version != 4 or block_size != 4096:
                     raise ValueError("unsupported native index")
                 for _ in range(entries):
-                    length, _, _, _, _, docs, blocks = struct.unpack_from("<IIIIQQQ", data, pos)
-                    pos += 40
+                    length, _, _, _, _, docs, blocks, _, _ = struct.unpack_from("<IIIIQQQQQ", data, pos)
+                    pos += 56
                     if 3 <= length <= 24 and docs >= 10:
                         key = data[pos:pos + length]
                         if key.isalpha() and key.islower() and key.isascii():
@@ -44,7 +44,7 @@ def vocabulary(index, rng):
                                 slot = rng.randrange(seen[pool_key])
                                 if slot < len(pool):
                                     pool[slot] = item
-                    pos += length + (8 * blocks if blocks > 1 else 0)
+                    pos += length
     return pools, seen
 
 
@@ -309,7 +309,7 @@ def main():
     report = {"metadata": metadata, "summary": summary, "trials": trials,
               "families": family_rows, "digests": expected}
     (args.output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
-    lines = ["Seeded random-query closed-loop load; warmed 200k-document indexes.",
+    lines = ["Seeded random-query closed-loop load; warmed indexes specified in metadata.",
              "One outstanding query per worker; pinned to the specified logical CPUs.",
              f"CPU list: {args.cpus}; threaded shared index: {args.threaded}.",
              "Preplanned/unscored L0 enumeration; excludes HTTP, snippets, planning and index startup.",

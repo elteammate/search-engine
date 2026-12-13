@@ -6,11 +6,12 @@ use std::io::{self, BufRead};
 pub mod core;
 pub mod index;
 pub mod query;
+pub mod tokenizer;
 pub mod tracing;
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Document {
-    pub id: u64,
+    pub id: u32,
     pub title: String,
     pub url: String,
     pub text: String,
@@ -23,6 +24,8 @@ pub struct Document {
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(default)]
 pub struct DocumentMetadata {
+    pub source_wiki: Option<String>,
+    pub source_page_id: Option<u64>,
     /// ISO 8601 UTC timestamp from the revision's XML timestamp element.
     pub last_edited_at: Option<String>,
     pub revision_id: Option<u64>,
@@ -42,13 +45,7 @@ pub struct SearchHit<'a> {
 #[derive(Default)]
 pub struct Index {
     documents: Vec<Document>,
-    postings: HashMap<String, Vec<(usize, u32)>>,
-}
-
-fn tokens(text: &str) -> impl Iterator<Item = String> + '_ {
-    text.split(|c: char| !c.is_alphanumeric())
-        .filter(|token| !token.is_empty())
-        .map(str::to_lowercase)
+    postings: HashMap<Term, Vec<(usize, u32)>>,
 }
 
 impl Index {
@@ -74,10 +71,10 @@ impl Index {
     pub fn insert(&mut self, document: Document) {
         let position = self.documents.len();
         let mut frequencies = HashMap::new();
-        for token in tokens(&document.text) {
+        for token in tokenizer::tokenize(&document.text) {
             *frequencies.entry(token).or_insert(0u32) += 1;
         }
-        for token in tokens(&document.title) {
+        for token in tokenizer::tokenize(&document.title) {
             *frequencies.entry(token).or_insert(0u32) += 5;
         }
         for (token, frequency) in frequencies {
@@ -102,7 +99,7 @@ impl Index {
     pub fn search(&self, query: &str, limit: usize) -> Vec<SearchHit<'_>> {
         let mut scores: HashMap<usize, f64> = HashMap::new();
         let mut seen = HashSet::new();
-        for token in tokens(query) {
+        for token in tokenizer::tokenize(query) {
             if !seen.insert(token.clone()) {
                 continue;
             }
@@ -133,7 +130,10 @@ mod tests {
     #[test]
     fn ranks_title_matches_and_handles_unicode_and_empty_queries() {
         let mut index = Index::default();
-        for (id, title, text) in [(1, "Other", "Rust café"), (2, "Rust", "A language")] {
+        for (id, title, text) in [
+            (1, "Other", "Rust café Straße cafe\u{301}"),
+            (2, "Rust", "A language"),
+        ] {
             index.insert(Document {
                 id,
                 title: title.into(),
@@ -144,6 +144,8 @@ mod tests {
         }
         assert_eq!(index.search("RUST!", 10)[0].document.id, 2);
         assert_eq!(index.search("CAFÉ", 10)[0].document.id, 1);
+        assert_eq!(index.search("STRASSE", 10)[0].document.id, 1);
+        assert_eq!(index.search("ＲＵＳＴ", 10)[0].document.id, 2);
         assert_eq!(
             index.search("rust rust", 10)[0].score,
             index.search("rust", 10)[0].score
@@ -184,3 +186,6 @@ mod tests {
         assert!(error.to_string().contains("line 2"));
     }
 }
+
+/// Owned immutable term, with short strings stored inline.
+pub use smol_str::SmolStr as Term;

@@ -1,7 +1,8 @@
 use engine::core::DocId;
 
 const fn d(value: u64) -> engine::core::DocId {
-    engine::core::DocId::new(value).unwrap()
+    assert!(value <= u32::MAX as u64);
+    engine::core::DocId::new(value as u32).unwrap()
 }
 use engine::index::{
     builder::DiskIndexWriter,
@@ -85,4 +86,45 @@ fn immutable_directory_survives_runtime_and_path_replacement_with_independent_wo
     }
     drop(shared);
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn compact_dictionary_handles_unsorted_unicode_and_prefix_keys() {
+    let path = std::env::temp_dir().join(format!("compact-dictionary-{}.bin", std::process::id()));
+    monoio::RuntimeBuilder::<monoio::FusionDriver>::new()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let keys = [
+                "z",
+                "éclair",
+                "a",
+                "alphabet",
+                "alpha",
+                "東京",
+                "a very long term which exceeds inline storage",
+            ];
+            let mut writer = DiskIndexWriter::create(&path).await.unwrap();
+            for (i, key) in keys.iter().enumerate() {
+                writer.append(*key, [d(i as u64 + 1)]).await.unwrap();
+            }
+            writer.finish().await.unwrap();
+            let shared = loader::open_shared(&path).await.unwrap();
+            let bound = shared.bind().unwrap();
+            let index = loader::open(&path).await.unwrap();
+            assert_eq!(shared.len(), keys.len());
+            for (i, key) in keys.iter().enumerate() {
+                assert!(shared.contains_key(key));
+                assert!(index.get(*key).is_some());
+                let list = bound.get(key).unwrap().unwrap();
+                assert_eq!(list.metadata().key.as_str(), *key);
+                let PostingSource::DocId(source) = list.source(PostingKind::DocId).unwrap();
+                assert_eq!(source.cursor().next().await.unwrap(), Some(d(i as u64 + 1)));
+            }
+            for missing in ["alph", "alphabets", "é", "missing"] {
+                assert!(!shared.contains_key(missing));
+                assert!(bound.get(missing).unwrap().is_none());
+            }
+        });
+    std::fs::remove_file(path).unwrap();
 }

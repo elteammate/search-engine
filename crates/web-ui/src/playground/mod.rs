@@ -1,4 +1,5 @@
 //! A bounded request queue feeding one thread-local Monoio query worker.
+pub mod auxiliary;
 pub mod disk;
 pub mod documents;
 use documents::Documents;
@@ -99,6 +100,7 @@ pub struct Info {
     pub fields: Vec<FieldInfo>,
     pub storage: &'static str,
     pub worker: &'static str,
+    pub auxiliary: auxiliary::AuxiliaryInfo,
 }
 struct Job {
     request: RunRequest,
@@ -112,7 +114,7 @@ pub struct QueryService {
     pub documents: Arc<Documents>,
 }
 impl QueryService {
-    pub fn start(path: impl AsRef<Path>) -> io::Result<Self> {
+    pub fn start(path: impl AsRef<Path>, auxiliary: auxiliary::AuxConfig) -> io::Result<Self> {
         let path = path.as_ref().to_owned();
         let (sender, requests) = mpsc::sync_channel::<Job>(8);
         let (ready, initialized) = mpsc::sync_channel(1);
@@ -122,11 +124,12 @@ impl QueryService {
                 let setup = (|| {
                     let mut runtime =
                         monoio::RuntimeBuilder::<monoio::FusionDriver>::new().build()?;
-                    let corpus = if path.is_dir() {
+                    let mut corpus = if path.is_dir() {
                         runtime.block_on(disk::open(&path))?
                     } else {
                         Corpus::load(&path)?
                     };
+                    runtime.block_on(corpus.prepare_auxiliary(&auxiliary))?;
                     Ok::<_, io::Error>((corpus, runtime))
                 })();
                 let (corpus, mut runtime) = match setup {
@@ -187,11 +190,52 @@ impl DynPostingSource for MemoryList {
         u64::from(!self.0.is_empty())
     }
 }
+enum FieldIndex {
+    Memory(InvertedIndex<'static, engine::Term>),
+    Disk(Vec<engine::index::loader::BoundShard>),
+}
+impl FieldIndex {
+    fn resolve(
+        &self,
+        query: &engine::query::QueryDag,
+        field_name: &str,
+    ) -> io::Result<InvertedIndex<'static, engine::Term>> {
+        let mut index = InvertedIndex::default();
+        if let Self::Disk(shards) = self {
+            for node in query.nodes() {
+                if let engine::query::Node::Load { field, term, .. } = node {
+                    if field.as_str() != field_name || index.get(term.as_str()).is_some() {
+                        continue;
+                    }
+                    for shard in shards {
+                        if let Some(posting) = shard.get(term)? {
+                            if index.insert(posting).is_some() {
+                                return Err(io::Error::other("duplicate term across shards"));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(index)
+    }
+    fn index<'a>(
+        &'a self,
+        resolved: &'a InvertedIndex<'static, engine::Term>,
+    ) -> &'a InvertedIndex<'static, engine::Term> {
+        match self {
+            Self::Memory(index) => index,
+            Self::Disk(_) => resolved,
+        }
+    }
+}
 pub(super) struct Corpus {
     documents: Arc<Documents>,
-    title: InvertedIndex<'static, String>,
-    content: InvertedIndex<'static, String>,
+    title: FieldIndex,
+    content: FieldIndex,
     info: Info,
+    snapshot: engine::query::complement::SnapshotId,
+    auxiliary: Option<engine::query::complement::PreparedComplements>,
 }
 impl Corpus {
     fn load(path: &Path) -> io::Result<Self> {
@@ -208,10 +252,14 @@ impl Corpus {
     }
     fn build(docs: Vec<Document>) -> io::Result<Self> {
         let mut documents = HashMap::new();
-        let mut titles = HashMap::<String, Vec<DocId>>::new();
-        let mut contents = HashMap::<String, Vec<DocId>>::new();
+        let mut titles = HashMap::<engine::Term, Vec<DocId>>::new();
+        let mut contents = HashMap::<engine::Term, Vec<DocId>>::new();
         for doc in docs {
-            let id = DocId::new(doc.id).ok_or_else(|| io::Error::other("zero document ID"))?;
+            let id = DocId::new(
+                u32::try_from(doc.id)
+                    .map_err(|_| io::Error::other("document ID exceeds 32 bits"))?,
+            )
+            .ok_or_else(|| io::Error::other("zero document ID"))?;
             if documents.contains_key(&id) {
                 return Err(io::Error::other(format!(
                     "duplicate document ID {}",
@@ -219,11 +267,7 @@ impl Corpus {
                 )));
             }
             for (text, postings) in [(&doc.title, &mut titles), (&doc.text, &mut contents)] {
-                let tokens: HashSet<_> = text
-                    .split(|c: char| !c.is_alphanumeric())
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_lowercase)
-                    .collect();
+                let tokens: HashSet<_> = engine::tokenizer::tokenize(text).collect();
                 for term in tokens {
                     postings.entry(term).or_default().push(id);
                 }
@@ -253,13 +297,16 @@ impl Corpus {
             ],
             storage: "RAM postings · JSONL corpus",
             worker: "query-worker",
+            auxiliary: Default::default(),
         };
-        fn index(postings: HashMap<String, Vec<DocId>>) -> InvertedIndex<'static, String> {
+        fn index(
+            postings: HashMap<engine::Term, Vec<DocId>>,
+        ) -> InvertedIndex<'static, engine::Term> {
             let mut index = InvertedIndex::default();
             for (term, mut ids) in postings {
                 ids.sort_unstable();
                 index.insert(PostingList::new(
-                    term,
+                    term.into(),
                     PostingSource::DocId(Box::new(MemoryList(ids.into()))),
                 ));
             }
@@ -267,9 +314,11 @@ impl Corpus {
         }
         Ok(Self {
             documents: Arc::new(Documents::Memory(documents)),
-            title: index(titles),
-            content: index(contents),
+            title: FieldIndex::Memory(index(titles)),
+            content: FieldIndex::Memory(index(contents)),
             info,
+            snapshot: Default::default(),
+            auxiliary: None,
         })
     }
     async fn run(&self, request: RunRequest, queued: Duration) -> RunResponse {
@@ -297,10 +346,24 @@ impl Corpus {
                 stage: "language".into(),
                 message: error.to_string(),
             })?;
-            let mut catalog = Catalog::new();
-            catalog.insert("title", &self.title);
-            catalog.insert("content", &self.content);
             let mark = Instant::now();
+            let resolve_error = |error: io::Error| RunError {
+                stage: "planner".into(),
+                message: error.to_string(),
+            };
+            let title = self.title.resolve(&query, "title").map_err(resolve_error)?;
+            let content = self
+                .content
+                .resolve(&query, "content")
+                .map_err(resolve_error)?;
+            let mut catalog = Catalog::for_snapshot(self.snapshot);
+            catalog.insert("title", self.title.index(&title));
+            catalog.insert("content", self.content.index(&content));
+            if let Some(auxiliary) = &self.auxiliary {
+                catalog
+                    .use_prepared_complements(auxiliary)
+                    .map_err(resolve_error)?;
+            }
             let plan = plan_traced(&query, &catalog, &trace);
             response.timings.plan_ms = mark.elapsed().as_secs_f64() * 1000.0;
             let plan = plan.map_err(|error| RunError {
@@ -318,9 +381,7 @@ impl Corpus {
                     if mark.elapsed() > Duration::from_secs(30) {
                         return Err(RunError {
                             stage: "executor".into(),
-                            message:
-                                "Execution exceeded the 30 second budget (checked between batches)"
-                                    .into(),
+                            message: "Execution exceeded the 30 second budget".into(),
                         });
                     }
                     let room = batch.len().min(request.result_limit + 1 - ids.len());
@@ -365,7 +426,7 @@ mod tests {
     use super::*;
     fn corpus() -> Corpus {
         let docs = [
-            (u64::MAX, "Rust", "search systems"),
+            (u32::MAX, "Rust", "search systems"),
             (2, "Search", "rust search"),
             (1, "Rust guide", "systems"),
         ]
@@ -405,7 +466,7 @@ mod tests {
                 assert_eq!(result.replayable, level == RecordingLevel::Full);
                 assert_eq!(
                     result.results,
-                    [1, 2, u64::MAX].map(|id| engine::core::DocId::new(id).unwrap())
+                    [1, 2, u32::MAX].map(|id| engine::core::DocId::new(id).unwrap())
                 );
                 let recording: engine::tracing::Recording =
                     serde_json::from_str(&result.trace_json).unwrap();

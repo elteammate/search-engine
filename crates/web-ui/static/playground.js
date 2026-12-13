@@ -3,6 +3,8 @@ const $ = selector => document.querySelector(selector);
 const svgNS = 'http://www.w3.org/2000/svg';
 const samples = {
   intersection: 'let science = load(TITLE, "science", NONE);\nlet physics = load(CONTENT, "physics", NONE);\nlet history = load(CONTENT, "history", NONE);\n\n((science | physics) & history).limit(20)',
+  difference: 'let topic = load(CONTENT, "science", NONE);\nlet excluded = load(CONTENT, "history", NONE);\n(topic & !excluded).limit(20)',
+  contradiction: 'let common = load(CONTENT, "the", NONE);\ncommon.and_not(common)',
   union: 'let title = load(TITLE, "astronomy", NONE);\nlet content = load(CONTENT, "astronomy", NONE);\n\n(title | content).limit(20)',
   shared: 'let science = load(CONTENT, "science", NONE);\nlet art = load(CONTENT, "art", NONE);\nlet music = load(CONTENT, "music", NONE);\n\n((science & art) | (science & music)).limit(20)',
   space: "// Match a topic in either field, then require exploration context.\nfn topic(word) {\n    load(TITLE, word, NONE) | load(CONTENT, word, NONE)\n}\nlet destinations = topic(\"mars\") | topic(\"moon\");\nlet missions = topic(\"spacecraft\") | topic(\"mission\");\nlet context = load(CONTENT, \"nasa\", NONE) | load(CONTENT, \"soviet\", NONE);\n((destinations & missions) & context).limit(100)",
@@ -13,7 +15,7 @@ const samples = {
   empty: 'load(TITLE, "__no_such_term__", NONE)',
   unsupported: '// Positions are not stored yet.\nload(CONTENT, "science", POSITIONS)'
 };
-const colors = {load:'#8b78d1',and:'#48a899',or:'#638fca',limit:'#d6a257',empty:'#a7acba'};
+const colors = {load:'#8b78d1',and:'#48a899',and_not:'#b65b38',or:'#638fca',limit:'#d6a257',empty:'#a7acba'};
 let response = null, recording = null, activeTab = 'plan', selectedNode = null, nodeFilter = null, eventPage = 0;
 let resultPage=0, timelineChoice=0, hoveredCursor=null;
 const executionLayout=document.createElement('div');executionLayout.className='execution-layout';$('#view-plan').before(executionLayout);executionLayout.append($('#view-plan'),$('#view-timeline'));
@@ -92,9 +94,9 @@ function renderAll(){
   renderPlan();if(activeTab==='results')renderResults();if(activeTab==='events')renderEvents();if(activeTab==='plan')renderTimeline();
 }
 function reachable(){if(!response?.plan)return[];const seen=new Set(),stack=[response.plan.root];while(stack.length){const id=stack.pop();if(seen.has(id))continue;seen.add(id);const op=response.plan.nodes[id].operation;stack.push(...children(op));}return[...seen].sort((a,b)=>a-b);}
-function children(op){if(op.operator==='and'||op.operator==='or')return[op.lhs,op.rhs];if(op.operator==='limit')return[op.input];return[];}
+function children(op){if(op.operator==='and'||op.operator==='or'||op.operator==='and_not')return[op.lhs,op.rhs];if(op.operator==='limit')return[op.input];return[];}
 function title(op){return op.operator.charAt(0).toUpperCase()+op.operator.slice(1);}
-function description(op){if(op.operator==='load')return op.field+' / '+op.term;if(op.operator==='and')return op.strategy;if(op.operator==='limit')return 'at most '+op.count+' documents';if(op.operator==='or')return 'deduplicated union';return 'no matching documents';}
+function description(op){if(op.operator==='load')return op.field+' / '+op.term;if(op.operator==='and')return op.strategy;if(op.operator==='limit')return 'at most '+op.count+' documents';if(op.operator==='or')return 'deduplicated union';if(op.operator==='and_not')return 'positive documents excluding negative matches';return 'no matching documents';}
 // Only fetch the hovered operation, never the complete recording. Keep a small cache.
 const intervalCache=new Map();let hoverTimer,hoverKey=null,hoverGeneration=0;
 function setCorrelatedCursor(id,reveal=false){
@@ -214,7 +216,7 @@ async function renderResults(){
   $('#result-description').textContent=`${number(data.total)} matching returned documents of ${number(response.result_count)}${response.truncated?' · result cap reached':''}.`;
   box.append(pager(data.total,data.page,data.size,'Results',page=>{resultPage=page;renderResults();}).node);
   if(!data.items.length){box.append(el('div',{class:'empty'},'No matching documents.'));return;}
-  for(const hit of data.items){const article=el('article',{class:'result-card'}),body=el('div'),link=el('a',{class:'result-title'},hit.title);try{const url=new URL(hit.url);if(['https:','http:'].includes(url.protocol)){link.href=url.href;link.target='_blank';link.rel='noopener noreferrer';}}catch{}body.append(link,el('p',{class:'result-snippet'},hit.snippet),el('div',{class:'result-url'},hit.url));article.append(el('span',{class:'result-id'},'#'+hit.id),body);box.append(article);}
+  for(const hit of data.items){const article=el('article',{class:'result-card'}),body=el('div'),link=el('a',{class:'result-title'},hit.title);try{const url=new URL(hit.url);if(['https:','http:'].includes(url.protocol)){link.href=url.href;link.target='_blank';link.rel='noopener noreferrer';}}catch{}const raw=el('a',{href:'/api/documents/'+encodeURIComponent(hit.id)+'/raw',target:'_blank',rel:'noopener',class:'result-raw'},'Open raw document');body.append(link,el('p',{class:'result-snippet'},hit.snippet),el('div',{class:'result-url'},hit.url),raw);article.append(el('span',{class:'result-id'},'#'+hit.id),body);box.append(article);}
 }
 $('#result-filter').oninput=debounce(()=>{resultPage=0;renderResults();});
 let timelineView=null, timelineFrame=0, timelineFetchTimer;
@@ -325,7 +327,7 @@ async function renderEvents(){pageRequests.get('event-detail')?.abort();const bo
 $('#event-filter').oninput=debounce(()=>{eventPage=0;renderEvents();});$('#clear-node-filter').onclick=()=>{nodeFilter=null;renderEvents();};$('#previous-events').onclick=()=>{eventPage--;renderEvents();};$('#next-events').onclick=()=>{eventPage++;renderEvents();};
 $('#download').onclick=()=>{if(response){const link=el('a',{href:'/api/runs/'+encodeURIComponent(response.id)+'/export',download:'query-trace.json'});link.click();}};
 let resizeTimer;window.addEventListener('resize',()=>{clearTimeout(resizeTimer);resizeTimer=setTimeout(()=>{if(activeTab==='plan')renderTimeline();},150);});
-async function init(){loadHistory();let saved;try{saved=localStorage.getItem('query-lab-script');}catch{}setScript(saved||samples.intersection);updateLevel();tab('plan');try{const res=await fetch('/api/playground');if(!res.ok)throw Error('Index information unavailable');const info=await res.json();$('#corpus-count').textContent=number(info.documents)+' articles · '+(info.wiki==='enwiki'?'English Wikipedia':info.wiki==='simplewiki'?'Simple English Wikipedia':'local corpus');const fields=$('#field-list');info.fields.forEach(field=>{const row=el('div',{class:'field-row'});row.append(el('code',{},field.name.toUpperCase()),el('span',{},number(field.terms)+' terms'));fields.append(row);});await runQuery();}catch(error){notice(error.message,true);$('#corpus-count').textContent='Index unavailable';}}
+async function init(){loadHistory();let saved;try{saved=localStorage.getItem('query-lab-script');}catch{}setScript(saved||samples.intersection);updateLevel();tab('plan');try{const res=await fetch('/api/playground');if(!res.ok)throw Error('Index information unavailable');const info=await res.json();$('#corpus-count').textContent=number(info.documents)+' articles · '+({'enwiki':'English Wikipedia','frwiki':'French Wikipedia','enwiki+frwiki':'English + French Wikipedia','simplewiki':'Simple English Wikipedia'}[info.wiki]||'local corpus')+(info.auxiliary?.ready?' · auxiliary lists ready ('+info.auxiliary.prepared.length+')':' · auxiliary lists disabled');const fields=$('#field-list');info.fields.forEach(field=>{const row=el('div',{class:'field-row'});row.append(el('code',{},field.name.toUpperCase()),el('span',{},number(field.terms)+' terms'));fields.append(row);});await runQuery();}catch(error){notice(error.message,true);$('#corpus-count').textContent='Index unavailable';}}
 init();
 
 // Storage is attached to the selected Load node, not a separate global view.

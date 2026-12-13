@@ -40,7 +40,7 @@ fn main() -> io::Result<()> {
             writer
                 .append(
                     "term",
-                    (1..=n).map(|id| engine::core::DocId::new(id).unwrap()),
+                    (1..=n).map(|id| engine::core::DocId::new(id.try_into().unwrap()).unwrap()),
                 )
                 .await?;
             writer.finish().await?;
@@ -66,7 +66,7 @@ fn main() -> io::Result<()> {
                             break;
                         }
                         for doc in &out[..count] {
-                            sum += std::hint::black_box(doc.unwrap().get());
+                            sum += std::hint::black_box(doc.unwrap().get() as u64);
                         }
                     }
                     assert_eq!(sum, n * (n + 1) / 2);

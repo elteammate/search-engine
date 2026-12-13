@@ -3,11 +3,14 @@
 //! `language::evaluate` builds a DAG without an index. `plan::plan` binds it to
 //! a borrowed field catalog. `execute::execute` creates independent cursors;
 //! only polling the executor reads postings. All results currently contain
-//! DocIds in ascending order, without ranking or implicit term normalization.
+//! DocIds in ascending order, without ranking. Loads use the shared Unicode text analyzer.
 
+pub mod budget;
+pub mod complement;
 pub mod execute;
 pub mod language;
 pub mod limits;
+mod normalize;
 use limits::{MAX_QUERY_DEPTH, MAX_QUERY_NODES};
 pub mod plan;
 pub mod trace;
@@ -69,10 +72,14 @@ pub enum Node {
     Empty,
     Load {
         field: DocumentField,
-        term: String,
+        term: crate::Term,
         properties: PostingProperties,
     },
     And {
+        lhs: NodeId,
+        rhs: NodeId,
+    },
+    AndNot {
         lhs: NodeId,
         rhs: NodeId,
     },
@@ -106,10 +113,12 @@ pub enum BuildError {
     MixedDrafts,
     TooManyNodes,
     TooDeep,
+    InvalidTerm,
 }
 impl fmt::Display for BuildError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::InvalidTerm => f.write_str("load requires exactly one Unicode word"),
             Self::MixedDrafts => f.write_str("cannot combine queries from different drafts"),
             Self::TooManyNodes => write!(f, "query exceeds the {MAX_QUERY_NODES}-node limit"),
             Self::TooDeep => write!(f, "query exceeds the {MAX_QUERY_DEPTH}-level depth limit"),
@@ -146,7 +155,7 @@ impl QueryDraft {
         }
         let depth = match &node {
             Node::Empty | Node::Load { .. } => 1,
-            Node::And { lhs, rhs } | Node::Or { lhs, rhs } => {
+            Node::And { lhs, rhs } | Node::Or { lhs, rhs } | Node::AndNot { lhs, rhs } => {
                 1 + draft.depths[lhs.0].max(draft.depths[rhs.0])
             }
             Node::Limit { input, .. } => 1 + draft.depths[input.0],
@@ -169,12 +178,14 @@ impl QueryDraft {
     pub fn load(
         &self,
         field: impl Into<DocumentField>,
-        term: impl Into<String>,
+        term: impl Into<crate::Term>,
         properties: PostingProperties,
     ) -> Result<Query, BuildError> {
+        let term =
+            crate::tokenizer::query_term(&term.into()).map_err(|_| BuildError::InvalidTerm)?;
         self.push(Node::Load {
             field: field.into(),
-            term: term.into(),
+            term,
             properties,
         })
     }
@@ -190,6 +201,14 @@ impl Query {
     pub fn and(&self, rhs: &Self) -> Result<Self, BuildError> {
         self.check_draft(rhs)?;
         self.draft.push(Node::And {
+            lhs: self.id,
+            rhs: rhs.id,
+        })
+    }
+    /// Exclude documents matching rhs; lhs always supplies candidates.
+    pub fn and_not(&self, rhs: &Self) -> Result<Self, BuildError> {
+        self.check_draft(rhs)?;
+        self.draft.push(Node::AndNot {
             lhs: self.id,
             rhs: rhs.id,
         })

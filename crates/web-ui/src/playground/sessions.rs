@@ -614,7 +614,7 @@ impl Session {
             .take_while(|r| r["sequence"].as_u64().unwrap_or(0) <= through)
         {
             let e = &r["value"];
-            if e["event"] == "resolved" && e["field"] == *field && e["term"] == *term {
+            if e["event"] == "resolved" && e["field"] == *field && e["term"] == term.as_str() {
                 metadata = e.clone();
             }
             if e["event"] == "cursor_created" && e["physical"].as_u64() == Some(physical as u64) {

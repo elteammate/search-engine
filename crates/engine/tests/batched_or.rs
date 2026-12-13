@@ -1,7 +1,8 @@
 use engine::core::DocId;
 
 const fn d(value: u64) -> engine::core::DocId {
-    engine::core::DocId::new(value).unwrap()
+    assert!(value <= u32::MAX as u64);
+    engine::core::DocId::new(value as u32).unwrap()
 }
 use engine::index::{
     block::{AdvanceDoc, PostingBlockHandle},
@@ -85,12 +86,12 @@ fn mixed_batches_seeks_and_pending_match_union_reference() {
         for mask in 0..64u64 {
             let lhs: Vec<_> = (1..700)
                 .filter(|i| i % 3 != 0)
-                .chain([u64::MAX])
+                .chain([u32::MAX as u64])
                 .map(d)
                 .collect();
             let rhs: Vec<_> = (1..700)
                 .filter(|i| mask & (1 << (i % 6)) != 0)
-                .chain([u64::MAX])
+                .chain([u32::MAX as u64])
                 .map(d)
                 .collect();
             let expected: Vec<_> = lhs
@@ -106,7 +107,7 @@ fn mixed_batches_seeks_and_pending_match_union_reference() {
             for step in 0..80 {
                 if step % 3 == 0 {
                     let target = if step == 78 {
-                        u64::MAX
+                        u32::MAX as u64
                     } else if step % 2 == 0 {
                         step * 8 + 1
                     } else {

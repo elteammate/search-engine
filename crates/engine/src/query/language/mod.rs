@@ -3,11 +3,15 @@
 use super::limits::*;
 use super::{PostingProperties, Query, QueryDag, QueryDraft};
 use crate::tracing::{NoopTracer, Tracer};
+#[derive(Clone)]
+struct Exclusion(Query);
+
 use rhai::{Engine, EvalAltResult, INT, ImmutableString, Scope};
 
 /// Evaluate a script whose final value must be a query. Constants TITLE and
 /// CONTENT name catalog fields; NONE, FREQUENCY and POSITIONS are bit masks.
-/// `load` takes exact terms, `&`/`|` compose queries, and `.limit(n)` caps output.
+/// `load` analyzes one Unicode word; `&`/`|` compose queries and `and_not` excludes.
+/// `.limit(n)` caps output. `a & !b` and `a - b` also express difference.
 /// Imports are disabled and evaluation has bounded operation/size/depth limits.
 pub fn evaluate(script: &str) -> Result<QueryDag, Box<EvalAltResult>> {
     evaluate_traced(script, &NoopTracer)
@@ -77,6 +81,34 @@ fn evaluate_inner(script: &str) -> Result<QueryDag, Box<EvalAltResult>> {
         "|",
         |lhs: Query, rhs: Query| -> Result<Query, Box<EvalAltResult>> {
             lhs.or(&rhs).map_err(|e| e.to_string().into())
+        },
+    );
+    // An exclusion is not executable on its own: no implicit all-documents scan.
+    engine.register_type_with_name::<Exclusion>("Exclusion");
+    engine.register_fn("!", |query: Query| Exclusion(query));
+    engine.register_fn("!", |query: Exclusion| query.0);
+    engine.register_fn(
+        "&",
+        |lhs: Query, rhs: Exclusion| -> Result<Query, Box<EvalAltResult>> {
+            lhs.and_not(&rhs.0).map_err(|e| e.to_string().into())
+        },
+    );
+    engine.register_fn(
+        "&",
+        |lhs: Exclusion, rhs: Query| -> Result<Query, Box<EvalAltResult>> {
+            rhs.and_not(&lhs.0).map_err(|e| e.to_string().into())
+        },
+    );
+    engine.register_fn(
+        "and_not",
+        |lhs: &mut Query, rhs: Query| -> Result<Query, Box<EvalAltResult>> {
+            lhs.and_not(&rhs).map_err(|e| e.to_string().into())
+        },
+    );
+    engine.register_fn(
+        "-",
+        |lhs: Query, rhs: Query| -> Result<Query, Box<EvalAltResult>> {
+            lhs.and_not(&rhs).map_err(|e| e.to_string().into())
         },
     );
     engine.register_fn(

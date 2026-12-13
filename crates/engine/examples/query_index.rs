@@ -1,4 +1,4 @@
-//! cargo run -p engine --example query_index -- /tmp/query-demo [query.rhai]
+//! cargo run -p engine --example query_index -- /hdd/search-engine/query-demo [query.rhai]
 use engine::tracing::Tracer;
 use engine::{
     index::{builder::DiskIndexWriter, loader},

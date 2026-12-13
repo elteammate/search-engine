@@ -23,7 +23,7 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use std::{io, task::Poll};
 
-pub const TRACE_VERSION: u32 = 1;
+pub const TRACE_VERSION: u32 = 2;
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PlanSnapshot {
     pub root: usize,
@@ -40,12 +40,16 @@ pub enum OperationSnapshot {
     Empty,
     Load {
         field: String,
-        term: String,
+        term: crate::Term,
     },
     And {
         lhs: usize,
         rhs: usize,
         strategy: AndStrategy,
+    },
+    AndNot {
+        lhs: usize,
+        rhs: usize,
     },
     Or {
         lhs: usize,
@@ -68,6 +72,10 @@ impl OperationSnapshot {
                 lhs: *lhs,
                 rhs: *rhs,
                 strategy: *strategy,
+            },
+            PlanOperation::AndNot { lhs, rhs } => Self::AndNot {
+                lhs: *lhs,
+                rhs: *rhs,
             },
             PlanOperation::Or { lhs, rhs } => Self::Or {
                 lhs: *lhs,
@@ -104,10 +112,13 @@ pub enum PlannerEvent {
         query: QueryDag,
         max_cursors: usize,
     },
+    QueryNormalized {
+        query: QueryDag,
+    },
     Resolved {
         logical: usize,
         field: String,
-        term: String,
+        term: crate::Term,
         found: bool,
         docs: u64,
         blocks: u64,
@@ -471,14 +482,15 @@ impl<T: Tracer> Drop for RequestGuard<T> {
 
 #[cfg(test)]
 const fn d(value: u64) -> crate::core::DocId {
-    crate::core::DocId::new(value).unwrap()
+    assert!(value <= u32::MAX as u64);
+    crate::core::DocId::new(value as u32).unwrap()
 }
 #[cfg(test)]
 mod batch_wire_tests {
     use super::*;
     #[test]
     fn borrowed_batches_preserve_full_wire_format_and_omit_trace_buffers() {
-        let out = [Some(d(1)), Some(d(u64::MAX)), None];
+        let out = [Some(d(1)), Some(d(u32::MAX as u64)), None];
         assert_eq!(
             serde_json::to_value(BatchInput::new(&out, true)).unwrap(),
             serde_json::to_value(Request::NextBatch {
@@ -500,7 +512,7 @@ mod batch_wire_tests {
         assert_eq!(light["buffer_len"], 3);
         assert_eq!(light["payload_omitted"], true);
         let advances = [
-            Some(AdvanceDoc::Found(d(u64::MAX))),
+            Some(AdvanceDoc::Found(d(u32::MAX as u64))),
             Some(AdvanceDoc::NotFound(d(5))),
             Some(AdvanceDoc::End),
             None,

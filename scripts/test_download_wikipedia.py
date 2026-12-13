@@ -3,6 +3,7 @@ import json
 import io
 from pathlib import Path
 import tempfile
+import subprocess
 import unittest
 
 from download_wikipedia import extract
@@ -19,18 +20,21 @@ class ExtractionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             archive = Path(directory) / 'test.xml.bz2'
             output = Path(directory) / 'documents.jsonl'
-            archive.write_bytes(bz2.compress(xml.encode()))
+            raw = xml.encode()
+            split = len(raw) // 2
+            archive.write_bytes(bz2.compress(raw[:split]) + bz2.compress(raw[split:]))
             self.assertEqual(extract(archive, output, 0), 2)
             rows = [json.loads(line) for line in output.read_text().splitlines()]
             self.assertEqual([row['id'] for row in rows], [1, 4])
             self.assertEqual(rows[0]['text'], 'A & B')
             self.assertEqual(rows[0]['metadata'], {
+                'source_wiki':'simplewiki','source_page_id':1,
                 'last_edited_at': '2026-05-18T12:42:53Z',
                 'revision_id': 101, 'parent_revision_id': 99,
                 'content_model': 'wikitext', 'content_format': 'text/x-wiki',
                 'text_sha1': 'abc123',
             })
-            self.assertTrue(all(value is None for value in rows[1]['metadata'].values()))
+            self.assertTrue(all(value is None for key,value in rows[1]['metadata'].items() if key not in ('source_wiki','source_page_id')))
             self.assertTrue(rows[0]['url'].endswith('Caf%C3%A9'))
             self.assertEqual(extract(archive, output, 1), 1)
             self.assertEqual(len(output.read_text().splitlines()), 1)
@@ -47,6 +51,18 @@ class ExtractionTests(unittest.TestCase):
             self.assertEqual(extract(io.BytesIO(bz2.compress(xml.encode())), output, 1, wiki='enwiki'), 1)
             row = json.loads(output.read_text())
             self.assertEqual(row['url'], 'https://en.wikipedia.org/wiki/English_article')
+            english_row=row
+            self.assertEqual(extract(io.BytesIO(bz2.compress(xml.replace('English article','École française').encode())), output, 1, wiki='frwiki'), 1)
+            row=json.loads(output.read_text())
+            self.assertEqual(row['url'],'https://fr.wikipedia.org/wiki/%C3%89cole_fran%C3%A7aise')
+            self.assertEqual(row['metadata']['source_wiki'],'frwiki')
+            self.assertEqual(row['metadata']['source_page_id'],1)
+
+            compressed = Path(directory) / 'documents.jsonl.zst'
+            self.assertEqual(extract(io.BytesIO(bz2.compress(xml.encode())), compressed, 0, wiki='enwiki'), 1)
+            decoded = subprocess.check_output(['zstd', '-q', '-dc', compressed])
+            self.assertEqual(json.loads(decoded), english_row)
+            self.assertFalse(Path(str(compressed) + '.part').exists())
 
 
 if __name__ == '__main__':

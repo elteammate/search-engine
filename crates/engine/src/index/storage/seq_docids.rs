@@ -59,7 +59,6 @@ impl PostingSource for SeqDocIdsSource {
         SeqDocIdsIter {
             source: self,
             position: 0,
-            previous: None,
             bytes: Vec::new(),
             window_start: 0,
             window_blocks: 0,
@@ -92,12 +91,12 @@ impl<'a> PostingSourceSkipSpans<'a> for SeqDocIdsSource {
 }
 
 /// Immutable block maxima shared by all cursors, held entirely in RAM.
-pub struct RamSkipIndex(Arc<[DocId]>);
+pub struct RamSkipIndex(Arc<super::s_tree::STree>);
 impl crate::index::block::PostingBlock for RamSkipIndex {
     type D = DocId;
-    type Iterator<'a> = UncompressedSliceIter<DocId, &'a [DocId]>;
+    type Iterator<'a> = super::s_tree::Iter<'a>;
     fn iter(&self) -> Self::Iterator<'_> {
-        UncompressedSliceIter::new(self.0.as_ref())
+        crate::index::block::PostingBlock::iter(self.0.as_ref())
     }
     fn len(&self) -> u64 {
         self.0.len() as u64
@@ -111,11 +110,17 @@ pub struct IndexedSeqDocIdsSource {
 }
 impl IndexedSeqDocIdsSource {
     pub fn new(source: SeqDocIdsSource, maxima: Vec<DocId>) -> io::Result<Self> {
-        Self::new_shared(source, maxima.into())
+        if maxima.len() as u64 != source.blocks || maxima.windows(2).any(|w| w[0] >= w[1]) {
+            return Err(invalid("invalid skip index count or ordering"));
+        }
+        Self::new_shared(source, Arc::new(super::s_tree::STree::new(&maxima)))
     }
     /// Bind immutable, shared block maxima to a runtime-local posting source.
-    pub fn new_shared(source: SeqDocIdsSource, maxima: Arc<[DocId]>) -> io::Result<Self> {
-        if maxima.len() as u64 != source.blocks || maxima.windows(2).any(|w| w[0] >= w[1]) {
+    pub fn new_shared(
+        source: SeqDocIdsSource,
+        maxima: Arc<super::s_tree::STree>,
+    ) -> io::Result<Self> {
+        if maxima.len() as u64 != source.blocks {
             return Err(invalid("invalid skip index count or ordering"));
         }
         Ok(Self {
@@ -141,7 +146,6 @@ impl PostingSource for IndexedSeqDocIdsSource {
 pub struct SeqDocIdsIter<'a> {
     source: &'a SeqDocIdsSource,
     position: u64,
-    previous: Option<DocId>,
     bytes: Vec<u8>,
     window_start: u64,
     window_blocks: u64,
@@ -247,21 +251,10 @@ impl<'a> PostingIter<'a> for SeqDocIdsIter<'a> {
             docs: pooled.unwrap_or_else(|| Vec::with_capacity(DOCS_PER_BLOCK)),
             pool: self.pool.clone(),
         };
-        let mut previous = self.previous;
-        for chunk in bytes[..count * 8].chunks_exact(8) {
-            let doc = DocId::new(u64::from_le_bytes(chunk.try_into().unwrap()))
-                .ok_or_else(|| invalid("zero document ID"))?;
-            if previous.is_some_and(|p| p >= doc) {
-                return Err(invalid("unordered or duplicate document IDs"));
-            }
-            docs.docs.push(doc);
-            previous = Some(doc);
+        for chunk in bytes[..count * 4].chunks_exact(4) {
+            docs.docs
+                .push(DocId::new(u32::from_le_bytes(chunk.try_into().unwrap())).unwrap());
         }
-        if bytes[count * 8..].iter().any(|&b| b != 0) {
-            return Err(invalid("nonzero posting padding"));
-        }
-        // Commit progress only after the read and validation succeed.
-        self.previous = previous;
         self.position += 1;
         Ok(Some(docs))
     }
@@ -302,7 +295,10 @@ impl<'a> PostingIterSkipSpans<'a> for SeqDocIdsIter<'a> {
 #[cfg(test)]
 mod tests {
     const fn d(value: u64) -> crate::core::DocId {
-        crate::core::DocId::new(value).unwrap()
+        {
+            assert!(value <= u32::MAX as u64);
+            crate::core::DocId::new(value as u32).unwrap()
+        }
     }
 
     use super::*;
@@ -354,10 +350,10 @@ mod tests {
                 assert_eq!(scalar.reads, 8);
                 assert_eq!(scalar.allocations, 1);
                 let mut batched = source.posting_iter();
-                batched.set_batch_hint(4096);
+                batched.set_batch_hint(8 * DOCS_PER_BLOCK);
                 for i in 0..8 {
                     let block = batched.next_block().await.unwrap().unwrap();
-                    assert_eq!(block[0], d(i * 512 + 1));
+                    assert_eq!(block[0], d(i * DOCS_PER_BLOCK as u64 + 1));
                     drop(block);
                 }
                 assert_eq!(batched.reads, 1);
@@ -370,9 +366,9 @@ mod tests {
                 assert_eq!(batched.position, 9); // Physical read-ahead never consumes logical blocks.
                 // Reuse the large allocation for a short final window at EOF.
                 batched.skip_spans(31);
-                batched.set_batch_hint(4096);
+                batched.set_batch_hint(8 * DOCS_PER_BLOCK);
                 let tail = batched.next_block().await.unwrap().unwrap();
-                assert_eq!(tail.as_ref(), &const { [d(20481), d(20482), d(20483)] });
+                assert_eq!(tail.as_ref(), &const { [d(40961), d(40962), d(40963)] });
                 assert_eq!(batched.window_blocks, 1);
                 assert!(batched.next_block().await.unwrap().is_none());
                 let mut small = source.posting_iter();
@@ -394,7 +390,7 @@ mod tests {
             });
     }
     #[test]
-    fn prefetched_corrupt_blocks_are_validated_only_when_consumed() {
+    fn query_reads_trust_payload_ordering() {
         let path = Temp::new();
         monoio::RuntimeBuilder::<monoio::FusionDriver>::new()
             .build()
@@ -406,18 +402,18 @@ mod tests {
                     .write(true)
                     .open(&path.0)
                     .unwrap();
-                file.write_all_at(&[0; 8], 2 * BLOCK_SIZE as u64 + 8)
+                file.write_all_at(&1u32.to_le_bytes(), 2 * BLOCK_SIZE as u64 + 4)
                     .unwrap();
                 let mut iter = source.posting_iter();
-                iter.set_batch_hint(4096);
+                iter.set_batch_hint(8 * DOCS_PER_BLOCK);
                 drop(iter.next_block().await.unwrap());
                 assert_eq!(iter.reads, 1);
-                assert!(iter.next_block().await.is_err());
-                assert_eq!(iter.position, 1);
-                iter.skip_spans(1);
-                assert_eq!(iter.next_block().await.unwrap().unwrap()[0], d(1025));
+                let block = iter.next_block().await.unwrap().unwrap();
+                assert_eq!(block[1], d(1)); // Deliberately unordered payload is trusted.
+                assert_eq!(iter.position, 2);
+                assert_eq!(iter.next_block().await.unwrap().unwrap()[0], d(2049));
                 assert_eq!(iter.reads, 1);
-                // A small limit must not validate or consume the corrupt next block.
+                // A small limit does not consume the next block.
                 let mut limited = Limit::new(source.posting_iter().into_cursor(), 10);
                 let mut out = [None; 4096];
                 assert_eq!(limited.next_n(&mut out).await.unwrap(), 10);

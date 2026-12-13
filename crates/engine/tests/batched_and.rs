@@ -1,7 +1,8 @@
 use engine::core::DocId;
 
 const fn d(value: u64) -> engine::core::DocId {
-    engine::core::DocId::new(value).unwrap()
+    assert!(value <= u32::MAX as u64);
+    engine::core::DocId::new(value as u32).unwrap()
 }
 use engine::index::{
     block::{AdvanceDoc, PostingBlockHandle},
@@ -122,13 +123,14 @@ fn mixed_reads_seeks_batches_and_pending_match_reference() {
                             _ => panic!("incorrect seek"),
                         }
                     } else {
-                        let mut out = vec![Some(d(u64::MAX)); if step % 3 == 1 { 7 } else { 1 }];
+                        let mut out =
+                            vec![Some(d(u32::MAX as u64)); if step % 3 == 1 { 7 } else { 1 }];
                         let n = drive(c.next_n(&mut out));
                         assert_eq!(
                             out[..n].iter().map(|v| v.unwrap()).collect::<Vec<_>>(),
                             expected[pos..pos + n]
                         );
-                        assert!(out[n..].iter().all(|v| *v == Some(d(u64::MAX))));
+                        assert!(out[n..].iter().all(|v| *v == Some(d(u32::MAX as u64))));
                         assert!(n > 0 || pos == expected.len());
                         pos += n;
                     }
@@ -211,13 +213,13 @@ fn cancelled_batch_can_resume_with_scalar_reads_and_nonconsuming_seeks() {
         );
         let rhs = leaf((1..20).map(d).collect(), strategy == AndStrategy::LeftFirst);
         let mut c = BatchedAnd::with_strategy(lhs, rhs, strategy);
-        let mut out = [Some(d(u64::MAX)); 8];
+        let mut out = [Some(d(u32::MAX as u64)); 8];
         assert!(
             Pin::new(&mut c)
                 .poll_next_n(&mut Context::from_waker(Waker::noop()), &mut out)
                 .is_pending()
         );
-        assert_eq!(out, [Some(d(u64::MAX)); 8]);
+        assert_eq!(out, [Some(d(u32::MAX as u64)); 8]);
         assert_eq!(drive(c.next()), Some(d(1)));
         assert!(
             matches!(drive(c.advance(d(5))), AdvanceDoc::Found(doc0) if doc0.get() == d(5).get())

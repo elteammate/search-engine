@@ -42,11 +42,30 @@ Lucene's contiguous internal IDs back to our source IDs. It is loaded before
 measurement. Indexing uses 256 MiB flush buffers, a 1.5 GiB heap cap and an explicit
 one-segment force merge. Indexing and merge times are logged separately from queries.
 
+## Build the current L0 format
+
+```sh
+cargo build --release -p web-ui --locked --offline
+target/release/web-ui --build-index \
+  /mnt/E/search-engine/enwiki-200k/documents.jsonl \
+  /mnt/E/search-engine/enwiki-200k/index-simd-v4
+```
+
+The destination must be new. Posting format v4 separates the maxima region from
+key-directory entries. Earlier files must be rebuilt; there is no compatibility
+reader. The compressed writer accepts nonzero IDs up to `2^32-1`. The explicit
+raw-u32 writer remains available as an engine baseline. The corpus manifest
+version is independent of the posting-file version.
+
+The skip tree uses cache-line nodes with sixteen u32 keys, AVX2 unsigned comparisons
+when available, and a scalar fallback. It follows the static B+ layout described
+in [Algorithmica](https://en.algorithmica.org/hpc/data-structures/s-tree/).
+
 ## Run
 
 ```sh
 python3 benchmarks/lucene/compare.py \
-  --l0-index /mnt/E/search-engine/enwiki-200k/index-v2 \
+  --l0-index /mnt/E/search-engine/enwiki-200k/index-simd-v4 \
   --lucene-index /mnt/E/search-engine/lucene-200k/index-ordered \
   --output data/lucene-comparison
 ```
@@ -81,8 +100,10 @@ proof. Edit `queries.tsv` for additional postfix expressions (`field:term`, `&`,
   product benchmark. Caches are never dropped. Lucene uses `MMapDirectory`; L0 uses
   explicit asynchronous reads, so even cached I/O overhead differs.
 - L0 size totals include posting shards, exclude forward snippets;
-  Lucene totals include index files and the external ID map. Lucene compresses
-  postings and packs small lists; L0 currently uses uncompressed 4 KiB list blocks.
+  Lucene totals include index files and the external ID map. Both compress
+  postings and pack small lists. L0 uses four-byte short lists and 4 KiB SIMD
+  model/residual pages with delta fallback. Block maxima live in a separate
+  file region and are loaded into shared u32 S+ trees.
 - JVM warmup/JIT, GC, background processes and the current memory pressure can cause
   outliers. Inspect distributions and repeat before treating tiny differences as
   meaningful. The UI server need not be stopped but its memory footprint remains.
@@ -95,7 +116,7 @@ Sources: [Apache Lucene](https://lucene.apache.org/core/),
 
 After building the example, web-ui binary and bundle, run
 `python3 benchmarks/lucene/smoke.py`. It checks both engines against known IDs for
-Unicode lowercase expansion, non-ASCII terms, IDs above `i64::MAX`, AND/OR,
+Unicode lowercase expansion, non-ASCII terms, IDs at the 32-bit storage limit, AND/OR,
 limits, and missing terms. This is a correctness test; its tiny warmup counts are
 not performance measurements.
 
@@ -119,7 +140,7 @@ data/lucene-portable/runtime/bin/javac \
   -cp data/lucene-portable/lucene-core-10.5.2.jar \
   -d data/lucene-portable/classes benchmarks/lucene/LuceneBench.java
 python3 benchmarks/lucene/random_load.py \
-  --l0-index /mnt/E/search-engine/enwiki-200k/index-v2 \
+  --l0-index /mnt/E/search-engine/enwiki-200k/index-simd-v4 \
   --lucene-index /mnt/E/search-engine/lucene-200k/index-ordered \
   --output data/lucene-random-load
 ```
@@ -165,7 +186,12 @@ Use `--threaded` to run all workers in one process per engine. L0 loads every
 directory entry once using `loader::open_shared` and retains the entire shared
 index throughout the run. Each worker binds its own Monoio file descriptors
 and the posting sources needed for its prepared plans; it does not retain a
-private copy of the directory. Skip maxima use shared immutable Arc slices.
+private copy of the directory. Each shard uses an `fst` term-to-slot map and a
+flat posting metadata array; temporary borrowed keys are sorted at initialization,
+so existing files and arbitrary writer insertion order remain supported. Owned
+terms elsewhere use `engine::Term` (`smol_str::SmolStr`). The web worker also
+retains compact shards and resolves only terms named by each query. Skip maxima
+use shared immutable S+ trees.
 Lucene shares one DirectoryReader and external-ID array, with independent
 scorers and per-worker prepared weights. Workers warm concurrently and wait
 at the same measurement start gate.
@@ -175,7 +201,7 @@ Linux thread affinity for Java uses the small benchmark-only JNI helper in
 
 ```sh
 cc -shared -fPIC -O2 -Wall -Wextra -Werror   -I/usr/lib/jvm/java-21-openjdk-amd64/include   -I/usr/lib/jvm/java-21-openjdk-amd64/include/linux   benchmarks/lucene/affinity.c -o data/lucene-portable/libbench-affinity.so
-python3 benchmarks/lucene/random_load.py   --l0-index /mnt/E/search-engine/enwiki-200k/index-v2   --lucene-index /mnt/E/search-engine/lucene-200k/index-ordered   --output data/lucene-shared-16 --threaded --workers 1 16   --cpus 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15
+python3 benchmarks/lucene/random_load.py   --l0-index /mnt/E/search-engine/enwiki-200k/index-simd-v4   --lucene-index /mnt/E/search-engine/lucene-200k/index-ordered   --output data/lucene-shared-16 --threaded --workers 1 16   --cpus 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15
 ```
 
 On the test i7-13700KF, logical CPUs 0–15 are both SMT siblings on eight
@@ -186,3 +212,54 @@ swap peaks (including preparation) are retained per trial in report.json.
 The same request schedules, timing boundaries and digest checks apply as in
 process-worker mode. The smoke test now covers both modes and needs the JNI
 helper for its threaded Java cases.
+
+### Full English Wikipedia run
+
+`python3 scripts/full_wikipedia.py --directory /mnt/E/search-engine/enwiki-full-20261001 --cpu 0`
+resumes the pinned, checksum-verified October 2026 dump download, extracts all
+nonredirect namespace-0 articles, and builds the L0 index. The source JSONL is
+zstd-compressed; the index retains full original document records in independently
+compressed 256 KiB blocks, with an ID-to-block directory for random access.
+The document store uses manifest version 4 and requires rebuilding older stores.
+
+The runner probes the complete L0 directory under a conservative address-space
+cap before building Lucene and comparing results. A RAM-limit failure preserves
+the index and records `benchmark_skipped_ram`. Status, stage logs, and benchmark
+reports live under the selected directory. Completed stages are reused on restart;
+incomplete index or benchmark directories require inspection before retrying.
+
+Optional portable `aria2c` and `lbzip2` binaries under
+`data/download-tools/usr/bin/` accelerate downloading and extraction. Without them,
+the runner falls back to curl and Python bzip2; compressed JSONL output requires
+the `zstd` CLI. A partially segmented aria2 download requires aria2 to resume.
+
+The full-corpus runner reserves 3072 MiB of available memory by default.
+`--memory-reserve-mib 1024` retries with more room for L0 while retaining 1 GiB
+of headroom; the selected address-space cap is recorded in the pipeline status.
+
+### Full Wikipedia shared-index load (2026-10-19)
+
+The compact FST directory run used 7,249,099 articles, 320 seeded queries,
+40 warmup rounds, 200 measured rounds per worker, and three alternating-order
+trials. CPUs were `0 2 4 6 8 10 12 14 1 3 5 7 9 11 13 15`: up to eight
+separate P-cores, then their SMT siblings. Median aggregate queries/second:
+
+| Workers | L0 | Lucene |
+| --- | ---: | ---: |
+| 1 | 8,614 | 3,452 |
+| 4 | 34,923 | 14,173 |
+| 8 | 62,259 | 21,793 |
+| 16 | 88,530 | 35,610 |
+
+At 16 workers, pooled p50/p95/p99 latency was 33/592/2357 microseconds for L0
+and 17/2195/7671 microseconds for Lucene. L0 wins the aggregate mix through
+single-list and OR performance; Lucene remains faster on AND and nested queries.
+Peak sampled RSS was 3313 MiB for L0 and 528 MiB for Lucene, with no process swap.
+These are resident working sets, including preparation, not total index sizes.
+All counts and ordered hashes matched across 11,136,000 measured requests.
+114 of 320 query cases had no matches. This is warmed, closed-loop, preplanned
+execution, not an HTTP overload test or a representative search traffic mix.
+
+Raw report, samples, affinity snapshots and schedules:
+`data/lucene-full-threaded-long-20261019/`. The earlier directory without `long`
+is an interrupted short pilot and should not be used as the final result.

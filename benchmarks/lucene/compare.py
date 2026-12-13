@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """Run sequential warmed L0/Lucene trials, fail on differing ordered-ID digests."""
-import argparse, datetime, hashlib, json, os, pathlib, platform, statistics, subprocess, time
+import argparse, datetime, hashlib, json, os, pathlib, platform, statistics, subprocess, time, resource
 ROOT=pathlib.Path(__file__).resolve().parents[2]
 p=argparse.ArgumentParser()
 p.add_argument('--l0-index',type=pathlib.Path,required=True)
 p.add_argument('--lucene-index',type=pathlib.Path,required=True)
 p.add_argument('--bundle',type=pathlib.Path,default=ROOT/'data/lucene-portable')
 p.add_argument('--output',type=pathlib.Path,required=True)
+p.add_argument('--l0-memory-mib',type=int,default=None,help='Optional native L0 address-space cap; excludes JVM')
 p.add_argument('--cpu',type=int,default=min(os.sched_getaffinity(0)))
 p.add_argument('--warmup',type=int,default=500);p.add_argument('--rounds',type=int,default=100);p.add_argument('--trials',type=int,default=3)
 a=p.parse_args()
+if a.l0_memory_mib is not None and a.l0_memory_mib < 1:p.error('l0-memory-mib must be positive')
 if a.cpu not in os.sched_getaffinity(0):p.error('CPU is outside the allowed affinity set')
 if min(a.warmup,a.rounds,a.trials)<1:p.error('warmup, rounds and trials must be positive')
 a.output.mkdir(parents=True,exist_ok=False)
@@ -19,13 +21,18 @@ commands={
  'lucene':[str(a.bundle.resolve()/'lucene'),'bench',str(a.lucene_index.resolve()),str(queries),str(a.warmup),str(a.rounds)]}
 commands={name:['taskset','-c',str(a.cpu),*cmd] for name,cmd in commands.items()}
 metadata={'cpu_affinity':a.cpu,'utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'platform':platform.platform(),'cpu':next((s.split(':',1)[1].strip() for s in pathlib.Path('/proc/cpuinfo').read_text().splitlines() if s.startswith('model name')),''),'warmup':a.warmup,'rounds':a.rounds,'trials':a.trials,'commands':commands,'queries_sha256':hashlib.sha256(queries.read_bytes()).hexdigest(),'git_head':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),'git_status':subprocess.check_output(['git','status','--short'],cwd=ROOT,text=True),'l0_posting_bytes':sum(f.stat().st_size for f in a.l0_index.iterdir() if f.suffix == '.bin' and f.name.startswith(('title-','content-'))),'lucene_index_bytes':sum(f.stat().st_size for f in a.lucene_index.iterdir() if f.is_file())}
+metadata['l0_memory_limit_mib']=a.l0_memory_mib
 all_results={'l0':[],'lucene':[]}
 for trial in range(a.trials):
  for engine in (['l0','lucene'] if trial%2==0 else ['lucene','l0']):
   print(f'Trial {trial+1}/{a.trials}: {engine}',flush=True)
   start=time.monotonic()
   with (a.output/f'{engine}-{trial}.jsonl').open('w') as out,(a.output/f'{engine}-{trial}.log').open('w') as err:
-   subprocess.run(commands[engine],stdout=out,stderr=err,check=True)
+   def limit_memory():
+    resource.setrlimit(resource.RLIMIT_CORE,(0,0))
+    cap=a.l0_memory_mib*1024**2
+    resource.setrlimit(resource.RLIMIT_AS,(cap,cap))
+   subprocess.run(commands[engine],stdout=out,stderr=err,check=True,preexec_fn=limit_memory if engine=='l0' and a.l0_memory_mib else None)
   rows=[json.loads(s) for s in (a.output/f'{engine}-{trial}.jsonl').read_text().splitlines()]
   current={r['name']:r for r in rows}
   if len(current)!=len(rows):raise SystemExit('Duplicate benchmark case names')

@@ -20,7 +20,9 @@ use std::{collections::HashMap, fmt};
 /// Borrowing prevents replacing those indexes while a bound plan is in use.
 #[derive(Default)]
 pub struct Catalog<'index> {
-    fields: HashMap<DocumentField, &'index InvertedIndex<'index, String>>,
+    pub(super) snapshot: super::complement::SnapshotId,
+    pub(super) complements: Option<std::sync::Arc<super::complement::ComplementCache>>,
+    pub(super) fields: HashMap<DocumentField, &'index InvertedIndex<'index, crate::Term>>,
 }
 impl<'index> Catalog<'index> {
     pub fn new() -> Self {
@@ -29,15 +31,18 @@ impl<'index> Catalog<'index> {
     pub fn insert(
         &mut self,
         field: impl Into<DocumentField>,
-        index: &'index InvertedIndex<'index, String>,
+        index: &'index InvertedIndex<'index, crate::Term>,
     ) {
+        if self.complements.take().is_some() {
+            self.snapshot = super::complement::SnapshotId::new();
+        }
         self.fields.insert(field.into(), index);
     }
     fn lookup(
         &self,
         field: &DocumentField,
         term: &str,
-    ) -> Result<Option<&'index PostingList<'index, String>>, PlanError> {
+    ) -> Result<Option<&'index PostingList<'index, crate::Term>>, PlanError> {
         let index = self
             .fields
             .get(field)
@@ -79,13 +84,17 @@ pub enum PlanOperation<'index> {
     Empty,
     Load {
         field: DocumentField,
-        term: String,
+        term: crate::Term,
         source: &'index dyn DynPostingSource<D = DocId>,
     },
     And {
         lhs: usize,
         rhs: usize,
         strategy: AndStrategy,
+    },
+    AndNot {
+        lhs: usize,
+        rhs: usize,
     },
     Or {
         lhs: usize,
@@ -128,9 +137,9 @@ impl<'index> Plan<'index> {
                 continue;
             }
             match self.nodes[id].operation {
-                PlanOperation::And { lhs, rhs, .. } | PlanOperation::Or { lhs, rhs } => {
-                    pending.extend([lhs, rhs])
-                }
+                PlanOperation::And { lhs, rhs, .. }
+                | PlanOperation::Or { lhs, rhs }
+                | PlanOperation::AndNot { lhs, rhs } => pending.extend([lhs, rhs]),
                 PlanOperation::Limit { input, .. } => pending.push(input),
                 _ => {}
             }
@@ -146,6 +155,7 @@ impl<'index> Plan<'index> {
                 PlanOperation::And { lhs, rhs, strategy } => {
                     write!(text, "And(#{lhs}, #{rhs}, {strategy:?})")
                 }
+                PlanOperation::AndNot { lhs, rhs } => write!(text, "AndNot(#{lhs}, #{rhs})"),
                 PlanOperation::Or { lhs, rhs } => write!(text, "Or(#{lhs}, #{rhs})"),
                 PlanOperation::Limit { input, count } => write!(text, "Limit(#{input}, {count})"),
             }
@@ -162,7 +172,7 @@ impl<'index> Plan<'index> {
 /// with the smaller estimated child. No posting reads or cursors are created.
 pub fn plan<'index>(
     query: &QueryDag,
-    catalog: &Catalog<'index>,
+    catalog: &'index Catalog<'index>,
 ) -> Result<Plan<'index>, PlanError> {
     plan_traced(query, catalog, &NoopTracer)
 }
@@ -171,7 +181,7 @@ pub fn plan<'index>(
 /// choices and final plan. This does not open cursors or read posting data.
 pub fn plan_traced<'index, T: Tracer>(
     query: &QueryDag,
-    catalog: &Catalog<'index>,
+    catalog: &'index Catalog<'index>,
     tracer: &T,
 ) -> Result<Plan<'index>, PlanError> {
     let trace = tracer.span("plan");
@@ -181,9 +191,66 @@ pub fn plan_traced<'index, T: Tracer>(
         max_cursors: MAX_EXECUTION_CURSORS,
     });
     let result = (|| {
+        // Validate the original reachable graph before any rewrite can discard
+        // unknown fields, unsupported properties, or invalid limit placement.
+        validate(query, catalog)?;
+        let normalized = super::normalize::normalize(query);
+        trace.record(|| PlannerEvent::QueryNormalized {
+            query: normalized.clone(),
+        });
+        let query = &normalized;
         let mut nodes = Vec::new();
         let mut memo = vec![None; query.nodes.len()];
-        let root = compile(query.root, query, catalog, &mut nodes, &mut memo, &trace)?;
+        let mut root = compile(query.root, query, catalog, &mut nodes, &mut memo, &trace)?;
+        if let Some(cache) = &catalog.complements {
+            if nodes[root].estimated_docs != 0 {
+                let live = nodes.len();
+                nodes.push(PlanNode {
+                    operation: PlanOperation::Load {
+                        field: DocumentField::from("$live"),
+                        term: crate::Term::new("documents"),
+                        source: &cache.live,
+                    },
+                    estimated_docs: cache.live.0.len() as u64,
+                    expanded_nodes: 1,
+                });
+                let (input, count) = match nodes[root].operation {
+                    PlanOperation::Limit { input, count } => (input, Some(count)),
+                    _ => (root, None),
+                };
+                let filtered = nodes.len();
+                let left = nodes[input].estimated_docs;
+                let right = cache.live.0.len() as u64;
+                let estimate = left.min(right);
+                let expanded = nodes[input].expanded_nodes.saturating_add(2);
+                nodes.push(PlanNode {
+                    operation: PlanOperation::And {
+                        lhs: input,
+                        rhs: live,
+                        strategy: if left <= right {
+                            AndStrategy::LeftFirst
+                        } else {
+                            AndStrategy::RightFirst
+                        },
+                    },
+                    estimated_docs: estimate,
+                    expanded_nodes: expanded,
+                });
+                if let Some(count) = count {
+                    root = nodes.len();
+                    nodes.push(PlanNode {
+                        operation: PlanOperation::Limit {
+                            input: filtered,
+                            count,
+                        },
+                        estimated_docs: estimate.min(count as u64),
+                        expanded_nodes: expanded.saturating_add(1),
+                    });
+                } else {
+                    root = filtered;
+                }
+            }
+        }
         if nodes[root].expanded_nodes > MAX_EXECUTION_CURSORS {
             return Err(PlanError::TooManyCursors);
         }
@@ -200,10 +267,43 @@ pub fn plan_traced<'index, T: Tracer>(
     result
 }
 
+fn validate(query: &QueryDag, catalog: &Catalog<'_>) -> Result<(), PlanError> {
+    let mut pending = vec![query.root];
+    let mut seen = vec![false; query.nodes.len()];
+    while let Some(id) = pending.pop() {
+        if std::mem::replace(&mut seen[id.index()], true) {
+            continue;
+        }
+        match &query.nodes[id.index()] {
+            Node::Load {
+                field,
+                term,
+                properties,
+            } => {
+                if *properties != PostingProperties::NONE {
+                    return Err(PlanError::UnsupportedProperties(*properties));
+                }
+                catalog.lookup(field, term)?;
+            }
+            Node::And { lhs, rhs } | Node::Or { lhs, rhs } | Node::AndNot { lhs, rhs } => {
+                pending.extend([*lhs, *rhs])
+            }
+            Node::Limit { input, .. } => {
+                if id != query.root {
+                    return Err(PlanError::NestedLimit);
+                }
+                pending.push(*input);
+            }
+            Node::Empty => {}
+        }
+    }
+    Ok(())
+}
+
 fn compile<'index, T: Tracer>(
     id: NodeId,
     query: &QueryDag,
-    catalog: &Catalog<'index>,
+    catalog: &'index Catalog<'index>,
     nodes: &mut Vec<PlanNode<'index>>,
     memo: &mut [Option<usize>],
     trace: &T,
@@ -253,6 +353,58 @@ fn compile<'index, T: Tracer>(
                         )
                     }
                 }
+            }
+        }
+        Node::And { lhs, rhs }
+            if matches!(query.nodes[lhs.index()], Node::And { .. })
+                || matches!(query.nodes[rhs.index()], Node::And { .. }) =>
+        {
+            let mut pending = vec![*lhs, *rhs];
+            let mut operands = Vec::new();
+            while let Some(child) = pending.pop() {
+                if let Node::And { lhs, rhs } = query.nodes[child.index()] {
+                    pending.extend([lhs, rhs]);
+                } else {
+                    operands.push(compile(child, query, catalog, nodes, memo, trace)?);
+                }
+            }
+            operands.sort_unstable_by_key(|&child| (nodes[child].estimated_docs, child));
+            operands.dedup();
+            if operands.len() == 1 {
+                let alias = operands[0];
+                memo[id.index()] = Some(alias);
+                return Ok(alias);
+            }
+            if nodes[operands[0]].estimated_docs == 0 {
+                (PlanOperation::Empty, 0, 1)
+            } else {
+                fn join<'a>(operands: &[usize], nodes: &mut Vec<PlanNode<'a>>) -> usize {
+                    if operands.len() == 1 {
+                        return operands[0];
+                    }
+                    let mid = operands.len() / 2;
+                    let lhs = join(&operands[..mid], nodes);
+                    let rhs = join(&operands[mid..], nodes);
+                    let estimated_docs = nodes[lhs].estimated_docs.min(nodes[rhs].estimated_docs);
+                    let expanded_nodes = nodes[lhs]
+                        .expanded_nodes
+                        .saturating_add(nodes[rhs].expanded_nodes)
+                        .saturating_add(1);
+                    let id = nodes.len();
+                    nodes.push(PlanNode {
+                        operation: PlanOperation::And {
+                            lhs,
+                            rhs,
+                            strategy: AndStrategy::LeftFirst,
+                        },
+                        estimated_docs,
+                        expanded_nodes,
+                    });
+                    id
+                }
+                join(&operands, nodes);
+                let root = nodes.pop().unwrap();
+                (root.operation, root.estimated_docs, root.expanded_nodes)
             }
         }
         Node::And { lhs, rhs } | Node::Or { lhs, rhs } => {
@@ -309,6 +461,72 @@ fn compile<'index, T: Tracer>(
                         expanded,
                     )
                 }
+            }
+        }
+        Node::AndNot { lhs, rhs } => {
+            let negative = &query.nodes[rhs.index()];
+            let lhs = compile(*lhs, query, catalog, nodes, memo, trace)?;
+            let rhs = compile(*rhs, query, catalog, nodes, memo, trace)?;
+            let left = nodes[lhs].estimated_docs;
+            if let Node::Load { field, term, .. } = negative {
+                if let Some(inverse) = catalog
+                    .complements
+                    .as_ref()
+                    .and_then(|cache| cache.entries.get(&(field.clone(), term.clone())))
+                {
+                    let inverse_id = nodes.len();
+                    nodes.push(PlanNode {
+                        operation: PlanOperation::Load {
+                            field: DocumentField::from(
+                                format!("{} [complement]", field.as_str()).as_str(),
+                            ),
+                            term: term.clone(),
+                            source: inverse,
+                        },
+                        estimated_docs: inverse.0.len() as u64,
+                        expanded_nodes: 1,
+                    });
+                    let estimate = left.min(inverse.0.len() as u64);
+                    let expanded = nodes[lhs].expanded_nodes.saturating_add(2);
+                    let physical = nodes.len();
+                    nodes.push(PlanNode {
+                        operation: PlanOperation::And {
+                            lhs,
+                            rhs: inverse_id,
+                            strategy: if left <= inverse.0.len() as u64 {
+                                AndStrategy::LeftFirst
+                            } else {
+                                AndStrategy::RightFirst
+                            },
+                        },
+                        estimated_docs: estimate,
+                        expanded_nodes: expanded,
+                    });
+                    memo[id.index()] = Some(physical);
+                    trace.record(|| PlannerEvent::Simplified {
+                        logical: id.index(),
+                        physical,
+                        reason: "prepared snapshot complement".into(),
+                    });
+                    return Ok(physical);
+                }
+            }
+            if left == 0 {
+                (PlanOperation::Empty, 0, 1)
+            } else if nodes[rhs].estimated_docs == 0 {
+                memo[id.index()] = Some(lhs);
+                trace.record(|| PlannerEvent::Simplified {
+                    logical: id.index(),
+                    physical: lhs,
+                    reason: "empty exclusion operand".into(),
+                });
+                return Ok(lhs);
+            } else {
+                let expanded = nodes[lhs]
+                    .expanded_nodes
+                    .saturating_add(nodes[rhs].expanded_nodes)
+                    .saturating_add(1);
+                (PlanOperation::AndNot { lhs, rhs }, left, expanded)
             }
         }
         Node::Limit { input, count } => {

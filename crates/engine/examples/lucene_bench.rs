@@ -32,14 +32,11 @@ fn export(source: &str, output: &str) -> io::Result<()> {
             ));
         }
         previous = Some(doc.id);
-        out.write_all(&doc.id.to_be_bytes())?;
+        // The shared Lucene interchange format keeps its fixed 64-bit wire field.
+        out.write_all(&(doc.id as u64).to_be_bytes())?;
         for text in [&doc.title, &doc.text] {
             // Keep identical to web-ui::playground::disk::build, including Unicode casing.
-            let terms: BTreeSet<_> = text
-                .split(|c: char| !c.is_alphanumeric())
-                .filter(|s| !s.is_empty())
-                .map(str::to_lowercase)
-                .collect();
+            let terms: BTreeSet<_> = engine::tokenizer::tokenize(text).collect();
             out.write_all(&(terms.len() as u32).to_be_bytes())?;
             for term in terms {
                 let bytes = term.as_bytes();
@@ -81,6 +78,13 @@ async fn load_shared(directory: &str) -> io::Result<SharedFields> {
     let root = Path::new(directory);
     let manifest: serde_json::Value =
         serde_json::from_reader(File::open(root.join("manifest.json"))?)?;
+    if manifest["version"].as_u64() != Some(5)
+        || manifest["analyzer"].as_str() != Some(engine::tokenizer::ANALYZER_ID)
+    {
+        return Err(io::Error::other(
+            "benchmark index uses an incompatible tokenizer; rebuild into a new HDD directory",
+        ));
+    }
     let mut fields = Vec::new();
     for name in ["title", "content"] {
         let n = manifest[format!("{name}_files")]
@@ -262,7 +266,9 @@ async fn bench(
                 }
                 for doc in &out[..n] {
                     count += 1;
-                    hash = hash.wrapping_mul(31).wrapping_add(doc.unwrap().get());
+                    hash = hash
+                        .wrapping_mul(31)
+                        .wrapping_add(doc.unwrap().get() as u64);
                 }
             }
             drop(executor);

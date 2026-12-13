@@ -13,7 +13,7 @@
 //!     operators::{And, Or},
 //! };
 //! # async fn example() -> std::io::Result<()> {
-//! let block = |docs: Vec<u64>| {
+//! let block = |docs: Vec<u32>| {
 //!     let docs: Vec<_> = docs.into_iter().map(|id| DocId::new(id).unwrap()).collect();
 //!     BlockCursor::new(PostingBlockHandle::into_iter(docs))
 //! };
@@ -31,6 +31,8 @@ mod batched_or;
 pub use batched_or::BatchedOr;
 mod batched_and;
 pub use batched_and::BatchedAnd;
+mod and_not;
+pub use and_not::AndNot;
 mod limit;
 pub use limit::Limit;
 

@@ -28,16 +28,24 @@ fn measure<T: Tracer + 'static>(
         let mut out = [None; 256];
         let mut sum = 0u64;
         loop {
-            let future = executor.next_batch(&mut out);
-            let Poll::Ready(Ok(n)) = pin!(future).poll(&mut Context::from_waker(Waker::noop()))
-            else {
-                panic!("resident cursor suspended")
+            let n = {
+                // Resident operators may now yield cooperatively during long
+                // rejection runs. Resume the same request until it completes.
+                let mut future = pin!(executor.next_batch(&mut out));
+                loop {
+                    if let Poll::Ready(result) = future
+                        .as_mut()
+                        .poll(&mut Context::from_waker(Waker::noop()))
+                    {
+                        break result.expect("resident query failed");
+                    }
+                }
             };
             if n == 0 {
                 break;
             }
             for value in &out[..n] {
-                sum = sum.wrapping_add(black_box(value.unwrap().get()));
+                sum = sum.wrapping_add(black_box(value.unwrap().get() as u64));
             }
         }
         drop(executor);
@@ -53,16 +61,16 @@ fn main() {
         .and_then(|v| v.parse::<u64>().ok())
         .unwrap_or(200_000);
     let a: Vec<_> = (1..=n)
-        .map(|id| engine::core::DocId::new(id).unwrap())
+        .map(|id| engine::core::DocId::new(id.try_into().unwrap()).unwrap())
         .collect();
     let b: Vec<_> = (1..=n)
         .step_by(2)
-        .map(|id| engine::core::DocId::new(id).unwrap())
+        .map(|id| engine::core::DocId::new(id.try_into().unwrap()).unwrap())
         .collect();
     let mut index = InvertedIndex::default();
     for (key, docs) in [("a", a.as_slice()), ("b", b.as_slice())] {
         index.insert(PostingList::new(
-            key.to_owned(),
+            engine::Term::new(key),
             PostingSource::DocId(Box::new(docs)),
         ));
     }

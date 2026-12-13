@@ -1,33 +1,19 @@
-//! Version 2 uncompressed, immutable posting files on a Monoio runtime.
-//!
-//! All integers are little-endian. Block 0 (4096 bytes) contains: magic
-//! `SEIDX001` (8 bytes), version u32, block size u32, directory offset u64,
-//! directory byte length u64, and entry count u64; the rest is reserved/zero.
-//! Data follows in 4096-byte blocks of 512 u64 document IDs. Each list has a
-//! contiguous allocation of at least one block; its final block is zero-padded.
-//! An empty list reserves a block but exposes zero logical blocks.
-//!
-//! The trailing directory contains entries in allocation order: key length
-//! u32, posting kind u32 (0 = DocId), codec u32 (0 = raw u64), reserved u32,
-//! data offset u64, document count u64, logical block count u64, UTF-8 key bytes.
-//! Version 2 appends one u64 block maximum per logical block after the key
-//! for lists with more than one block. These maxima are loaded into RAM.
-//! Directory lengths and counts exclude padding. No Rust memory layouts are
-//! serialized. Files must remain immutable while open.
-//!
-//! The writer creates a new file and writes the valid header only at finish.
-//! This is a building block for generation publication, not a WAL or an atomic
-//! replacement protocol. Build at a fresh path; publish only after `finish`.
+//! Version 4 posting files: header, posting data, separate block-maxima region,
+//! then a key directory. All integers use explicit little-endian encoding.
+//! Raw and SIMD pages are aligned to 4 KiB. Short lists pack four-byte IDs
+//! consecutively without reserving a page. Directory entries only reference
+//! maxima; the loader transforms those arrays into shared RAM S+ trees.
+//! Completed files are immutable. The valid header is published last.
 
 pub const BLOCK_SIZE: usize = 4096;
-pub const DOCS_PER_BLOCK: usize = BLOCK_SIZE / 8;
+pub const DOCS_PER_BLOCK: usize = BLOCK_SIZE / 4;
 pub const MAGIC: &[u8; 8] = b"SEIDX001";
-pub const ENTRY_SIZE: usize = 40;
+pub const ENTRY_SIZE: usize = 56;
 // Explicit directory resource limits, checked by both reader and writer.
 pub const MAX_DIRECTORY: usize = 256 * 1024 * 1024;
 pub const MAX_KEY: usize = 1024 * 1024;
 
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 4;
 
 /// Number of logical blocks in an uncompressed document-ID list.
 pub fn logical_blocks(docs: u64) -> u64 {
@@ -54,6 +40,8 @@ fn read_u64(input: &mut Cursor<&[u8]>) -> io::Result<u64> {
 /// Fixed-size header. Encoding is explicit little endian, independent of Rust layout.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Header {
+    pub maxima_offset: u64,
+    pub maxima_len: u64,
     pub directory_offset: u64,
     pub directory_len: u64,
     pub entry_count: u64,
@@ -64,7 +52,13 @@ impl Header {
         out.extend_from_slice(MAGIC);
         out.extend_from_slice(&VERSION.to_le_bytes());
         out.extend_from_slice(&(BLOCK_SIZE as u32).to_le_bytes());
-        for value in [self.directory_offset, self.directory_len, self.entry_count] {
+        for value in [
+            self.directory_offset,
+            self.directory_len,
+            self.entry_count,
+            self.maxima_offset,
+            self.maxima_len,
+        ] {
             out.extend_from_slice(&value.to_le_bytes());
         }
         out.resize(BLOCK_SIZE, 0);
@@ -85,6 +79,8 @@ impl Header {
             directory_offset: read_u64(&mut input)?,
             directory_len: read_u64(&mut input)?,
             entry_count: read_u64(&mut input)?,
+            maxima_offset: read_u64(&mut input)?,
+            maxima_len: read_u64(&mut input)?,
         };
         if bytes[input.position() as usize..].iter().any(|&b| b != 0) {
             return Err(invalid("nonzero reserved header bytes"));
@@ -94,15 +90,21 @@ impl Header {
 }
 
 pub const DOC_ID_KIND: u32 = 0;
-pub const RAW_U64_CODEC: u32 = 0;
+pub const RAW_U32_CODEC: u32 = 0;
+pub const SHORT_U32_CODEC: u32 = 1;
+pub const LEARNED_CODEC: u32 = 2;
+pub const DELTA_CODEC: u32 = 3;
+pub const MAX_MAXIMA: usize = 256 * 1024 * 1024;
 
-/// Fixed prefix of one directory entry; UTF-8 key and block maxima follow.
+/// Fixed prefix of one directory entry; only UTF-8 key bytes follow. Maxima offset is relative to the maxima region.
 #[derive(Debug, PartialEq, Eq)]
 pub struct DirectoryEntry {
     pub key_len: u32,
     pub posting_kind: u32,
     pub codec: u32,
     pub offset: u64,
+    pub bytes: u64,
+    pub maxima_offset: u64,
     pub docs: u64,
     pub blocks: u64,
 }
@@ -112,7 +114,13 @@ impl DirectoryEntry {
         for value in [self.key_len, self.posting_kind, self.codec, reserved] {
             out.extend_from_slice(&value.to_le_bytes());
         }
-        for value in [self.offset, self.docs, self.blocks] {
+        for value in [
+            self.offset,
+            self.docs,
+            self.blocks,
+            self.bytes,
+            self.maxima_offset,
+        ] {
             out.extend_from_slice(&value.to_le_bytes());
         }
     }
@@ -125,7 +133,7 @@ impl DirectoryEntry {
         let posting_kind = read_u32(&mut input)?;
         let codec = read_u32(&mut input)?;
         let reserved = read_u32(&mut input)?;
-        if posting_kind != DOC_ID_KIND || codec != RAW_U64_CODEC || reserved != 0 {
+        if posting_kind != DOC_ID_KIND || codec > DELTA_CODEC || reserved != 0 {
             return Err(invalid("unsupported posting kind/codec or reserved field"));
         }
         Ok(Self {
@@ -135,6 +143,8 @@ impl DirectoryEntry {
             offset: read_u64(&mut input)?,
             docs: read_u64(&mut input)?,
             blocks: read_u64(&mut input)?,
+            bytes: read_u64(&mut input)?,
+            maxima_offset: read_u64(&mut input)?,
         })
     }
 }

@@ -22,51 +22,219 @@ pub enum Documents {
     Memory(HashMap<DocId, Document>),
     Disk(DiskDocuments),
 }
+const DATA_MAGIC: &[u8; 8] = b"DOCZST01";
+const INDEX_MAGIC: &[u8; 8] = b"DOCIDX01";
+const BLOCK_TARGET: usize = 256 * 1024;
+const MAX_DOCUMENT: usize = 16 * 1024 * 1024;
+const ENTRY_BYTES: u64 = 28;
+#[derive(Clone, Copy)]
+struct Entry {
+    id: u32,
+    block: u64,
+    compressed: u32,
+    decoded: u32,
+    start: u32,
+    len: u32,
+}
 pub struct DiskDocuments {
     reader: Mutex<Reader>,
-    entries: Vec<(u64, u64, u64)>,
+    entries: Vec<Entry>,
 }
 struct Reader {
     file: File,
+    compressed: Vec<u8>,
+    decoded: Vec<u8>,
+    cached: Option<u64>,
+}
+/// Bounded raw-document buffer; complete original JSON records are retained.
+/// Each independent zstd frame groups documents up to 256 KiB. Oversized
+/// documents occupy a frame of their own, bounded by MAX_DOCUMENT.
+pub(super) struct DocumentWriter {
+    file: std::io::BufWriter<File>,
     buffer: Vec<u8>,
+    entries: Vec<Entry>,
+    pending: usize,
+    offset: u64,
+}
+impl DocumentWriter {
+    pub fn create(directory: &Path) -> io::Result<Self> {
+        use std::io::Write;
+        let mut file = std::io::BufWriter::new(File::create(directory.join("documents.zst"))?);
+        file.write_all(DATA_MAGIC)?;
+        Ok(Self {
+            file,
+            buffer: Vec::with_capacity(BLOCK_TARGET),
+            entries: Vec::new(),
+            pending: 0,
+            offset: 8,
+        })
+    }
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+    pub fn push(&mut self, id: u32, raw: &[u8]) -> io::Result<()> {
+        if raw.len() > MAX_DOCUMENT {
+            return Err(invalid("document exceeds 16 MiB"));
+        }
+        if !self.buffer.is_empty() && self.buffer.len() + raw.len() > BLOCK_TARGET {
+            self.flush_block()?;
+        }
+        self.entries.push(Entry {
+            id,
+            block: self.offset,
+            compressed: 0,
+            decoded: 0,
+            start: self.buffer.len() as u32,
+            len: raw.len() as u32,
+        });
+        self.buffer.extend_from_slice(raw);
+        if self.buffer.len() >= BLOCK_TARGET {
+            self.flush_block()?;
+        }
+        Ok(())
+    }
+    fn flush_block(&mut self) -> io::Result<()> {
+        use std::io::Write;
+        if self.buffer.is_empty() {
+            return Ok(());
+        }
+        let compressed = zstd::bulk::compress(&self.buffer, 3)?;
+        self.file.write_all(&compressed)?;
+        for entry in &mut self.entries[self.pending..] {
+            entry.compressed = compressed.len() as u32;
+            entry.decoded = self.buffer.len() as u32;
+        }
+        self.offset += compressed.len() as u64;
+        self.pending = self.entries.len();
+        self.buffer.clear();
+        Ok(())
+    }
+    pub fn finish(mut self, directory: &Path) -> io::Result<()> {
+        use std::io::Write;
+        self.flush_block()?;
+        self.file.flush()?;
+        self.file.get_ref().sync_all()?;
+        self.entries.sort_unstable_by_key(|e| e.id);
+        if self.entries.windows(2).any(|w| w[0].id == w[1].id) {
+            return Err(invalid("duplicate document ID"));
+        }
+        let mut index = std::io::BufWriter::new(File::create(directory.join("documents.idx"))?);
+        index.write_all(INDEX_MAGIC)?;
+        index.write_all(&(self.entries.len() as u64).to_le_bytes())?;
+        for e in self.entries {
+            index.write_all(&e.id.to_le_bytes())?;
+            index.write_all(&e.block.to_le_bytes())?;
+            for n in [e.compressed, e.decoded, e.start, e.len] {
+                index.write_all(&n.to_le_bytes())?;
+            }
+        }
+        index.flush()?;
+        index.get_ref().sync_all()
+    }
 }
 impl Documents {
-    pub(super) fn open(directory: &Path, count: usize) -> io::Result<Self> {
-        let file = File::open(directory.join("documents.jsonl"))?;
-        let length = file.metadata()?.len();
-        let mut index = BufReader::new(File::open(directory.join("documents.idx"))?);
-        if index.get_ref().metadata()?.len()
-            != (count as u64)
-                .checked_mul(24)
-                .ok_or_else(|| invalid("document directory count overflow"))?
+    /// Actual live IDs from the already loaded directory, without reading bodies.
+    pub(super) fn live_ids(&self, max_bytes: usize) -> io::Result<Vec<DocId>> {
+        let count = match self {
+            Self::Memory(docs) => docs.len(),
+            Self::Disk(docs) => docs.entries.len(),
+        };
+        if count
+            .checked_mul(size_of::<DocId>())
+            .is_none_or(|bytes| bytes > max_bytes)
         {
+            return Err(invalid(
+                "live document universe exceeds SEARCH_AUX_MEMORY_MIB",
+            ));
+        }
+        let mut ids = Vec::with_capacity(count);
+        match self {
+            Self::Memory(docs) => {
+                ids.extend(docs.keys().copied());
+                ids.sort_unstable();
+            }
+            Self::Disk(docs) => ids.extend(
+                docs.entries
+                    .iter()
+                    .map(|entry| DocId::new(entry.id).unwrap()),
+            ),
+        }
+        Ok(ids)
+    }
+
+    pub(super) fn open(directory: &Path, count: usize) -> io::Result<Self> {
+        let mut file = File::open(directory.join("documents.zst"))?;
+        let length = file.metadata()?.len();
+        let mut magic = [0; 8];
+        file.read_exact(&mut magic)?;
+        if &magic != DATA_MAGIC {
+            return Err(invalid("unsupported document store"));
+        }
+        let mut index = BufReader::new(File::open(directory.join("documents.idx"))?);
+        if index.get_ref().metadata()?.len() != 16 + count as u64 * ENTRY_BYTES {
             return Err(invalid("document directory size mismatch"));
         }
+        index.read_exact(&mut magic)?;
+        if &magic != INDEX_MAGIC {
+            return Err(invalid("unsupported document directory"));
+        }
+        let mut n = [0; 8];
+        index.read_exact(&mut n)?;
+        if u64::from_le_bytes(n) != count as u64 {
+            return Err(invalid("document count mismatch"));
+        }
         let mut entries = Vec::with_capacity(count);
-        let mut previous = None;
+        let mut previous = 0;
         for _ in 0..count {
-            let mut record = [0; 24];
+            let mut record = [0; ENTRY_BYTES as usize];
             index.read_exact(&mut record)?;
-            let id = u64::from_le_bytes(record[..8].try_into().unwrap());
-            let offset = u64::from_le_bytes(record[8..16].try_into().unwrap());
-            let len = u64::from_le_bytes(record[16..].try_into().unwrap());
-            if previous.is_some_and(|p| p >= id)
-                || len > 16 * 1024 * 1024
-                || offset.checked_add(len).is_none_or(|end| end > length)
+            let u32_at = |i| u32::from_le_bytes(record[i..i + 4].try_into().unwrap());
+            let e = Entry {
+                id: u32_at(0),
+                block: u64::from_le_bytes(record[4..12].try_into().unwrap()),
+                compressed: u32_at(12),
+                decoded: u32_at(16),
+                start: u32_at(20),
+                len: u32_at(24),
+            };
+            if e.id <= previous
+                || e.block < 8
+                || e.compressed == 0
+                || e.decoded as usize > MAX_DOCUMENT
+                || e.block
+                    .checked_add(e.compressed as u64)
+                    .is_none_or(|end| end > length)
+                || e.start.checked_add(e.len).is_none_or(|end| end > e.decoded)
             {
                 return Err(invalid("invalid document directory entry"));
             }
-            previous = Some(id);
-            entries.push((id, offset, len));
+            previous = e.id;
+            entries.push(e);
         }
         Ok(Self::Disk(DiskDocuments {
             reader: Mutex::new(Reader {
                 file,
-                buffer: Vec::new(),
+                compressed: Vec::new(),
+                decoded: Vec::new(),
+                cached: None,
             }),
             entries,
         }))
     }
+    pub fn text(&self, id: DocId) -> io::Result<String> {
+        match self {
+            Self::Memory(docs) => docs
+                .get(&id)
+                .map(|doc| doc.text.clone())
+                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Document not found")),
+            Self::Disk(docs) => {
+                let doc: Document =
+                    serde_json::from_slice(&docs.raw(id.get())?).map_err(io::Error::other)?;
+                Ok(doc.text)
+            }
+        }
+    }
+
     pub fn row(&self, id: DocId) -> io::Result<ResultRow> {
         match self {
             Self::Memory(docs) => {
@@ -86,25 +254,40 @@ impl Documents {
     }
 }
 impl DiskDocuments {
-    fn read(&self, id: u64) -> io::Result<ResultRow> {
+    fn raw(&self, id: u32) -> io::Result<Vec<u8>> {
         let i = self
             .entries
-            .binary_search_by_key(&id, |e| e.0)
-            .map_err(|_| invalid("posting refers to missing document"))?;
-        let (_, offset, len) = self.entries[i];
+            .binary_search_by_key(&id, |e| e.id)
+            .map_err(|_| io::Error::new(io::ErrorKind::NotFound, "Document not found"))?;
+        let e = self.entries[i];
         let mut reader = self
             .reader
             .lock()
             .map_err(|_| io::Error::other("document reader lock poisoned"))?;
-        let Reader { file, buffer } = &mut *reader;
-        buffer.resize(len as usize, 0);
-        file.seek(SeekFrom::Start(offset))?;
-        file.read_exact(buffer)?;
-        let row: ResultRow = serde_json::from_slice(buffer).map_err(io::Error::other)?;
-        if row.id != id.to_string() {
-            return Err(invalid("document ID mismatch"));
+        let Reader {
+            file,
+            compressed,
+            decoded,
+            cached,
+        } = &mut *reader;
+        if *cached != Some(e.block) {
+            *cached = None;
+            compressed.resize(e.compressed as usize, 0);
+            file.seek(SeekFrom::Start(e.block))?;
+            file.read_exact(compressed)?;
+            *decoded = zstd::bulk::decompress(compressed, e.decoded as usize)?;
+            *cached = Some(e.block);
         }
-        Ok(row)
+        Ok(decoded[e.start as usize..(e.start + e.len) as usize].to_vec())
+    }
+    fn read(&self, id: u32) -> io::Result<ResultRow> {
+        let doc: Document = serde_json::from_slice(&self.raw(id)?).map_err(io::Error::other)?;
+        Ok(ResultRow {
+            id: doc.id.to_string(),
+            title: doc.title,
+            url: doc.url,
+            snippet: doc.text.chars().take(260).collect(),
+        })
     }
 }
 
@@ -112,36 +295,37 @@ impl DiskDocuments {
 mod tests {
     use super::*;
     #[test]
-    fn offset_lookup_reads_exact_rows_without_scanning_json_lines() {
-        let root = std::env::temp_dir().join(format!("document-offset-{}", std::process::id()));
+    fn compressed_blocks_preserve_full_documents_and_random_access() {
+        let root = std::env::temp_dir().join(format!("document-zstd-{}", std::process::id()));
         std::fs::create_dir(&root).unwrap();
-        let bad = b"deliberately invalid JSON\n";
-        let row = ResultRow {
-            id: u64::MAX.to_string(),
-            title: "Exact row".into(),
-            url: String::new(),
-            snippet: String::new(),
-        };
-        let good = serde_json::to_vec(&row).unwrap();
-        let mut data = bad.to_vec();
-        data.extend_from_slice(&good);
-        data.push(b'\n');
-        std::fs::write(root.join("documents.jsonl"), data).unwrap();
-        let mut directory = Vec::new();
-        for record in [
-            [0, 0, (bad.len() - 1) as u64],
-            [u64::MAX, bad.len() as u64, good.len() as u64],
-        ] {
-            for n in record {
-                directory.extend_from_slice(&n.to_le_bytes());
-            }
+        let mut writer = DocumentWriter::create(&root).unwrap();
+        let mut expected = Vec::new();
+        for id in [u32::MAX, 1, 300, 301] {
+            let raw = serde_json::to_vec(&serde_json::json!({"id":id,"title":"Café","url":"wiki","text":"λ repeated text ".repeat(if id==1 {30000} else {10}),"metadata":{"revision_id":123}})).unwrap();
+            writer.push(id, &raw).unwrap();
+            expected.push((id, raw));
         }
-        std::fs::write(root.join("documents.idx"), directory).unwrap();
-        let docs = Documents::open(&root, 2).unwrap();
-        assert_eq!(docs.rows(&[DocId::MAX]).unwrap()[0].title, "Exact row");
-        assert!(docs.row(DocId::MIN).is_err());
-        assert_eq!(docs.row(DocId::MAX).unwrap().id, u64::MAX.to_string());
+        writer.finish(&root).unwrap();
+        let docs = Documents::open(&root, 4).unwrap();
+        let Documents::Disk(ref disk) = docs else {
+            unreachable!()
+        };
+        for (id, raw) in expected.iter().rev().chain(expected.iter()) {
+            assert_eq!(disk.raw(*id).unwrap(), *raw);
+            let original: Document = serde_json::from_slice(raw).unwrap();
+            assert_eq!(docs.text(DocId::new(*id).unwrap()).unwrap(), original.text);
+            assert_eq!(docs.row(DocId::new(*id).unwrap()).unwrap().title, "Café");
+        }
+        assert!(
+            std::fs::metadata(root.join("documents.zst")).unwrap().len()
+                < expected.iter().map(|(_, v)| v.len() as u64).sum::<u64>() / 10
+        );
+        assert!(disk.raw(2).is_err());
         drop(docs);
+        let mut index = std::fs::read(root.join("documents.idx")).unwrap();
+        index[16..20].fill(0);
+        std::fs::write(root.join("documents.idx"), index).unwrap();
+        assert!(Documents::open(&root, 4).is_err());
         std::fs::remove_dir_all(root).unwrap();
     }
 }

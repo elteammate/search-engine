@@ -47,7 +47,12 @@ async function search(query) {
       heading.append(link);
       const snippet = document.createElement('p');
       snippet.textContent = hit.snippet;
-      article.append(heading, snippet);
+      const raw = document.createElement('a');
+      raw.href = '/api/documents/' + encodeURIComponent(hit.id) + '/raw';
+      raw.target = '_blank';
+      raw.rel = 'noopener';
+      raw.textContent = 'Open raw document';
+      article.append(heading, snippet, raw);
       results.append(article);
     }
   } catch (error) {

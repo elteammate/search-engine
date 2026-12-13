@@ -1,5 +1,6 @@
 const fn d(value: u64) -> engine::core::DocId {
-    engine::core::DocId::new(value).unwrap()
+    assert!(value <= u32::MAX as u64);
+    engine::core::DocId::new(value as u32).unwrap()
 }
 use engine::{
     core::DocId,
@@ -374,7 +375,7 @@ fn source_batches_forward_short_blocks_and_resume_pending_loads() {
 fn galloping_seeks_match_linear_reference_for_near_far_and_backward_targets() {
     let docs: Vec<DocId> = (1..2049)
         .map(|i| i * i * 3)
-        .chain([u64::MAX])
+        .chain([u32::MAX as u64])
         .map(d)
         .collect();
     let mut iter = PostingBlockHandle::into_iter(docs.clone());
@@ -389,9 +390,9 @@ fn galloping_seeks_match_linear_reference_for_near_far_and_backward_targets() {
         1,
         100000,
         100001,
-        u64::MAX,
+        u32::MAX as u64,
         1,
-        u64::MAX,
+        u32::MAX as u64,
     ] {
         let start = position;
         let target = d(target);

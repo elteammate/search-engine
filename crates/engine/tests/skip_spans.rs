@@ -1,5 +1,6 @@
 const fn d(value: u64) -> engine::core::DocId {
-    engine::core::DocId::new(value).unwrap()
+    assert!(value <= u32::MAX as u64);
+    engine::core::DocId::new(value as u32).unwrap()
 }
 use engine::index::builder::DiskIndexWriter;
 use engine::index::format::BLOCK_SIZE;
@@ -55,7 +56,7 @@ fn spans_track_reads_skips_batches_and_exhaustion() {
         .build()
         .unwrap()
         .block_on(async {
-            let source = source(&path.0, 1537).await;
+            let source = source(&path.0, 3073).await;
             assert_eq!(source.num_skip_spans(), 4);
             let mut iter = source.posting_iter();
             let mut independent = source.posting_iter();
@@ -63,22 +64,25 @@ fn spans_track_reads_skips_batches_and_exhaustion() {
             assert_eq!((iter.block_position(), iter.span_position()), (0, 0));
             assert_eq!(
                 iter.next_block().await.unwrap().unwrap().as_ref(),
-                &(1..513).map(d).collect::<Vec<_>>()
+                &(1..1025).map(d).collect::<Vec<_>>()
             );
             iter.skip_spans(1);
             assert_eq!((iter.block_position(), iter.span_position()), (2, 2));
             let mut blocks = [None, None, None];
             assert_eq!(
-                iter.advance_in_span_batch(&const { [d(u64::MAX), d(1), d(1)] }, &mut blocks)
-                    .await
-                    .unwrap(),
+                iter.advance_in_span_batch(
+                    &const { [d(u32::MAX as u64), d(1), d(1)] },
+                    &mut blocks
+                )
+                .await
+                .unwrap(),
                 3
             );
             assert_eq!(
                 blocks[0].as_ref().unwrap().as_ref(),
-                &(1025..1537).map(d).collect::<Vec<_>>()
+                &(2049..3073).map(d).collect::<Vec<_>>()
             );
-            assert_eq!(blocks[1].as_ref().unwrap().as_ref(), &const { [d(1537)] });
+            assert_eq!(blocks[1].as_ref().unwrap().as_ref(), &const { [d(3073)] });
             assert!(blocks[2].is_none());
             assert_eq!((iter.block_position(), iter.span_position()), (4, 4));
             iter.skip_spans(u64::MAX);
@@ -105,24 +109,28 @@ fn empty_list_has_no_spans_and_skips_do_not_read_blocks() {
             assert_eq!((iter.block_position(), iter.span_position()), (0, 0));
             assert!(iter.advance_in_span(d(1)).await.unwrap().is_none());
 
-            let source = source(&path.0, 1025).await;
-            // Corrupt only the first block. A read would reject its duplicate IDs.
+            let source = source(&path.0, 2049).await;
+            // Corrupt only the first block. Query reads deliberately trust its duplicate IDs.
             use std::os::unix::fs::FileExt;
             let file = std::fs::OpenOptions::new()
                 .write(true)
                 .open(&path.0)
                 .unwrap();
-            file.write_all_at(&[0; 8], BLOCK_SIZE as u64 + 8).unwrap();
-            assert!(source.posting_iter().next_block().await.is_err());
+            file.write_all_at(&1u32.to_le_bytes(), BLOCK_SIZE as u64 + 4)
+                .unwrap();
+            assert_eq!(
+                source.posting_iter().next_block().await.unwrap().unwrap()[1],
+                d(1)
+            );
             let mut iter = source.posting_iter();
             iter.skip_spans(2);
             assert_eq!(
-                iter.advance_in_span(d(u64::MAX))
+                iter.advance_in_span(d(u32::MAX as u64))
                     .await
                     .unwrap()
                     .unwrap()
                     .as_ref(),
-                &const { [d(1025)] }
+                &const { [d(2049)] }
             );
             assert_eq!((iter.block_position(), iter.span_position()), (3, 3));
         });
@@ -135,16 +143,16 @@ fn disk_source_composes_with_skip_list_and_source_cursor() {
         .build()
         .unwrap()
         .block_on(async {
-            let source = source(&path.0, 1537).await;
-            let ends: &[DocId] = &const { [d(512), d(1024), d(1536), d(1537)] };
+            let source = source(&path.0, 3073).await;
+            let ends: &[DocId] = &const { [d(1024), d(2048), d(3072), d(3073)] };
             let storage = SkipListStorage::new(&source, ends);
             let mut cursor = storage.posting_iter().into_cursor();
             assert_eq!(cursor.next().await.unwrap(), Some(d(1)));
             assert!(matches!(
-                cursor.advance(d(1025)).await.unwrap(),
-                AdvanceDoc::Found(doc0) if doc0.get() == d(1025).get()));
+                cursor.advance(d(2049)).await.unwrap(),
+                AdvanceDoc::Found(doc0) if doc0.get() == d(2049).get()));
             assert_eq!(cursor.block_position(), 2);
-            assert_eq!(cursor.next().await.unwrap(), Some(d(1025)));
+            assert_eq!(cursor.next().await.unwrap(), Some(d(2049)));
             // Discard the buffered block and skip the last unread block.
             cursor.skip_spans(1);
             assert!(cursor.next().await.unwrap().is_none());

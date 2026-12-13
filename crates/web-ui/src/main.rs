@@ -23,6 +23,7 @@ struct SearchQuery {
 
 #[derive(Serialize)]
 struct ResultItem {
+    id: u32,
     title: String,
     url: String,
     snippet: String,
@@ -50,6 +51,7 @@ async fn search(
         .search(&query.q, 20)
         .into_iter()
         .map(|hit| ResultItem {
+            id: hit.document.id,
             title: hit.document.title.clone(),
             url: hit.document.url.clone(),
             snippet: hit.document.text.chars().take(300).collect(),
@@ -142,6 +144,33 @@ async fn run_page(
     .await
     .map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Page processing failed"))?
 }
+async fn document_raw(
+    State(state): State<AppState>,
+    Path(id): Path<u32>,
+) -> Result<Response, ApiError> {
+    let id = engine::core::DocId::new(id)
+        .ok_or_else(|| api_error(StatusCode::BAD_REQUEST, "Document ID must be nonzero"))?;
+    let documents = state.queries.documents.clone();
+    let text = tokio::task::spawn_blocking(move || documents.text(id))
+        .await
+        .map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Document read failed"))?
+        .map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                api_error(StatusCode::NOT_FOUND, "Document not found")
+            } else {
+                api_error(StatusCode::INTERNAL_SERVER_ERROR, "Document read failed")
+            }
+        })?;
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        text,
+    )
+        .into_response())
+}
+
 async fn run_record(
     State(state): State<AppState>,
     Path((id, sequence)): Path<(String, u64)>,
@@ -174,13 +203,32 @@ async fn run_export(
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("--resume-index") {
+        let directory = std::path::PathBuf::from(
+            args.get(2)
+                .ok_or("usage: web-ui --resume-index DIRECTORY PLAN")?,
+        );
+        let plan = std::path::PathBuf::from(
+            args.get(3)
+                .ok_or("usage: web-ui --resume-index DIRECTORY PLAN")?,
+        );
+        std::thread::spawn(move || -> std::io::Result<()> {
+            monoio::RuntimeBuilder::<monoio::FusionDriver>::new()
+                .build()?
+                .block_on(playground::disk::resume(&directory, &plan))
+        })
+        .join()
+        .map_err(|_| "index recovery panicked")??;
+        return Ok(());
+    }
     if args.get(1).map(String::as_str) == Some("--build-index") {
         let source = args
             .get(2)
             .ok_or("usage: web-ui --build-index CORPUS NEW_DIRECTORY")?;
         let destination = args
             .get(3)
-            .ok_or("usage: web-ui --build-index CORPUS NEW_DIRECTORY")?;
+            .map(String::as_str)
+            .unwrap_or("/hdd/search-engine/index-unicode-v1");
         let source = std::path::PathBuf::from(source);
         let destination = std::path::PathBuf::from(destination);
         std::thread::spawn(move || {
@@ -194,7 +242,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let path = std::env::args()
         .nth(1)
-        .unwrap_or_else(|| "data/documents.jsonl".into());
+        .unwrap_or_else(|| "/hdd/search-engine/index-unicode-v1".into());
     eprintln!("Loading {path} (run python3 scripts/download_wikipedia.py if missing)…");
     let index = if std::path::Path::new(&path).is_dir() {
         None
@@ -203,7 +251,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             &path,
         )?))?))
     };
-    let queries = playground::QueryService::start(&path)?;
+    let queries =
+        playground::QueryService::start(&path, playground::auxiliary::AuxConfig::from_env()?)?;
     let app = Router::new()
         .route(
             "/",
@@ -231,6 +280,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 )
             }),
         )
+        .route("/api/documents/{id}/raw", get(document_raw))
         .route("/api/search", get(search))
         .route("/api/playground", get(info))
         .route("/api/query", post(run_query))

@@ -1,5 +1,6 @@
 use crate::{core::DocId, index::block::DocStep};
 
+pub mod learned;
 pub mod ram;
 pub mod seq_docids;
 pub mod skip_list;
@@ -26,3 +27,7 @@ impl StoredDoc for DocId {
         *self
     }
 }
+
+pub mod s_tree;
+
+pub mod compressed;

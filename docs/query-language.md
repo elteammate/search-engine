@@ -1,4 +1,4 @@
-# Query language and execution — initial design
+# Query language and execution
 
 Status: a working first implementation for DocId-only posting lists. This pipeline
 powers the query workbench at `/`; the original ranked search remains at `/search`.
@@ -20,15 +20,23 @@ let content = load(CONTENT, "cosmology", NONE);
 | `load(field, term, properties)` | Request a posting list in a document-field namespace |
 | `a & b` | Intersect document IDs |
 | `a \| b` | Union document IDs, removing duplicates |
+| `a.and_not(b)`, `a - b`, `a & !b` | Documents matching a but not b |
 | `q.limit(n)` | Return at most `n` documents; allowed only at the root |
 | `empty()` | Empty result |
 
 `TITLE` and `CONTENT` are string constants `"title"` and `"content"`. A catalog
 registers field names explicitly; additional names can be supplied as strings.
 Fields are distinct indexes, so identical terms in title and content do not
-alias. No field is automatically registered. Terms are exact index keys with no
-implicit tokenization, stemming, or case conversion. Missing terms are empty;
-unknown fields are planning errors.
+alias. No field is automatically registered. `load` analyzes exactly one Unicode
+word using the same analyzer as text indexing: NFKC, full Unicode case folding,
+NFKC, then UAX #29 word boundaries. Zero or multiple words are an error; compose
+separate loads explicitly. Accents, stopwords and repetitions are retained; there
+is no stemming. Missing terms are empty; unknown fields are planning errors.
+
+An exclusion `!b` can only be combined with a positive query using `&` (or negated
+again). Standalone NOT and unions with a negative operand are rejected; there is
+no implicit corpus-wide complement scan. Rhai uses `!`, not `~`. Difference is
+at document level: it removes the entire document, not individual occurrences.
 
 Document IDs are always returned. The nonnegative integer property mask selects
 additional posting data. `NONE` is 0, `FREQUENCY` is 1, and `POSITIONS` is 2; flags
@@ -56,7 +64,7 @@ reads, so its root limit cannot be bypassed with a seek.
 ## Building a DAG
 
 `query::language::evaluate` returns a `QueryDag`. Rust callers can also construct
-one with `QueryDraft::load`, `Query::and`, `Query::or`, `Query::limit`, and
+one with `QueryDraft::load`, `Query::and`, `Query::or`, `Query::and_not`, `Query::limit`, and
 `Query::finish`. Handles share an append-only draft; combining separate drafts is
 an error. Cloning a handle does not clone a cursor or a document step.
 
@@ -83,11 +91,21 @@ them. There is no new disk-key encoding or file-format change.
    that will later be simplified away.
 2. Resolves loads to borrowed posting sources and maps missing/zero-length lists
    to `Empty`.
-3. Simplifies empty AND/OR branches, identical operands, and zero limits.
-4. Estimates AND size with `min`, OR size with saturating addition, and limit size
-   with `min(input, limit)`. These are upper bounds, not selectivity statistics.
-5. Selects `AndStrategy::LeftFirst` or `RightFirst` from the smaller estimate,
-   retaining logical operand order; ties choose left.
+3. Canonicalizes document-level AND/OR by flattening, exact structural sorting,
+   deduplication and interning. Ordering is independent of source encounter order.
+   It applies empty identities, idempotence, subset absorption, `X AND_NOT X`,
+   required-negative contradictions and `(A AND_NOT B) AND_NOT C = A AND_NOT (B OR C)`.
+   Original reachable fields, property masks and limits are validated before folds.
+4. Estimates AND size with `min`, OR size with saturating addition, difference
+   size with its positive side, and limit size with `min(input, limit)`.
+   These are upper bounds, not selectivity statistics.
+5. Orders flattened conjunction operands by estimated cardinality and builds a
+   balanced physical tree, preserving bounded traversal depth. Binary AND chooses
+   its smaller candidate side. Difference always keeps its positive driver.
+
+No distributive DNF/CNF expansion or positional rewrites are performed. The
+normalized DAG is included in the `query_normalized` planner trace event; later
+logical IDs refer to that DAG. The trace schema is version 2.
 
 The plan borrows sources, keeping the selected indexes alive and preventing their
 replacement through these borrowed index values. It cannot be rebound to a
@@ -99,11 +117,43 @@ For DocId execution, LeftFirst and RightFirst use bounded candidate batches and
 the scalar `And` implementation. Disk sources opened from v2 files use shared RAM block maxima to skip directly to a candidate
 block. Cursor positions and buffers remain private to each execution branch.
 
-There is no join reordering, cost model for codecs, result cache, ranking, or
-materialization in this first planner. It rejects DAGs whose expansion would
-require more than 16384 cursor instances.
+`AndNot` reuses bounded positive batches and monotonic negative probes. Negative
+`NotFound` preserves the positive candidate; negative EOF passes through the rest
+of the positives. Rejected positives are consumed once, without recursive calls.
+A small or empty result can still require linear work in the input postings.
+
+There is no codec cost model or relevance ranking in this pipeline. The planner
+rejects DAGs whose expansion would require more than 16384 cursor instances.
+The separate classic `Index::search` API still provides its original ranking.
+
+## Explicit common-term complements
+
+`Catalog::prepare_complements(live_docs, terms, ComplementOptions)` optionally
+prepares selected common-term inverses. It performs work only when explicitly
+called; queries never populate the cache automatically. `live_docs` must be a
+strictly sorted, unique list of actual live IDs, including sparse/deleted-ID
+handling. Configuring this snapshot also filters every query to its live universe,
+including before a root limit. A cached `A AND_NOT term` becomes an intersection
+with that term's prepared complement. Ordinary difference remains the fallback.
+
+Defaults: 90% document frequency, 32 selected terms, and 16 MiB of retained DocId
+arrays including the universe. Preparation has explicit work/time/cancellation
+bounds. The byte cap is a payload cap, not an RSS guarantee. The source indexes
+and catalog are immutably borrowed while a plan exists; replacing a catalog field
+invalidates the entire cache. Prepare again with a new live universe after updates.
+Failed preparation preserves the previous snapshot. No complement files are
+created by this API. See [measurements and tradeoffs](and-not-benchmark.md).
 
 ## Execution
+
+Executions default to a 30-second cooperative deadline, 100 million requested
+cursor-edge document/probe slots, and a 4096-slot leaf quantum per poll.
+`execute_with_options` / `execute_traced_with_options` accept `ExecutionOptions`,
+including a shared atomic cancellation flag. Rejection loops yield and check the
+shared budget through child edges; this covers work even when no results emerge.
+Cancellation or exceeded bounds return an error, not exhaustion. These are
+cooperative bounds, not preemption of an individual storage operation or syscall.
+
 
 `query::execute::execute(&plan)` constructs an `Executor`. Construction opens
 independent cursor traversals but performs no posting reads. `next()` and
@@ -160,7 +210,7 @@ The `query_index` example records by default and writes `trace.json` in its new
 output directory, including failures during script evaluation or planning. Its
 exit status also reports incomplete recordings or persistence failures.
 
-The session format (version 2) and query-event schema (version 1) are versioned
+The session format (version 2) and query-event schema (version 2) are versioned
 independently. Each record has a globally ordered sequence number, monotonic
 nanoseconds since session start, the recording thread ID/name, and an explicit
 context ID. Context-open records link parents and children. IDs are
@@ -278,3 +328,58 @@ seek matches, missing targets (with the next available ID), exhaustion, and
 unfinished target suffixes. Only completed buffer prefixes count as results.
 Pending/error replies and aggregated intervals do not imply returned IDs, and
 internal skipped IDs or final-query rejection reasons are not inferred.
+
+## Analyzer compatibility and HDD storage
+
+Text-derived corpus manifests now require version 5 and analyzer identity
+`uax29-17-nfkc-18-casefold-16-v1`. Analyzer crate versions are pinned; changing
+Unicode tables or analysis rules requires a new identity and a rebuild. Old
+corpus manifests are rejected with an explicit rebuild message. Posting-file
+format v2 is unchanged: the low-level writer still accepts opaque keys, and
+callers supplying those keys must use the shared analyzer for text search.
+
+Indexing, classic query text, Rhai/Rust loads, the disk corpus builder and Lucene
+term export share `engine::tokenizer`. Normalization occurs before segmentation;
+ordinal word order/repetitions survive, while normalized byte offsets need not
+match source offsets. Positional postings remain unsupported.
+
+The web binary defaults to `/hdd/search-engine/index-unicode-v1`. Its build command
+uses that same new-directory destination unless another is supplied. The sample
+and full-corpus download/build scripts default to separate `/hdd/search-engine/`
+paths. Keep binaries/build files on an executable SSD. Rebuild into a NEW directory;
+never rewrite a legacy index in place. No full-corpus rebuild or service restart
+is performed automatically.
+
+## Auxiliary lists in web UI startup
+
+The web worker can prepare selected lists once, before the HTTP listener opens:
+
+```sh
+SEARCH_ADDR=0.0.0.0:3000 \
+SEARCH_AUX_TERMS=content:the,content:of \
+SEARCH_AUX_MEMORY_MIB=128 SEARCH_AUX_MIN_DF=0.5 \
+SEARCH_AUX_TIMEOUT_SECS=120 SEARCH_AUX_MAX_WORK=100000000 \
+./target/release/web-ui /hdd/search-engine/wikipedia-en-fr-unicode-v1/index
+```
+
+`SEARCH_AUX_TERMS` is unset by default (disabled); entries are explicit
+`title:word` or `content:word`. At most 32 distinct analyzed terms are accepted.
+The retained DocId payload budget defaults to 128 MiB and is limited to 1–1024 MiB;
+it includes the actual live-ID universe. Preparation defaults to 120 seconds and
+100 million probes/validation steps. Frequency defaults to 0.9; the combined
+English/French example uses 0.5 because language-specific words cover a smaller
+fraction of the combined corpus. No downloaded/index files are rewritten.
+
+Startup fails clearly if the budget is insufficient, preparation errors, or no
+requested term qualifies. If only some qualify, readiness reports the actual
+prepared names and skipped count. `/api/playground` includes `auxiliary.enabled`,
+`ready`, `requested`, `prepared`, `skipped`, `memory_limit_bytes`, `retained_bytes`
+and `prepare_ms`; the UI displays the prepared-list count. The worker sends its
+ready signal only after preparation completes, so the HTTP listener does not
+advertise an unprepared corpus. Normal difference handles unprepared exclusions.
+
+Immutable prepared arrays are shared across query-specific field catalogs using
+one application snapshot ID. Applications must generate a fresh ID for any index
+reload or live-document update; a mismatched ID is rejected. The web Corpus keeps
+its fields and ID immutable throughout service life. Lists are memory-only and
+are rebuilt on explicit startup, with preparation logs on HDD.

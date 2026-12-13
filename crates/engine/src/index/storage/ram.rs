@@ -155,7 +155,8 @@ impl<T: StoredDoc> PostingBlockHandle for Vec<T> {
 
 #[cfg(test)]
 const fn d(value: u64) -> crate::core::DocId {
-    crate::core::DocId::new(value).unwrap()
+    assert!(value <= u32::MAX as u64);
+    crate::core::DocId::new(value as u32).unwrap()
 }
 #[cfg(test)]
 mod tests {

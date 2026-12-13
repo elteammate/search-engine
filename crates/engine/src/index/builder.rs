@@ -1,60 +1,98 @@
-//! Build immutable index files, without depending on query execution.
-
-use crate::core::DocId;
-use crate::index::format::{
-    BLOCK_SIZE, DOC_ID_KIND, DOCS_PER_BLOCK, DirectoryEntry, ENTRY_SIZE, Header, MAX_DIRECTORY,
-    MAX_KEY, RAW_U64_CODEC, logical_blocks,
+//! Incremental construction; a failed/cancelled append poisons the writer.
+use crate::Term;
+use crate::{
+    core::DocId,
+    index::{
+        format::*,
+        storage::learned::{Block, Codec, MAX_PAGE_DOCS, SHORT_LIST},
+    },
 };
 use monoio::fs::{File, OpenOptions};
 use std::{collections::HashSet, io, path::Path};
-
-fn invalid(message: &str) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, message)
+fn invalid(s: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, s)
 }
+const WRITE_BUFFER: usize = 64 * 1024;
 
 struct Entry {
-    key: String,
-    offset: u64,
-    docs: u64,
-    blocks: u64,
+    key: Term,
+    disk: DirectoryEntry,
     maxima: Vec<DocId>,
 }
-
-/// Incremental sequential writer. A failed or cancelled append poisons the
-/// writer: discard the unfinished file rather than finishing a partial list.
 pub struct DiskIndexWriter {
     file: File,
     offset: u64,
     entries: Vec<Entry>,
-    keys: HashSet<String>,
+    keys: HashSet<Term>,
     directory_len: usize,
+    maxima_len: usize,
     poisoned: bool,
+    codec: Option<Codec>,
+    pending: Vec<u8>,
 }
-
 impl DiskIndexWriter {
-    /// Refuses to overwrite an existing file.
+    /// Raw u32 baseline. Compressed production callers use create_compressed.
     pub async fn create(path: impl AsRef<Path>) -> io::Result<Self> {
+        Self::create_inner(path, None).await
+    }
+    pub async fn create_compressed(path: impl AsRef<Path>, codec: Codec) -> io::Result<Self> {
+        Self::create_inner(path, Some(codec)).await
+    }
+    async fn create_inner(path: impl AsRef<Path>, codec: Option<Codec>) -> io::Result<Self> {
         let file = OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(path)
             .await?;
-        file.write_all_at(vec![0u8; BLOCK_SIZE], 0).await.0?;
+        file.write_all_at(vec![0; BLOCK_SIZE], 0).await.0?;
         Ok(Self {
             file,
             offset: BLOCK_SIZE as u64,
             entries: Vec::new(),
             keys: HashSet::new(),
             directory_len: 0,
+            maxima_len: 0,
             poisoned: false,
+            codec,
+            pending: Vec::with_capacity(WRITE_BUFFER),
         })
     }
+    async fn write(&mut self, bytes: Vec<u8>) -> io::Result<()> {
+        let end = self
+            .offset
+            .checked_add(bytes.len() as u64)
+            .ok_or_else(|| invalid("offset overflow"))?;
+        if self.pending.len() + bytes.len() > WRITE_BUFFER {
+            self.flush().await?;
+        }
+        if bytes.len() >= WRITE_BUFFER {
+            self.file.write_all_at(bytes, self.offset).await.0?;
+        } else {
+            self.pending.extend_from_slice(&bytes);
+        }
 
-    /// Stream strictly increasing IDs into one contiguous list allocation.
-    /// Document IDs are nonzero; u64::MAX is valid. No full-list buffer is required.
+        self.offset = end;
+        Ok(())
+    }
+    async fn flush(&mut self) -> io::Result<()> {
+        if !self.pending.is_empty() {
+            let bytes = std::mem::take(&mut self.pending);
+            let start = self.offset - bytes.len() as u64;
+            // write_all_at uses initialized length, retaining the allocation for reuse.
+            let (result, mut bytes) = self.file.write_all_at(bytes, start).await;
+            result?;
+            bytes.clear();
+            self.pending = bytes;
+        }
+        Ok(())
+    }
+    async fn align(&mut self) -> io::Result<()> {
+        let pad = (BLOCK_SIZE as u64 - self.offset % BLOCK_SIZE as u64) % BLOCK_SIZE as u64;
+        self.write(vec![0; pad as usize]).await
+    }
     pub async fn append(
         &mut self,
-        key: impl Into<String>,
+        key: impl Into<Term>,
         docs: impl IntoIterator<Item = DocId>,
     ) -> io::Result<()> {
         if self.poisoned {
@@ -68,96 +106,157 @@ impl DiskIndexWriter {
             return Err(invalid("duplicate posting key"));
         }
         self.poisoned = true;
-        let start = self.offset;
-        let mut count = 0u64;
+        let mut input = docs.into_iter();
         let mut previous = None;
-        let mut maxima = Vec::new();
-        let mut block = vec![0u8; BLOCK_SIZE];
-        for doc in docs {
-            if previous.is_some_and(|p| p >= doc) {
+        let mut count = 0u64;
+        let mut next = || -> io::Result<Option<DocId>> {
+            let Some(id) = input.next() else {
+                return Ok(None);
+            };
+            if previous.is_some_and(|p| p >= id) {
                 return Err(invalid("document IDs must be strictly increasing"));
             }
-            let position = (count % DOCS_PER_BLOCK as u64) as usize * 8;
-            block[position..position + 8].copy_from_slice(&doc.get().to_le_bytes());
+            previous = Some(id);
             count = count
                 .checked_add(1)
                 .ok_or_else(|| invalid("document count overflow"))?;
-            previous = Some(doc);
-            if count.is_multiple_of(DOCS_PER_BLOCK as u64) {
-                maxima.push(doc);
-                if self.directory_len + ENTRY_SIZE + key.len() + maxima.len() * 8 > MAX_DIRECTORY {
-                    return Err(invalid("skip directory resource limit exceeded"));
+            Ok(Some(id))
+        };
+        let start;
+        let codec;
+        let mut blocks = 0;
+        let mut maxima = Vec::new();
+        if let Some(selected) = self.codec {
+            let mut pending = Vec::new();
+            for _ in 0..=SHORT_LIST {
+                if let Some(id) = next()? {
+                    pending.push(id)
+                } else {
+                    break;
                 }
-                let next = self
-                    .offset
-                    .checked_add(BLOCK_SIZE as u64)
-                    .ok_or_else(|| invalid("file offset overflow"))?;
-                let (result, returned) = self.file.write_all_at(block, self.offset).await;
-                result?;
-                block = returned;
-                block.fill(0);
-                self.offset = next;
             }
-        }
-        if count == 0 || !count.is_multiple_of(DOCS_PER_BLOCK as u64) {
-            let next = self
-                .offset
-                .checked_add(BLOCK_SIZE as u64)
-                .ok_or_else(|| invalid("file offset overflow"))?;
-            self.file.write_all_at(block, self.offset).await.0?;
-            self.offset = next;
-        }
-        if !count.is_multiple_of(DOCS_PER_BLOCK as u64) {
-            maxima.push(previous.unwrap());
+            if pending.len() <= SHORT_LIST {
+                start = self.offset;
+                codec = SHORT_U32_CODEC;
+                blocks = u64::from(!pending.is_empty());
+                let mut bytes = Vec::with_capacity(pending.len() * 4);
+                for id in pending {
+                    bytes.extend_from_slice(&id.get().to_le_bytes()[..4]);
+                }
+                self.write(bytes).await?;
+            } else {
+                self.align().await?;
+                start = self.offset;
+                codec = match selected {
+                    Codec::Learned => LEARNED_CODEC,
+                    Codec::Delta => DELTA_CODEC,
+                };
+                loop {
+                    while pending.len() < MAX_PAGE_DOCS {
+                        if let Some(id) = next()? {
+                            pending.push(id)
+                        } else {
+                            break;
+                        }
+                    }
+                    let mut used = 0;
+                    while used < pending.len() {
+                        let (page, n) = Block::build(&pending[used..], selected);
+                        used += n;
+                        maxima.push(page.max);
+                        blocks += 1;
+                        self.check_maxima(maxima.len())?;
+                        self.write(page.data).await?;
+                    }
+                    if pending.len() < MAX_PAGE_DOCS {
+                        break;
+                    }
+                    pending.clear();
+                }
+            }
+        } else {
+            self.align().await?;
+            start = self.offset;
+            codec = RAW_U32_CODEC;
+            let mut page = vec![0; BLOCK_SIZE];
+            let mut used = 0;
+            while let Some(id) = next()? {
+                page[used * 4..used * 4 + 4].copy_from_slice(&id.get().to_le_bytes());
+                used += 1;
+                if used == DOCS_PER_BLOCK {
+                    maxima.push(id);
+                    self.check_maxima(maxima.len())?;
+                    blocks += 1;
+                    self.write(std::mem::replace(&mut page, vec![0; BLOCK_SIZE]))
+                        .await?;
+                    used = 0;
+                }
+            }
+            if used != 0 || blocks == 0 {
+                if used != 0 {
+                    blocks += 1;
+                    maxima.push(previous.unwrap());
+                    self.check_maxima(maxima.len())?;
+                }
+                self.write(page).await?;
+            }
         }
         if maxima.len() <= 1 {
             maxima.clear();
         }
-        let entry_len = ENTRY_SIZE + key.len() + maxima.len() * 8;
-        if self.directory_len + entry_len > MAX_DIRECTORY {
-            return Err(invalid("skip directory resource limit exceeded"));
-        }
-        self.directory_len += entry_len;
+        let maxima_offset = self.maxima_len as u64;
+        self.maxima_len += maxima.len() * 4;
+        self.directory_len += ENTRY_SIZE + key.len();
         self.keys.insert(key.clone());
         self.entries.push(Entry {
+            disk: DirectoryEntry {
+                key_len: key.len() as u32,
+                posting_kind: DOC_ID_KIND,
+                codec,
+                offset: start,
+                docs: count,
+                blocks,
+                bytes: self.offset - start,
+                maxima_offset,
+            },
             key,
-            offset: start,
-            docs: count,
-            blocks: logical_blocks(count),
             maxima,
         });
         self.poisoned = false;
         Ok(())
     }
-
-    /// Append the directory, sync it and the data, then write/sync the header.
-    /// A successful return means the file is complete; publication is separate.
-    pub async fn finish(self) -> io::Result<()> {
+    fn check_maxima(&self, n: usize) -> io::Result<()> {
+        if self.maxima_len + n * 4 > MAX_MAXIMA {
+            Err(invalid("maxima resource limit exceeded"))
+        } else {
+            Ok(())
+        }
+    }
+    pub async fn finish(mut self) -> io::Result<()> {
         if self.poisoned {
             return Err(invalid("cannot finish an incomplete index"));
         }
+        let maxima_offset = self.offset;
+        let mut maxima = Vec::with_capacity(self.maxima_len);
         let mut directory = Vec::with_capacity(self.directory_len);
         for entry in &self.entries {
-            DirectoryEntry {
-                key_len: entry.key.len() as u32,
-                posting_kind: DOC_ID_KIND,
-                codec: RAW_U64_CODEC,
-                offset: entry.offset,
-                docs: entry.docs,
-                blocks: entry.blocks,
-            }
-            .encode_into(&mut directory);
+            entry.disk.encode_into(&mut directory);
             directory.extend_from_slice(entry.key.as_bytes());
-            for maximum in &entry.maxima {
-                directory.extend_from_slice(&maximum.get().to_le_bytes());
+            for id in &entry.maxima {
+                maxima.extend_from_slice(&id.get().to_le_bytes());
             }
         }
-        self.file.write_all_at(directory, self.offset).await.0?;
+        self.write(maxima).await?;
+        let directory_offset = self.offset;
+        self.write(directory).await?;
+        self.flush().await?;
         self.file.sync_all().await?;
         let header = Header {
-            directory_offset: self.offset,
+            directory_offset,
             directory_len: self.directory_len as u64,
             entry_count: self.entries.len() as u64,
+            maxima_offset,
+            maxima_len: self.maxima_len as u64,
         }
         .encode();
         self.file.write_all_at(header, 0).await.0?;
