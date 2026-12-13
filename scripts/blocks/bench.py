@@ -152,6 +152,8 @@ def run(args):
     check(checksum(args.reference) == freeze["retrieval_binary"], "wrong reference binary")
     check(model_files(args.model) == freeze["model"], "different model")
     check(json.loads((args.model/"config.json").read_bytes())["candidate_budget"] == 50, "wrong cap")
+    check(not (args.compare and proof), "variant comparisons are for timing only")
+    check(not (args.ordinary and (args.compare or proof)), "ordinary traversal is a timing control")
     args.out.mkdir(parents=True, exist_ok=False)
     rows = []
     for name in args.panels:
@@ -162,12 +164,17 @@ def run(args):
                  manifest=checksum(args.snapshot/"manifest.json"),
                  directory=checksum(args.directory), panels=args.panels, repeats=args.repeats,
                  mode="proof" if proof else "warm", tuning=args.bm25, requests=digest(rows))
+    if args.compare:
+        stamp["baseline_variant"] = checksum(args.compare)
+    if args.ordinary:
+        stamp["ordinary"] = True
     (args.out/"plan.json").write_text(json.dumps(stamp, sort_keys=True, indent=2)+"\n")
     seen = {}
     retuned = bool(args.bm25)
-    ref = args.candidate if retuned else args.reference
-    with (client(ref, args, args.out/"original.log", audit=retuned) as original,
-          client(args.candidate, args, args.out/"candidate.log", audit=proof, blocks=True) as candidate,
+    ref = args.candidate if retuned else (args.compare or args.reference)
+    with (client(ref, args, args.out/"original.log", audit=retuned, blocks=bool(args.compare)) as original,
+          client(args.candidate, args, args.out/"candidate.log",
+                 audit=proof, blocks=not args.ordinary) as candidate,
           (args.out/"events.jsonl").open("x") as log):
         for repeat in range(args.repeats+1):
             start = time.monotonic()
@@ -199,4 +206,8 @@ if __name__ == "__main__":
     parser.add_argument("--repeats", type=int, default=0,
                         help="0 for exact audit, otherwise N warm passes after one warmup")
     parser.add_argument("--bm25", type=float, nargs=3, metavar=("K1", "TITLE_B", "BODY_B"))
+    parser.add_argument("--compare", type=Path,
+                        help="time two directory implementations, still check against frozen CLI proof")
+    parser.add_argument("--ordinary", action="store_true",
+                        help="time the new binary with acceleration disabled")
     run(parser.parse_args())

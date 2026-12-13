@@ -88,6 +88,9 @@ def summarize(snapshot, proof, warm):
     n = json.loads((snapshot/"manifest.json").read_bytes())["plan"]["documents"]
     evidence = {identity(r): r for r in trace}
     check(len(trace) == len(evidence), "duplicate proof")
+    if stamp.get("ordinary"):
+        for r in trace:
+            r["blocks"] = dict.fromkeys(r["blocks"], 0)
     events = defaultdict(list)
     for r in samples:
         key = identity(r)

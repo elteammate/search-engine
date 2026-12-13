@@ -17,6 +17,7 @@ const ROWS: usize = LANES * WIDTH;
 struct Lane {
     // One membership word per query word. No coordinates here.
     hits: [u64; MAX_WORDS],
+    in_title: [u64; MAX_WORDS],
     titles: u64,
     selected: u64,
 }
@@ -72,6 +73,29 @@ impl Lane {
                 if title_bound >= cutoff {
                     candidates |= hits & self.titles;
                 }
+            }
+        }
+        // A prefix assumes every lower-impact term could co-occur. For
+        // survivors use their actual membership mask. The title bonus
+        // can only use terms present in this particular title.
+        let mut check = candidates;
+        let n = plan.order.len();
+        while check != 0 {
+            let bit = 1u64 << check.trailing_zeros();
+            check &= check - 1;
+            let mask = |terms: &[u64]| {
+                let mut m = 0u32;
+                for (i, &set) in terms.iter().enumerate() {
+                    m |= u32::from(set & bit != 0) << i;
+                }
+                m
+            };
+            let mut limit = plan.scorer.upper(mask(&self.hits[..n]));
+            if bit & self.titles != 0 && plan.scorer.ranking != Ranking::Bm25 {
+                limit += 2. * plan.scorer.upper(mask(&self.in_title[..n]));
+            }
+            if limit < cutoff {
+                candidates &= !bit;
             }
         }
         let lost = self.selected & !candidates;
@@ -243,6 +267,7 @@ impl ArticleIndex {
                     lane.hits[*i] |= bit;
                     if cursor.hit.title.tf != 0 {
                         lane.titles |= bit;
+                        lane.in_title[*i] |= bit;
                     }
                     batch.masks[pos] |= 1 << *i;
                     batch.hits[pos * batch.n + *i] = cursor.hit;
@@ -256,6 +281,7 @@ impl ArticleIndex {
                 {
                     lane.hits[i] = b.present;
                     lane.titles |= b.titles;
+                    lane.in_title[i] = b.titles;
                 }
             }
             let cutoff = pool.cutoff().unwrap_or(0.);
@@ -310,5 +336,72 @@ impl ArticleIndex {
         let rows = pool.finish(self, filter, stats)?;
         stats.forward_ms = before.elapsed().as_secs_f64() * 1000.;
         Ok(rows)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::article::search::{Query, Tuning, Word};
+
+    #[test]
+    fn membership_thresholds_match_individual_counts_including_bit_63() {
+        let mut lane = Lane::default();
+        let mut seed = 4123u64;
+        for slot in &mut lane.hits {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
+            *slot = seed | 1 << 63;
+        }
+        for n in 1..=MAX_WORDS {
+            for k in 1..=n {
+                let mask = lane.quorum(n, k);
+                for row in 0..WIDTH {
+                    let count = lane.hits[..n]
+                        .iter()
+                        .filter(|&&w| w & (1 << row) != 0)
+                        .count();
+                    assert_eq!(mask & (1 << row) != 0, count >= k);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn strict_cutoff_and_repeated_self_pairs_include_both_fields() {
+        let q = Query {
+            words: vec![Word {
+                text: "a".into(),
+                idf: 2.,
+                source: Source::Full(Default::default()),
+            }],
+            sequence: vec![0; 24],
+            avg: [1., 1.],
+            tuning: Tuning {
+                k: 2.,
+                title: 0.,
+                body: 0.,
+            },
+        };
+        let s = Scorer::new(&q, Ranking::Early);
+        // The largest possible contribution is 3 times the single-field
+        // (BM25 saturation + 23 bonuses) bound, even if TF overflows u16.
+        assert_eq!(impact(&s, 0, [u16::MAX; 2]), 3. * (6. + 23.));
+        assert_eq!(impact(&s, 0, [0, u16::MAX]), 6. + 23.);
+        let plan = Plan {
+            scorer: &s,
+            order: vec![0],
+        };
+        let mut lane = Lane {
+            selected: u64::MAX,
+            ..Lane::default()
+        };
+        lane.hits[0] = u64::MAX;
+        let mut stats = Stats::default();
+        lane.screen(&plan, 0, s.upper(1), &mut stats);
+        assert_eq!(lane.selected, u64::MAX);
+        lane.screen(&plan, 0, s.upper(1).next_up(), &mut stats);
+        assert_eq!(lane.selected, 0);
+        assert_eq!(stats.scored, 64);
+        assert_eq!(stats.pruned, 64);
     }
 }
