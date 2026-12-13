@@ -19,6 +19,7 @@ article check SNAPSHOT [--deep] [--samples N]
 article search SNAPSHOT [--model DIR]  # one JSON request per line
 article predict DIR           # raw model margins for numeric rows
 article schema                # ordered numeric feature names
+article analyze               # one JSON string per line, emits actual word tokens
 article pool SNAPSHOT         # JSON lines of {request, probe_ids}
 article coords SNAPSHOT DOCUMENT_ID WORD
 article documents SNAPSHOT    # one original document ID per line";
@@ -41,6 +42,19 @@ fn driver() -> io::Result<()> {
             json!({"article":&ARTICLE_FEATURES[..],"quorum":QUORUM_FEATURES})
         );
         return Ok(());
+    }
+    if action == "analyze" {
+        let mut out = io::BufWriter::new(io::stdout().lock());
+        for line in io::stdin().lock().lines() {
+            let text: String = serde_json::from_str(&line?)?;
+            if text.len() > 2048 {
+                return Err(bad("text exceeds 2048 bytes"));
+            }
+            let tokens: Vec<_> = engine::tokenizer::tokenize(&text).collect();
+            serde_json::to_writer(&mut out, &tokens)?;
+            writeln!(out)?;
+        }
+        return out.flush();
     }
     let path = value()?;
     let mut args = args.peekable();

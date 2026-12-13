@@ -4,6 +4,7 @@ from collections import Counter, defaultdict
 from hashlib import sha256
 import json
 from pathlib import Path
+import subprocess
 
 from collection import check, digest, read_rows, write_rows
 from evidence import parent
@@ -87,6 +88,8 @@ def components(rows):
             connect(i, owner.setdefault(key, i))
 
         add(("query", words(r["query"])))
+        if "engine_words" in r:
+            add(("engine", tuple(r["engine_words"])))
         for g in r["gold"]:
             add(("doc", g))
         if r["kind"] == "topical":
@@ -139,6 +142,8 @@ def allocate(rows):
                 dropped[r["origin"] + "_overlap"] += 1
             elif not r["gold"]:
                 dropped[r["origin"] + "_no_evidence"] += 1
+            elif "engine_words" in r and not 1 <= len(r["engine_words"]) <= 24:
+                dropped[r["origin"] + "_length_limit"] += 1
             else:
                 panels[split].append(dict(r, group=gid))
     return panels, dropped
@@ -148,9 +153,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("data", type=Path)
     parser.add_argument("directory", type=Path)
+    parser.add_argument("binary", type=Path)
     args = parser.parse_args()
     rows = [dict(r, uid=digest("article-query-v2", r["origin"], r["lang"], r["qid"]))
             for r in all_rows(args.data, args.directory)]
+    lines = "".join(json.dumps(row["query"])+"\n" for row in rows)
+    engine = subprocess.run([args.binary, "analyze"], text=True, input=lines,
+                            stdout=subprocess.PIPE, check=True)
+    for row, tokens in zip(rows, engine.stdout.splitlines(), strict=True):
+        row["engine_words"] = json.loads(tokens)
     check(len({r["uid"] for r in rows}) == len(rows), "repeated task IDs")
     panels, dropped = allocate(rows)
     summary = {"dropped": dropped}
