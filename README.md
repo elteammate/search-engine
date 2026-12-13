@@ -4,8 +4,8 @@ A Rust workspace for experimenting with Wikipedia search, from a small JSONL
 sample to a disk-backed English/French article index.
 
 - `crates/engine` owns corpus building and opening, Unicode analysis, Boolean
-  planning and execution, document access, classic in-memory search and
-  experimental ranked passage search.
+  planning and execution, document access, classic in-memory search, ranked
+  whole-article search and the ranked passage experiment.
 - `crates/web-ui` provides the CLI, Axum routes, query worker, recorded sessions
   and browser UI.
 - `scripts/download_wikipedia.py` streams a dated Wikipedia archive into JSONL
@@ -15,11 +15,40 @@ sample to a disk-backed English/French article index.
 See the [engine API and verification steps](docs/engine-foundation.md), the
 [evaluation plan](docs/evaluation.md) and the [MIRACL alignment audit](docs/miracl-audit.md).
 
+## Ranked articles on the full English and French index
+
+The local article demo searches **10,031,579 pages in one ranked list**.
+It uses a side-by-side index and reads the original v5 document store.
+
+```sh
+./data/article-demo-v2/run
+```
+
+Open the printed loopback URL, try **Marie Curie**, then narrow the results
+by edition, inclusive UTC last-edit days or an exact sequence of words
+in the title or body. Use Ctrl+C to stop the server. The launcher and
+snapshot are local artifacts outside Git. The Boolean workbench and the
+smaller passage demo below have their own entry points.
+
+The browser starts with a trained reranker. On the [held-out proxy
+queries](experiments/article-v2/test.md) it helped most with link labels.
+For an exact article title, **Search options → Order results by →
+Fields + early positions** did better on average in both languages.
+The model sees only the best 50 eligible pages. Exact filters check
+complete forward fields so deeper eligible results can enter that pool.
+
+See [measurements and limitations](docs/article-results.md),
+[the model and filter semantics](docs/article-methods.md),
+[CLI, HTTP and experiment commands](docs/article-reproduction.md)
+and [the sidecar format and build log](docs/article-snapshot.md).
+
 ## Ranked passage demo
 
 This workspace includes a separate, local English/French demo with BM25,
 proximity, fixed and learned quorum, pairwise reranking and dense fusion.
 It runs on small MIRACL passage collections. The article index stays closed.
+The v1 corpus contains passages from the judgment pools of all its local
+splits, so its reported improvements apply only to that selected collection.
 
 ```sh
 ./data/ranking-demo-v1/run
