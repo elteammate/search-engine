@@ -1,0 +1,2082 @@
+{
+  "documents": 60000,
+  "panels": {
+    "adaptive": {
+      "1_to_20pct": {
+        "faster": 0,
+        "file_bytes": {
+          "initial_pass": [
+            328735,
+            314896
+          ],
+          "warm_mean_per_pass": [
+            328735.0,
+            314896.0
+          ]
+        },
+        "file_calls": {
+          "initial_pass": [
+            31,
+            150
+          ],
+          "warm_mean_per_pass": [
+            31.0,
+            150.0
+          ]
+        },
+        "groups": 3,
+        "n": 3,
+        "paired": {
+          "p50_ms": {
+            "after": 2.785288,
+            "before": 2.7590185,
+            "delta": 0.026269500000000168,
+            "paired_ci95": [
+              0.026269500000000168,
+              0.07989000000000068
+            ]
+          },
+          "p95_ms": {
+            "after": 3.5457175000000003,
+            "before": 3.4658274999999996,
+            "delta": 0.07989000000000068,
+            "paired_ci95": [
+              0.026269500000000168,
+              0.07989000000000068
+            ]
+          }
+        },
+        "storage_bytes": {
+          "initial_pass": [
+            0,
+            0
+          ],
+          "warm_mean_per_pass": [
+            0.0,
+            0.0
+          ]
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 351,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 150,
+          "indexed": {
+            "available": 781,
+            "bytes": 55757,
+            "bytes_read": 41966,
+            "decoded": 7868,
+            "postings": 10638,
+            "read": 430,
+            "read_runs": 121,
+            "rows_bypassed": 0
+          },
+          "indexed_queries": 1,
+          "payload_bytes": 305987,
+          "payload_read": 292196,
+          "payload_skipped": 13791,
+          "postings": 61230,
+          "postings_decoded": 58460,
+          "postings_skipped": 2770,
+          "pruned": 0,
+          "scored": 3824,
+          "skipping_queries": 1
+        }
+      },
+      "20_to_50pct": {
+        "faster": 47,
+        "file_bytes": {
+          "initial_pass": [
+            15111533,
+            12510990
+          ],
+          "warm_mean_per_pass": [
+            15111533.0,
+            12510990.0
+          ]
+        },
+        "file_calls": {
+          "initial_pass": [
+            547,
+            10421
+          ],
+          "warm_mean_per_pass": [
+            547.0,
+            10421.0
+          ]
+        },
+        "groups": 47,
+        "n": 47,
+        "paired": {
+          "p50_ms": {
+            "after": 4.237925000000001,
+            "before": 5.129500999999999,
+            "delta": -0.8915759999999988,
+            "paired_ci95": [
+              -1.2121904999999993,
+              -0.5577384999999992
+            ]
+          },
+          "p95_ms": {
+            "after": 7.546931,
+            "before": 8.117864,
+            "delta": -0.570933000000001,
+            "paired_ci95": [
+              -1.2630539999999995,
+              -0.570933000000001
+            ]
+          }
+        },
+        "storage_bytes": {
+          "initial_pass": [
+            0,
+            0
+          ],
+          "warm_mean_per_pass": [
+            0.0,
+            0.0
+          ]
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 57414,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 2336,
+          "indexed": {
+            "available": 107794,
+            "bytes": 13111642,
+            "bytes_read": 10517531,
+            "decoded": 2001846,
+            "postings": 2512427,
+            "read": 50380,
+            "read_runs": 10142,
+            "rows_bypassed": 193675
+          },
+          "indexed_queries": 47,
+          "payload_bytes": 14505345,
+          "payload_read": 11911234,
+          "payload_skipped": 2594111,
+          "postings": 2791250,
+          "postings_decoded": 2280669,
+          "postings_skipped": 510581,
+          "pruned": 222797,
+          "scored": 338964,
+          "skipping_queries": 47
+        }
+      },
+      "50pct_plus": {
+        "faster": 46,
+        "file_bytes": {
+          "initial_pass": [
+            27642975,
+            22219770
+          ],
+          "warm_mean_per_pass": [
+            27642975.0,
+            22219770.0
+          ]
+        },
+        "file_calls": {
+          "initial_pass": [
+            595,
+            13516
+          ],
+          "warm_mean_per_pass": [
+            595.0,
+            13516.0
+          ]
+        },
+        "groups": 46,
+        "n": 46,
+        "paired": {
+          "p50_ms": {
+            "after": 6.716748000000001,
+            "before": 8.591332999999999,
+            "delta": -1.874584999999998,
+            "paired_ci95": [
+              -2.223879499999999,
+              -0.8717439999999996
+            ]
+          },
+          "p95_ms": {
+            "after": 9.7378605,
+            "before": 11.9287145,
+            "delta": -2.190854,
+            "paired_ci95": [
+              -2.6877475000000004,
+              -1.305882999999998
+            ]
+          }
+        },
+        "storage_bytes": {
+          "initial_pass": [
+            0,
+            0
+          ],
+          "warm_mean_per_pass": [
+            0.0,
+            0.0
+          ]
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 49970,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 2300,
+          "indexed": {
+            "available": 135815,
+            "bytes": 25143983,
+            "bytes_read": 19728074,
+            "decoded": 3716010,
+            "postings": 4773484,
+            "read": 85845,
+            "read_runs": 13225,
+            "rows_bypassed": 183091
+          },
+          "indexed_queries": 46,
+          "payload_bytes": 27251979,
+          "payload_read": 21836070,
+          "payload_skipped": 5415909,
+          "postings": 5204649,
+          "postings_decoded": 4147175,
+          "postings_skipped": 1057474,
+          "pruned": 223820,
+          "scored": 351461,
+          "skipping_queries": 46
+        }
+      },
+      "accelerated": {
+        "faster": 93,
+        "file_bytes": {
+          "initial_pass": [
+            42916385,
+            34878798
+          ],
+          "warm_mean_per_pass": [
+            42916385.0,
+            34878798.0
+          ]
+        },
+        "file_calls": {
+          "initial_pass": [
+            1156,
+            24070
+          ],
+          "warm_mean_per_pass": [
+            1156.0,
+            24070.0
+          ]
+        },
+        "groups": 94,
+        "n": 94,
+        "paired": {
+          "p50_ms": {
+            "after": 4.9554434999999994,
+            "before": 5.975044499999999,
+            "delta": -1.0196009999999998,
+            "paired_ci95": [
+              -1.3669980000000006,
+              -0.6182825000000003
+            ]
+          },
+          "p95_ms": {
+            "after": 9.728768500000001,
+            "before": 11.6935275,
+            "delta": -1.964758999999999,
+            "paired_ci95": [
+              -2.6718045000000004,
+              -1.2542419999999979
+            ]
+          }
+        },
+        "storage_bytes": {
+          "initial_pass": [
+            0,
+            0
+          ],
+          "warm_mean_per_pass": [
+            0.0,
+            0.0
+          ]
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 107735,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 4686,
+          "indexed": {
+            "available": 244390,
+            "bytes": 38311382,
+            "bytes_read": 30287571,
+            "decoded": 5725724,
+            "postings": 7296549,
+            "read": 136655,
+            "read_runs": 23488,
+            "rows_bypassed": 376766
+          },
+          "indexed_queries": 94,
+          "payload_bytes": 41906391,
+          "payload_read": 33882580,
+          "payload_skipped": 8023811,
+          "postings": 8025389,
+          "postings_decoded": 6454564,
+          "postings_skipped": 1570825,
+          "pruned": 446617,
+          "scored": 691340,
+          "skipping_queries": 94
+        }
+      },
+      "all": {
+        "faster": 93,
+        "file_bytes": {
+          "initial_pass": [
+            43083243,
+            35045656
+          ],
+          "warm_mean_per_pass": [
+            43083243.0,
+            35045656.0
+          ]
+        },
+        "file_calls": {
+          "initial_pass": [
+            1173,
+            24087
+          ],
+          "warm_mean_per_pass": [
+            1173.0,
+            24087.0
+          ]
+        },
+        "groups": 96,
+        "n": 96,
+        "paired": {
+          "p50_ms": {
+            "after": 4.933775,
+            "before": 5.8769035,
+            "delta": -0.9431285000000003,
+            "paired_ci95": [
+              -1.3664024999999995,
+              -0.6270824999999993
+            ]
+          },
+          "p95_ms": {
+            "after": 9.728768500000001,
+            "before": 11.6935275,
+            "delta": -1.964758999999999,
+            "paired_ci95": [
+              -2.6718045000000004,
+              -1.2542419999999979
+            ]
+          }
+        },
+        "storage_bytes": {
+          "initial_pass": [
+            0,
+            0
+          ],
+          "warm_mean_per_pass": [
+            0.0,
+            0.0
+          ]
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 107735,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 4786,
+          "indexed": {
+            "available": 244390,
+            "bytes": 38311382,
+            "bytes_read": 30287571,
+            "decoded": 5725724,
+            "postings": 7296549,
+            "read": 136655,
+            "read_runs": 23488,
+            "rows_bypassed": 376766
+          },
+          "indexed_queries": 94,
+          "payload_bytes": 42063311,
+          "payload_read": 34039500,
+          "payload_skipped": 8023811,
+          "postings": 8057129,
+          "postings_decoded": 6486304,
+          "postings_skipped": 1570825,
+          "pruned": 446617,
+          "scored": 694249,
+          "skipping_queries": 94
+        }
+      },
+      "en": {
+        "faster": 45,
+        "file_bytes": {
+          "initial_pass": [
+            25532949,
+            20682372
+          ],
+          "warm_mean_per_pass": [
+            25532949.0,
+            20682372.0
+          ]
+        },
+        "file_calls": {
+          "initial_pass": [
+            585,
+            11585
+          ],
+          "warm_mean_per_pass": [
+            585.0,
+            11585.0
+          ]
+        },
+        "groups": 48,
+        "n": 48,
+        "paired": {
+          "p50_ms": {
+            "after": 6.038689,
+            "before": 7.3095805,
+            "delta": -1.2708915000000003,
+            "paired_ci95": [
+              -2.0493655000000004,
+              -0.7231739999999993
+            ]
+          },
+          "p95_ms": {
+            "after": 9.7378605,
+            "before": 11.9287145,
+            "delta": -2.190854,
+            "paired_ci95": [
+              -2.821719,
+              -1.305882999999998
+            ]
+          }
+        },
+        "storage_bytes": {
+          "initial_pass": [
+            0,
+            0
+          ],
+          "warm_mean_per_pass": [
+            0.0,
+            0.0
+          ]
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 47835,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 2386,
+          "indexed": {
+            "available": 126433,
+            "bytes": 22935737,
+            "bytes_read": 18092024,
+            "decoded": 3407066,
+            "postings": 4352888,
+            "read": 78598,
+            "read_runs": 11286,
+            "rows_bypassed": 154068
+          },
+          "indexed_queries": 46,
+          "payload_bytes": 25169319,
+          "payload_read": 20325606,
+          "payload_skipped": 4843713,
+          "postings": 4808461,
+          "postings_decoded": 3862639,
+          "postings_skipped": 945822,
+          "pruned": 191153,
+          "scored": 313321,
+          "skipping_queries": 46
+        }
+      },
+      "fr": {
+        "faster": 48,
+        "file_bytes": {
+          "initial_pass": [
+            17550294,
+            14363284
+          ],
+          "warm_mean_per_pass": [
+            17550294.0,
+            14363284.0
+          ]
+        },
+        "file_calls": {
+          "initial_pass": [
+            588,
+            12502
+          ],
+          "warm_mean_per_pass": [
+            588.0,
+            12502.0
+          ]
+        },
+        "groups": 48,
+        "n": 48,
+        "paired": {
+          "p50_ms": {
+            "after": 4.5097570000000005,
+            "before": 5.5400955,
+            "delta": -1.0303384999999992,
+            "paired_ci95": [
+              -1.3664024999999995,
+              -0.6182775125000003
+            ]
+          },
+          "p95_ms": {
+            "after": 9.021723,
+            "before": 10.012172999999999,
+            "delta": -0.9904499999999992,
+            "paired_ci95": [
+              -2.2292854999999996,
+              -0.6663455000000003
+            ]
+          }
+        },
+        "storage_bytes": {
+          "initial_pass": [
+            0,
+            0
+          ],
+          "warm_mean_per_pass": [
+            0.0,
+            0.0
+          ]
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 59900,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 2400,
+          "indexed": {
+            "available": 117957,
+            "bytes": 15375645,
+            "bytes_read": 12195547,
+            "decoded": 2318658,
+            "postings": 2943661,
+            "read": 58057,
+            "read_runs": 12202,
+            "rows_bypassed": 222698
+          },
+          "indexed_queries": 48,
+          "payload_bytes": 16893992,
+          "payload_read": 13713894,
+          "payload_skipped": 3180098,
+          "postings": 3248668,
+          "postings_decoded": 2623665,
+          "postings_skipped": 625003,
+          "pruned": 255464,
+          "scored": 380928,
+          "skipping_queries": 48
+        }
+      },
+      "ordinary": {
+        "faster": 0,
+        "file_bytes": {
+          "initial_pass": [
+            166858,
+            166858
+          ],
+          "warm_mean_per_pass": [
+            166858.0,
+            166858.0
+          ]
+        },
+        "file_calls": {
+          "initial_pass": [
+            17,
+            17
+          ],
+          "warm_mean_per_pass": [
+            17.0,
+            17.0
+          ]
+        },
+        "groups": 2,
+        "n": 2,
+        "paired": {
+          "p50_ms": {
+            "after": 2.17786,
+            "before": 2.141373,
+            "delta": 0.036486999999999714,
+            "paired_ci95": [
+              0.026269500000000168,
+              0.036486999999999714
+            ]
+          },
+          "p95_ms": {
+            "after": 2.785288,
+            "before": 2.7590185,
+            "delta": 0.026269500000000168,
+            "paired_ci95": [
+              0.026269500000000168,
+              0.036486999999999714
+            ]
+          }
+        },
+        "storage_bytes": {
+          "initial_pass": [
+            0,
+            0
+          ],
+          "warm_mean_per_pass": [
+            0.0,
+            0.0
+          ]
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 0,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 100,
+          "indexed": {
+            "available": 0,
+            "bytes": 0,
+            "bytes_read": 0,
+            "decoded": 0,
+            "postings": 0,
+            "read": 0,
+            "read_runs": 0,
+            "rows_bypassed": 0
+          },
+          "indexed_queries": 0,
+          "payload_bytes": 156920,
+          "payload_read": 156920,
+          "payload_skipped": 0,
+          "postings": 31740,
+          "postings_decoded": 31740,
+          "postings_skipped": 0,
+          "pruned": 0,
+          "scored": 2909,
+          "skipping_queries": 0
+        }
+      },
+      "pre_l2": "0c34d916a267b3cce60874d2766852e67725ab7247a837fdbc3bc17c215fdf77",
+      "reranked_and_counts": "a3b090c50e31a5dfac535c060f483715e01d770ecf7955f95075aca61bf3dc17"
+    },
+    "aliases": {
+      "1_to_20pct": {
+        "faster": 15,
+        "file_bytes": {
+          "initial_pass": [
+            1158431,
+            1115802
+          ],
+          "warm_mean_per_pass": [
+            1158431.0,
+            1115802.0
+          ]
+        },
+        "file_calls": {
+          "initial_pass": [
+            145,
+            344
+          ],
+          "warm_mean_per_pass": [
+            145.0,
+            344.0
+          ]
+        },
+        "groups": 40,
+        "n": 40,
+        "paired": {
+          "p50_ms": {
+            "after": 1.54237,
+            "before": 1.51932,
+            "delta": 0.023050000000000015,
+            "paired_ci95": [
+              -0.03306399999999998,
+              0.04754600000000009
+            ]
+          },
+          "p95_ms": {
+            "after": 2.15413,
+            "before": 2.0960345,
+            "delta": 0.058095499999999856,
+            "paired_ci95": [
+              -0.19855400000000056,
+              0.10297050000000052
+            ]
+          }
+        },
+        "storage_bytes": {
+          "initial_pass": [
+            0,
+            0
+          ],
+          "warm_mean_per_pass": [
+            0.0,
+            0.0
+          ]
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 964,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 2000,
+          "indexed": {
+            "available": 1783,
+            "bytes": 106131,
+            "bytes_read": 63598,
+            "decoded": 12358,
+            "postings": 20911,
+            "read": 819,
+            "read_runs": 203,
+            "rows_bypassed": 17274
+          },
+          "indexed_queries": 2,
+          "payload_bytes": 878215,
+          "payload_read": 835682,
+          "payload_skipped": 42533,
+          "postings": 174351,
+          "postings_decoded": 165798,
+          "postings_skipped": 8553,
+          "pruned": 98149,
+          "scored": 162450,
+          "skipping_queries": 2
+        }
+      },
+      "20_to_50pct": {
+        "faster": 15,
+        "file_bytes": {
+          "initial_pass": [
+            2073045,
+            1703230
+          ],
+          "warm_mean_per_pass": [
+            2073045.0,
+            1703230.0
+          ]
+        },
+        "file_calls": {
+          "initial_pass": [
+            85,
+            1846
+          ],
+          "warm_mean_per_pass": [
+            85.0,
+            1846.0
+          ]
+        },
+        "groups": 16,
+        "n": 16,
+        "paired": {
+          "p50_ms": {
+            "after": 2.8040985,
+            "before": 3.181974,
+            "delta": -0.37787550000000003,
+            "paired_ci95": [
+              -0.7703030000000002,
+              -0.09002700000000008
+            ]
+          },
+          "p95_ms": {
+            "after": 3.621511,
+            "before": 4.042203,
+            "delta": -0.42069199999999984,
+            "paired_ci95": [
+              -0.6888894999999997,
+              0.014312000000000324
+            ]
+          }
+        },
+        "storage_bytes": {
+          "initial_pass": [
+            0,
+            0
+          ],
+          "warm_mean_per_pass": [
+            0.0,
+            0.0
+          ]
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 5006,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 800,
+          "indexed": {
+            "available": 15828,
+            "bytes": 1743924,
+            "bytes_read": 1374973,
+            "decoded": 256871,
+            "postings": 327684,
+            "read": 10822,
+            "read_runs": 1797,
+            "rows_bypassed": 255559
+          },
+          "indexed_queries": 16,
+          "payload_bytes": 1986742,
+          "payload_read": 1617791,
+          "payload_skipped": 368951,
+          "postings": 376705,
+          "postings_decoded": 305892,
+          "postings_skipped": 70813,
+          "pruned": 269373,
+          "scored": 331052,
+          "skipping_queries": 16
+        }
+      },
+      "50pct_plus": {
+        "faster": 4,
+        "file_bytes": {
+          "initial_pass": [
+            1316531,
+            1068664
+          ],
+          "warm_mean_per_pass": [
+            1316531.0,
+            1068664.0
+          ]
+        },
+        "file_calls": {
+          "initial_pass": [
+            34,
+            654
+          ],
+          "warm_mean_per_pass": [
+            34.0,
+            654.0
+          ]
+        },
+        "groups": 4,
+        "n": 4,
+        "paired": {
+          "p50_ms": {
+            "after": 3.8310645,
+            "before": 5.1077175,
+            "delta": -1.2766529999999996,
+            "paired_ci95": [
+              -1.4898429999999996,
+              -0.7525154999999999
+            ]
+          },
+          "p95_ms": {
+            "after": 6.1702965,
+            "before": 7.6601395,
+            "delta": -1.4898429999999996,
+            "paired_ci95": [
+              -1.4898429999999996,
+              -1.1758725000000005
+            ]
+          }
+        },
+        "storage_bytes": {
+          "initial_pass": [
+            0,
+            0
+          ],
+          "warm_mean_per_pass": [
+            0.0,
+            0.0
+          ]
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 1604,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 200,
+          "indexed": {
+            "available": 4689,
+            "bytes": 1143591,
+            "bytes_read": 895964,
+            "decoded": 166148,
+            "postings": 214361,
+            "read": 3085,
+            "read_runs": 630,
+            "rows_bypassed": 152373
+          },
+          "indexed_queries": 4,
+          "payload_bytes": 1264934,
+          "payload_read": 1017307,
+          "payload_skipped": 247627,
+          "postings": 238715,
+          "postings_decoded": 190502,
+          "postings_skipped": 48213,
+          "pruned": 159121,
+          "scored": 173159,
+          "skipping_queries": 4
+        }
+      },
+      "accelerated": {
+        "faster": 21,
+        "file_bytes": {
+          "initial_pass": [
+            3553653,
+            2893342
+          ],
+          "warm_mean_per_pass": [
+            3553653.0,
+            2893342.0
+          ]
+        },
+        "file_calls": {
+          "initial_pass": [
+            129,
+            2709
+          ],
+          "warm_mean_per_pass": [
+            129.0,
+            2709.0
+          ]
+        },
+        "groups": 22,
+        "n": 22,
+        "paired": {
+          "p50_ms": {
+            "after": 3.0096955,
+            "before": 3.366249,
+            "delta": -0.35655349999999997,
+            "paired_ci95": [
+              -0.7516484999999999,
+              -0.09002700000000008
+            ]
+          },
+          "p95_ms": {
+            "after": 4.2174625,
+            "before": 5.393335,
+            "delta": -1.1758725000000005,
+            "paired_ci95": [
+              -1.4898429999999996,
+              -0.3565385000000001
+            ]
+          }
+        },
+        "storage_bytes": {
+          "initial_pass": [
+            0,
+            0
+          ],
+          "warm_mean_per_pass": [
+            0.0,
+            0.0
+          ]
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 7574,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 1100,
+          "indexed": {
+            "available": 22300,
+            "bytes": 2993646,
+            "bytes_read": 2334535,
+            "decoded": 435377,
+            "postings": 562956,
+            "read": 14726,
+            "read_runs": 2630,
+            "rows_bypassed": 425206
+          },
+          "indexed_queries": 22,
+          "payload_bytes": 3402655,
+          "payload_read": 2743544,
+          "payload_skipped": 659111,
+          "postings": 645102,
+          "postings_decoded": 517523,
+          "postings_skipped": 127579,
+          "pruned": 447831,
+          "scored": 530230,
+          "skipping_queries": 22
+        }
+      },
+      "all": {
+        "faster": 50,
+        "file_bytes": {
+          "initial_pass": [
+            4720039,
+            4059728
+          ],
+          "warm_mean_per_pass": [
+            4720039.0,
+            4059728.0
+          ]
+        },
+        "file_calls": {
+          "initial_pass": [
+            306,
+            2886
+          ],
+          "warm_mean_per_pass": [
+            306.0,
+            2886.0
+          ]
+        },
+        "groups": 96,
+        "n": 96,
+        "paired": {
+          "p50_ms": {
+            "after": 1.4544715,
+            "before": 1.4427585,
+            "delta": 0.011712999999999862,
+            "paired_ci95": [
+              -0.025951499999999905,
+              0.056742999999999766
+            ]
+          },
+          "p95_ms": {
+            "after": 3.377906,
+            "before": 3.9780495,
+            "delta": -0.6001435000000002,
+            "paired_ci95": [
+              -1.2766529999999996,
+              -0.08143750000000027
+            ]
+          }
+        },
+        "storage_bytes": {
+          "initial_pass": [
+            0,
+            0
+          ],
+          "warm_mean_per_pass": [
+            0.0,
+            0.0
+          ]
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 7574,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 3743,
+          "indexed": {
+            "available": 22300,
+            "bytes": 2993646,
+            "bytes_read": 2334535,
+            "decoded": 435377,
+            "postings": 562956,
+            "read": 14726,
+            "read_runs": 2630,
+            "rows_bypassed": 425206
+          },
+          "indexed_queries": 22,
+          "payload_bytes": 4143504,
+          "payload_read": 3484393,
+          "payload_skipped": 659111,
+          "postings": 792413,
+          "postings_decoded": 664834,
+          "postings_skipped": 127579,
+          "pruned": 526643,
+          "scored": 669230,
+          "skipping_queries": 22
+        }
+      },
+      "en": {
+        "faster": 27,
+        "file_bytes": {
+          "initial_pass": [
+            2452289,
+            2148212
+          ],
+          "warm_mean_per_pass": [
+            2452289.0,
+            2148212.0
+          ]
+        },
+        "file_calls": {
+          "initial_pass": [
+            160,
+            1133
+          ],
+          "warm_mean_per_pass": [
+            160.0,
+            1133.0
+          ]
+        },
+        "groups": 48,
+        "n": 48,
+        "paired": {
+          "p50_ms": {
+            "after": 1.516745,
+            "before": 1.4879505,
+            "delta": 0.028794500000000056,
+            "paired_ci95": [
+              -0.021390999999999938,
+              0.06202900000000011
+            ]
+          },
+          "p95_ms": {
+            "after": 3.8310645,
+            "before": 5.1077175,
+            "delta": -1.2766529999999996,
+            "paired_ci95": [
+              -1.4898429999999996,
+              -0.006997500000000212
+            ]
+          }
+        },
+        "storage_bytes": {
+          "initial_pass": [
+            0,
+            0
+          ],
+          "warm_mean_per_pass": [
+            0.0,
+            0.0
+          ]
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 3158,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 1955,
+          "indexed": {
+            "available": 10218,
+            "bytes": 1447720,
+            "bytes_read": 1144171,
+            "decoded": 215147,
+            "postings": 274857,
+            "read": 7060,
+            "read_runs": 995,
+            "rows_bypassed": 183334
+          },
+          "indexed_queries": 9,
+          "payload_bytes": 2166786,
+          "payload_read": 1863237,
+          "payload_skipped": 303549,
+          "postings": 418240,
+          "postings_decoded": 358530,
+          "postings_skipped": 59710,
+          "pruned": 263432,
+          "scored": 336959,
+          "skipping_queries": 9
+        }
+      },
+      "fr": {
+        "faster": 23,
+        "file_bytes": {
+          "initial_pass": [
+            2267750,
+            1911516
+          ],
+          "warm_mean_per_pass": [
+            2267750.0,
+            1911516.0
+          ]
+        },
+        "file_calls": {
+          "initial_pass": [
+            146,
+            1753
+          ],
+          "warm_mean_per_pass": [
+            146.0,
+            1753.0
+          ]
+        },
+        "groups": 48,
+        "n": 48,
+        "paired": {
+          "p50_ms": {
+            "after": 1.227595,
+            "before": 1.213808,
+            "delta": 0.013786999999999994,
+            "paired_ci95": [
+              -0.05974749999999995,
+              0.0627209999999998
+            ]
+          },
+          "p95_ms": {
+            "after": 3.3533135,
+            "before": 3.972352,
+            "delta": -0.6190384999999998,
+            "paired_ci95": [
+              -0.7525154999999999,
+              -0.08143750000000027
+            ]
+          }
+        },
+        "storage_bytes": {
+          "initial_pass": [
+            0,
+            0
+          ],
+          "warm_mean_per_pass": [
+            0.0,
+            0.0
+          ]
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 4416,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 1788,
+          "indexed": {
+            "available": 12082,
+            "bytes": 1545926,
+            "bytes_read": 1190364,
+            "decoded": 220230,
+            "postings": 288099,
+            "read": 7666,
+            "read_runs": 1635,
+            "rows_bypassed": 241872
+          },
+          "indexed_queries": 13,
+          "payload_bytes": 1976718,
+          "payload_read": 1621156,
+          "payload_skipped": 355562,
+          "postings": 374173,
+          "postings_decoded": 306304,
+          "postings_skipped": 67869,
+          "pruned": 263211,
+          "scored": 332271,
+          "skipping_queries": 13
+        }
+      },
+      "ordinary": {
+        "faster": 29,
+        "file_bytes": {
+          "initial_pass": [
+            1166386,
+            1166386
+          ],
+          "warm_mean_per_pass": [
+            1166386.0,
+            1166386.0
+          ]
+        },
+        "file_calls": {
+          "initial_pass": [
+            177,
+            177
+          ],
+          "warm_mean_per_pass": [
+            177.0,
+            177.0
+          ]
+        },
+        "groups": 74,
+        "n": 74,
+        "paired": {
+          "p50_ms": {
+            "after": 1.1982400000000002,
+            "before": 1.2007335000000001,
+            "delta": -0.0024934999999999263,
+            "paired_ci95": [
+              -0.03719450000000002,
+              0.04799299999999995
+            ]
+          },
+          "p95_ms": {
+            "after": 1.968414,
+            "before": 1.971401,
+            "delta": -0.002986999999999851,
+            "paired_ci95": [
+              -0.012180499999999927,
+              0.08365100000000014
+            ]
+          }
+        },
+        "storage_bytes": {
+          "initial_pass": [
+            0,
+            0
+          ],
+          "warm_mean_per_pass": [
+            0.0,
+            0.0
+          ]
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 0,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 2643,
+          "indexed": {
+            "available": 0,
+            "bytes": 0,
+            "bytes_read": 0,
+            "decoded": 0,
+            "postings": 0,
+            "read": 0,
+            "read_runs": 0,
+            "rows_bypassed": 0
+          },
+          "indexed_queries": 0,
+          "payload_bytes": 740849,
+          "payload_read": 740849,
+          "payload_skipped": 0,
+          "postings": 147311,
+          "postings_decoded": 147311,
+          "postings_skipped": 0,
+          "pruned": 78812,
+          "scored": 139000,
+          "skipping_queries": 0
+        }
+      },
+      "pre_l2": "7a5dcff6870d8009642bc12a5704642e6429a6545efb10c97d0083313d9e341b",
+      "reranked_and_counts": "1d657d4c23ff37b17cb0e5fe4db33a6b5516248090b02ffbe1e279e923154f55",
+      "under_1pct": {
+        "faster": 16,
+        "file_bytes": {
+          "initial_pass": [
+            172032,
+            172032
+          ],
+          "warm_mean_per_pass": [
+            172032.0,
+            172032.0
+          ]
+        },
+        "file_calls": {
+          "initial_pass": [
+            42,
+            42
+          ],
+          "warm_mean_per_pass": [
+            42.0,
+            42.0
+          ]
+        },
+        "groups": 36,
+        "n": 36,
+        "paired": {
+          "p50_ms": {
+            "after": 0.24181799999999998,
+            "before": 0.2386675,
+            "delta": 0.0031504999999999728,
+            "paired_ci95": [
+              -0.017569500000000016,
+              0.025500999999999996
+            ]
+          },
+          "p95_ms": {
+            "after": 1.181226,
+            "before": 1.2007335000000001,
+            "delta": -0.01950750000000001,
+            "paired_ci95": [
+              -0.03719450000000002,
+              0.04799299999999995
+            ]
+          }
+        },
+        "storage_bytes": {
+          "initial_pass": [
+            0,
+            0
+          ],
+          "warm_mean_per_pass": [
+            0.0,
+            0.0
+          ]
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 0,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 743,
+          "indexed": {
+            "available": 0,
+            "bytes": 0,
+            "bytes_read": 0,
+            "decoded": 0,
+            "postings": 0,
+            "read": 0,
+            "read_runs": 0,
+            "rows_bypassed": 0
+          },
+          "indexed_queries": 0,
+          "payload_bytes": 13613,
+          "payload_read": 13613,
+          "payload_skipped": 0,
+          "postings": 2642,
+          "postings_decoded": 2642,
+          "postings_skipped": 0,
+          "pruned": 0,
+          "scored": 2569,
+          "skipping_queries": 0
+        }
+      }
+    },
+    "questions": {
+      "1_to_20pct": {
+        "faster": 0,
+        "file_bytes": {
+          "initial_pass": [
+            328735,
+            327395
+          ],
+          "warm_mean_per_pass": [
+            328735.0,
+            327395.0
+          ]
+        },
+        "file_calls": {
+          "initial_pass": [
+            31,
+            82
+          ],
+          "warm_mean_per_pass": [
+            31.0,
+            82.0
+          ]
+        },
+        "groups": 3,
+        "n": 3,
+        "paired": {
+          "p50_ms": {
+            "after": 3.351725,
+            "before": 3.2635885,
+            "delta": 0.08813650000000006,
+            "paired_ci95": [
+              0.05028299999999941,
+              0.21901550000000025
+            ]
+          },
+          "p95_ms": {
+            "after": 4.4212385,
+            "before": 4.202223,
+            "delta": 0.21901550000000025,
+            "paired_ci95": [
+              0.05028299999999941,
+              0.21901550000000025
+            ]
+          }
+        },
+        "storage_bytes": {
+          "initial_pass": [
+            0,
+            0
+          ],
+          "warm_mean_per_pass": [
+            0.0,
+            0.0
+          ]
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 130,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 150,
+          "indexed": {
+            "available": 781,
+            "bytes": 55757,
+            "bytes_read": 54465,
+            "decoded": 10369,
+            "postings": 10638,
+            "read": 651,
+            "read_runs": 53,
+            "rows_bypassed": 8524
+          },
+          "indexed_queries": 1,
+          "payload_bytes": 305987,
+          "payload_read": 304695,
+          "payload_skipped": 1292,
+          "postings": 61230,
+          "postings_decoded": 60961,
+          "postings_skipped": 269,
+          "pruned": 32686,
+          "scored": 42224,
+          "skipping_queries": 1
+        }
+      },
+      "20_to_50pct": {
+        "faster": 36,
+        "file_bytes": {
+          "initial_pass": [
+            15111533,
+            13923518
+          ],
+          "warm_mean_per_pass": [
+            15111533.0,
+            13923518.0
+          ]
+        },
+        "file_calls": {
+          "initial_pass": [
+            547,
+            15673
+          ],
+          "warm_mean_per_pass": [
+            547.0,
+            15673.0
+          ]
+        },
+        "groups": 47,
+        "n": 47,
+        "paired": {
+          "p50_ms": {
+            "after": 4.8324055,
+            "before": 5.3225175,
+            "delta": -0.4901119999999999,
+            "paired_ci95": [
+              -0.7936475000000005,
+              -0.18895649999999975
+            ]
+          },
+          "p95_ms": {
+            "after": 8.332877,
+            "before": 8.8434375,
+            "delta": -0.5105605000000004,
+            "paired_ci95": [
+              -0.6082754999999995,
+              -0.18727600000000066
+            ]
+          }
+        },
+        "storage_bytes": {
+          "initial_pass": [
+            0,
+            0
+          ],
+          "warm_mean_per_pass": [
+            0.0,
+            0.0
+          ]
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 26503,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 2350,
+          "indexed": {
+            "available": 107794,
+            "bytes": 13111642,
+            "bytes_read": 11930059,
+            "decoded": 2276708,
+            "postings": 2512427,
+            "read": 81291,
+            "read_runs": 15394,
+            "rows_bypassed": 924645
+          },
+          "indexed_queries": 47,
+          "payload_bytes": 14505345,
+          "payload_read": 13323762,
+          "payload_skipped": 1181583,
+          "postings": 2791250,
+          "postings_decoded": 2555531,
+          "postings_skipped": 235719,
+          "pruned": 1027204,
+          "scored": 1254345,
+          "skipping_queries": 47
+        }
+      },
+      "50pct_plus": {
+        "faster": 46,
+        "file_bytes": {
+          "initial_pass": [
+            27642975,
+            24783031
+          ],
+          "warm_mean_per_pass": [
+            27642975.0,
+            24783031.0
+          ]
+        },
+        "file_calls": {
+          "initial_pass": [
+            595,
+            13140
+          ],
+          "warm_mean_per_pass": [
+            595.0,
+            13140.0
+          ]
+        },
+        "groups": 46,
+        "n": 46,
+        "paired": {
+          "p50_ms": {
+            "after": 7.966402,
+            "before": 8.988780499999999,
+            "delta": -1.0223784999999985,
+            "paired_ci95": [
+              -1.939850999999999,
+              -0.7290229999999998
+            ]
+          },
+          "p95_ms": {
+            "after": 11.432838499999999,
+            "before": 13.0336275,
+            "delta": -1.6007890000000007,
+            "paired_ci95": [
+              -2.182319999999999,
+              -0.810274999999999
+            ]
+          }
+        },
+        "storage_bytes": {
+          "initial_pass": [
+            0,
+            0
+          ],
+          "warm_mean_per_pass": [
+            0.0,
+            0.0
+          ]
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 32559,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 2300,
+          "indexed": {
+            "available": 135815,
+            "bytes": 25143983,
+            "bytes_read": 22291335,
+            "decoded": 4206692,
+            "postings": 4773484,
+            "read": 103256,
+            "read_runs": 12849,
+            "rows_bypassed": 1841055
+          },
+          "indexed_queries": 46,
+          "payload_bytes": 27251979,
+          "payload_read": 24399331,
+          "payload_skipped": 2852648,
+          "postings": 5204649,
+          "postings_decoded": 4637857,
+          "postings_skipped": 566792,
+          "pruned": 2016927,
+          "scored": 2244838,
+          "skipping_queries": 46
+        }
+      },
+      "accelerated": {
+        "faster": 82,
+        "file_bytes": {
+          "initial_pass": [
+            42916385,
+            38867086
+          ],
+          "warm_mean_per_pass": [
+            42916385.0,
+            38867086.0
+          ]
+        },
+        "file_calls": {
+          "initial_pass": [
+            1156,
+            28878
+          ],
+          "warm_mean_per_pass": [
+            1156.0,
+            28878.0
+          ]
+        },
+        "groups": 94,
+        "n": 94,
+        "paired": {
+          "p50_ms": {
+            "after": 5.806891,
+            "before": 6.2887315,
+            "delta": -0.48184049999999967,
+            "paired_ci95": [
+              -1.0747844999999998,
+              -0.18496949999999934
+            ]
+          },
+          "p95_ms": {
+            "after": 10.938061000000001,
+            "before": 11.936808500000001,
+            "delta": -0.9987475000000003,
+            "paired_ci95": [
+              -2.0955664999999986,
+              -0.18727600000000066
+            ]
+          }
+        },
+        "storage_bytes": {
+          "initial_pass": [
+            0,
+            0
+          ],
+          "warm_mean_per_pass": [
+            0.0,
+            0.0
+          ]
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 59192,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 4700,
+          "indexed": {
+            "available": 244390,
+            "bytes": 38311382,
+            "bytes_read": 34275859,
+            "decoded": 6493769,
+            "postings": 7296549,
+            "read": 185198,
+            "read_runs": 28296,
+            "rows_bypassed": 2774224
+          },
+          "indexed_queries": 94,
+          "payload_bytes": 41906391,
+          "payload_read": 37870868,
+          "payload_skipped": 4035523,
+          "postings": 8025389,
+          "postings_decoded": 7222609,
+          "postings_skipped": 802780,
+          "pruned": 3058534,
+          "scored": 3517081,
+          "skipping_queries": 94
+        }
+      },
+      "all": {
+        "faster": 82,
+        "file_bytes": {
+          "initial_pass": [
+            43083243,
+            39033944
+          ],
+          "warm_mean_per_pass": [
+            43083243.0,
+            39033944.0
+          ]
+        },
+        "file_calls": {
+          "initial_pass": [
+            1173,
+            28895
+          ],
+          "warm_mean_per_pass": [
+            1173.0,
+            28895.0
+          ]
+        },
+        "groups": 96,
+        "n": 96,
+        "paired": {
+          "p50_ms": {
+            "after": 5.671285,
+            "before": 6.1746535,
+            "delta": -0.5033684999999997,
+            "paired_ci95": [
+              -1.0631564999999998,
+              -0.18496949999999934
+            ]
+          },
+          "p95_ms": {
+            "after": 10.938061000000001,
+            "before": 11.936808500000001,
+            "delta": -0.9987475000000003,
+            "paired_ci95": [
+              -2.0955664999999986,
+              -0.18727600000000066
+            ]
+          }
+        },
+        "storage_bytes": {
+          "initial_pass": [
+            0,
+            0
+          ],
+          "warm_mean_per_pass": [
+            0.0,
+            0.0
+          ]
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 59192,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 4800,
+          "indexed": {
+            "available": 244390,
+            "bytes": 38311382,
+            "bytes_read": 34275859,
+            "decoded": 6493769,
+            "postings": 7296549,
+            "read": 185198,
+            "read_runs": 28296,
+            "rows_bypassed": 2774224
+          },
+          "indexed_queries": 94,
+          "payload_bytes": 42063311,
+          "payload_read": 38027788,
+          "payload_skipped": 4035523,
+          "postings": 8057129,
+          "postings_decoded": 7254349,
+          "postings_skipped": 802780,
+          "pruned": 3076817,
+          "scored": 3541407,
+          "skipping_queries": 94
+        }
+      },
+      "en": {
+        "faster": 44,
+        "file_bytes": {
+          "initial_pass": [
+            25532949,
+            22707485
+          ],
+          "warm_mean_per_pass": [
+            25532949.0,
+            22707485.0
+          ]
+        },
+        "file_calls": {
+          "initial_pass": [
+            585,
+            11401
+          ],
+          "warm_mean_per_pass": [
+            585.0,
+            11401.0
+          ]
+        },
+        "groups": 48,
+        "n": 48,
+        "paired": {
+          "p50_ms": {
+            "after": 5.936821999999999,
+            "before": 7.3101245,
+            "delta": -1.3733025000000003,
+            "paired_ci95": [
+              -1.819154000000001,
+              -0.7496745000000002
+            ]
+          },
+          "p95_ms": {
+            "after": 11.432838499999999,
+            "before": 13.0336275,
+            "delta": -1.6007890000000007,
+            "paired_ci95": [
+              -2.182319999999999,
+              -0.810274999999999
+            ]
+          }
+        },
+        "storage_bytes": {
+          "initial_pass": [
+            0,
+            0
+          ],
+          "warm_mean_per_pass": [
+            0.0,
+            0.0
+          ]
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 34026,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 2400,
+          "indexed": {
+            "available": 126433,
+            "bytes": 22935737,
+            "bytes_read": 20117137,
+            "decoded": 3794259,
+            "postings": 4352888,
+            "read": 92407,
+            "read_runs": 11102,
+            "rows_bypassed": 1666000
+          },
+          "indexed_queries": 46,
+          "payload_bytes": 25169319,
+          "payload_read": 22350719,
+          "payload_skipped": 2818600,
+          "postings": 4808461,
+          "postings_decoded": 4249832,
+          "postings_skipped": 558629,
+          "pruned": 1858623,
+          "scored": 2075024,
+          "skipping_queries": 46
+        }
+      },
+      "fr": {
+        "faster": 38,
+        "file_bytes": {
+          "initial_pass": [
+            17550294,
+            16326459
+          ],
+          "warm_mean_per_pass": [
+            17550294.0,
+            16326459.0
+          ]
+        },
+        "file_calls": {
+          "initial_pass": [
+            588,
+            17494
+          ],
+          "warm_mean_per_pass": [
+            588.0,
+            17494.0
+          ]
+        },
+        "groups": 48,
+        "n": 48,
+        "paired": {
+          "p50_ms": {
+            "after": 5.262091,
+            "before": 5.7041945,
+            "delta": -0.4421035,
+            "paired_ci95": [
+              -0.8653965000000001,
+              -0.05285849999999925
+            ]
+          },
+          "p95_ms": {
+            "after": 10.105405,
+            "before": 10.7182345,
+            "delta": -0.6128295000000001,
+            "paired_ci95": [
+              -2.2093434999999992,
+              -0.18727600000000066
+            ]
+          }
+        },
+        "storage_bytes": {
+          "initial_pass": [
+            0,
+            0
+          ],
+          "warm_mean_per_pass": [
+            0.0,
+            0.0
+          ]
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 25166,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 2400,
+          "indexed": {
+            "available": 117957,
+            "bytes": 15375645,
+            "bytes_read": 14158722,
+            "decoded": 2699510,
+            "postings": 2943661,
+            "read": 92791,
+            "read_runs": 17194,
+            "rows_bypassed": 1108224
+          },
+          "indexed_queries": 48,
+          "payload_bytes": 16893992,
+          "payload_read": 15677069,
+          "payload_skipped": 1216923,
+          "postings": 3248668,
+          "postings_decoded": 3004517,
+          "postings_skipped": 244151,
+          "pruned": 1218194,
+          "scored": 1466383,
+          "skipping_queries": 48
+        }
+      },
+      "ordinary": {
+        "faster": 0,
+        "file_bytes": {
+          "initial_pass": [
+            166858,
+            166858
+          ],
+          "warm_mean_per_pass": [
+            166858.0,
+            166858.0
+          ]
+        },
+        "file_calls": {
+          "initial_pass": [
+            17,
+            17
+          ],
+          "warm_mean_per_pass": [
+            17.0,
+            17.0
+          ]
+        },
+        "groups": 2,
+        "n": 2,
+        "paired": {
+          "p50_ms": {
+            "after": 2.4471689999999997,
+            "before": 2.3968860000000003,
+            "delta": 0.05028299999999941,
+            "paired_ci95": [
+              0.05028299999999941,
+              0.08813650000000006
+            ]
+          },
+          "p95_ms": {
+            "after": 3.351725,
+            "before": 3.2635885,
+            "delta": 0.08813650000000006,
+            "paired_ci95": [
+              0.05028299999999941,
+              0.08813650000000006
+            ]
+          }
+        },
+        "storage_bytes": {
+          "initial_pass": [
+            0,
+            0
+          ],
+          "warm_mean_per_pass": [
+            0.0,
+            0.0
+          ]
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 0,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 100,
+          "indexed": {
+            "available": 0,
+            "bytes": 0,
+            "bytes_read": 0,
+            "decoded": 0,
+            "postings": 0,
+            "read": 0,
+            "read_runs": 0,
+            "rows_bypassed": 0
+          },
+          "indexed_queries": 0,
+          "payload_bytes": 156920,
+          "payload_read": 156920,
+          "payload_skipped": 0,
+          "postings": 31740,
+          "postings_decoded": 31740,
+          "postings_skipped": 0,
+          "pruned": 18283,
+          "scored": 24326,
+          "skipping_queries": 0
+        }
+      },
+      "pre_l2": "6a7eec109603254479a885e65f91386c57b6f600edb5cd15d6e8b662531266ed",
+      "reranked_and_counts": "530087f1fc4d819238a6dbd59850b1b7810b65e078ce3eca84b67240d639aeda"
+    }
+  },
+  "plan": {
+    "candidate": "ac2310f3aec2a69fec4e2da71a26746a5a5ecd8d799463793aa07d0a5c3118ed",
+    "directory": "24370d764e2d4c8a312cc4b917b4f796f787c7fd20023a7a12d155b3d76c2aa5",
+    "manifest": "930986ef73cff11b871c1f0352becedc7ffca05e4004cd12f9c2ef05e5fa5c16",
+    "mode": "warm",
+    "panels": [
+      "questions",
+      "aliases",
+      "adaptive"
+    ],
+    "reference": "387773cbfd5acbd9b867e8a965288fc4c3a29a7d168a3e55eb2f50a74f9d591c",
+    "repeats": 8,
+    "requests": "f4fc18fd62d8f4aedcfe3be3558c2d258ab6d05c871fecfd6b672f89355d1f80",
+    "tuning": null
+  }
+}

@@ -49,3 +49,37 @@ userspace reads, page cache and any observable physical I/O. No cache
 eviction, host changes or cold claim from first-process timing alone.
 Report build time, disk size, opening and memory costs. Warm gains on a
 subset do not justify changing the default.
+
+## Decision after the bounded pilot
+
+The first whole-process comparison was volatile. Identical warm passes of
+the published binary ranged from 136 to 696 ms for 96 questions. Switching
+to serial, adjacent pairs in two persistent processes with order alternating
+by query and pass reduced exposure to this variation. Use this pairing for
+both subsequent pilots and the full run. Keep one warm-up per process,
+exclude it and retain all further observations.
+
+The [first paired pilot](pilot.json) and [repeat with Linux I/O counts](pilot-io.json)
+on the unchanged 60k sample each used eight measured passes per arm.
+Both reduced median fixed-policy question time by about 8% and adaptive
+time by 15–16%. Both grouped median difference intervals exclude zero.
+Alias median intervals included zero. The repeat avoided 4.04 MB of
+38.31 MB covered by indexed lists on fixed questions and 8.02 MB on
+adaptive. The ordered results and exact counts matched on all 488 pilot
+requests. Another 936 paired comparisons under three different BM25
+settings agreed with the full-list scorer. These results justify testing
+the same directory on the full snapshot, without enabling it by default.
+
+Before scaling, `df -h` reported 3.0 TiB free on the dedicated HDD,
+21 GiB free on the project partition and 17 GiB in the /tmp overlay.
+The pilot wrote 2,515,469 bytes for 4,386,808 postings, scanning 2.02M
+keys. Its build took 1.91 s after opening the index (1.43 CPU s including
+open). At 167.19× the pages and 47.07× the dictionary keys, a simple
+page-count projection gives about 733M selected postings, 3.67 GB of
+input posting payloads, 421 MB of compressed metadata and 239 CPU s.
+The fixed ceiling on tables for 10,031,579 pages is exactly
+`ceil(10031579/64) × 24 × 256` = 963,035,136 bytes. Allow several minutes
+for variable HDD access. Require 64 GiB free, cap the one-process build
+at 4,900 MiB address space and 900 CPU s. Create one new file in the
+dedicated HDD experiment folder. No original coordinate or forward
+records are rewritten.
