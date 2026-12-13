@@ -410,3 +410,74 @@ fn reranking_has_one_row_per_candidate_and_uses_no_pool_position_hints() {
             .all(|r| r.features.iter().all(|v| v.is_finite()))
     );
 }
+
+#[test]
+fn dense_projection_is_bound_to_document_contents_and_row_order() {
+    use engine::ranking::DenseIndex;
+    let temp = Temp(std::env::temp_dir().join(format!("dense-{}", std::process::id())));
+    fs::create_dir(&temp.0).unwrap();
+    let file = temp.0.join("manual.dense");
+    let docs = vec![
+        doc(42, "Café", "blue"),
+        doc(3, "red", "café"),
+        doc(9, "red", "red"),
+        doc(25, "", ""),
+    ];
+    let index = RankIndex::build(docs.clone()).unwrap();
+    let mut matrix = vec![];
+    index.write_term_matrix(&mut matrix).unwrap();
+    let export: Vec<serde_json::Value> = std::str::from_utf8(&matrix)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(export[0]["rows"], 4);
+    assert_eq!(
+        export[2],
+        serde_json::json!(["café", [[0, 0, 1], [3, 1, 0]]])
+    );
+    assert_eq!(
+        export[3],
+        serde_json::json!(["red", [[0, 1, 0], [1, 1, 1]]])
+    );
+    let mut bytes = b"SERDENS1".to_vec();
+    bytes.extend(export[0]["identity"].as_u64().unwrap().to_le_bytes());
+    for n in [2u32, 4, 2] {
+        bytes.extend(n.to_le_bytes());
+    }
+    for (word, weights) in [("red", [1f32, 1., 0.]), ("café", [2., 0., 1.])] {
+        bytes.extend((word.len() as u32).to_le_bytes());
+        bytes.extend(word.as_bytes());
+        for v in weights {
+            bytes.extend(v.to_le_bytes());
+        }
+    }
+    for v in [0.6f32, 0.8, 1., 0., 0., 0., 0., 1.] {
+        bytes.extend(v.to_le_bytes());
+    }
+    fs::write(&file, &bytes).unwrap();
+    let model = DenseIndex::open(&index, &file).unwrap();
+    assert_eq!(model.dimensions(), 2);
+    let hits = model.search("CAFÉ red", 100).unwrap();
+    assert_eq!(hits.iter().map(|h| h.id).collect::<Vec<_>>(), [3, 42, 9]);
+    assert!((hits[0].cosine - 2.2 / 5f32.sqrt()).abs() < 1e-6);
+    assert_eq!(model.search("red red red café", 1).unwrap()[0].id, 3);
+    assert!(model.search("unknown", 30).unwrap().is_empty());
+    assert!(model.search("blue", 30).unwrap().is_empty());
+    assert!(model.search("red", 0).is_err());
+    assert!(model.search(&"red ".repeat(65), 10).is_err());
+    let mut other = docs;
+    other[0].text = "changed".to_string();
+    assert!(DenseIndex::open(&RankIndex::build(other).unwrap(), &file).is_err());
+    for offset in [0, 8, 16, 20, 24, bytes.len() - 1] {
+        let mut bad = bytes.clone();
+        bad[offset] ^= 0xff;
+        fs::write(&file, bad).unwrap();
+        assert!(DenseIndex::open(&index, &file).is_err());
+    }
+    fs::write(&file, &bytes[..bytes.len() - 1]).unwrap();
+    assert!(DenseIndex::open(&index, &file).is_err());
+    bytes.push(0);
+    fs::write(&file, bytes).unwrap();
+    assert!(DenseIndex::open(&index, &file).is_err());
+}

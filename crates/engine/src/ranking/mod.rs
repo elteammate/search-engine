@@ -1,11 +1,15 @@
 //! Opt-in ranked retrieval over small, independently built snapshots.
 //! This module does not reinterpret Boolean postings as term frequencies.
+mod dense;
+mod fusion;
 mod quorum;
 mod rerank;
 mod storage;
 mod trees;
 
 use crate::{Term, tokenizer};
+pub use dense::{DenseHit, DenseIndex};
+pub use fusion::{FusedHit, Fusion, FusionBudget, fuse};
 pub use quorum::{GATE_FEATURES, Quorum};
 pub use rerank::{FeatureRow, RERANK_FEATURES, RerankedHit, Reranker};
 use serde::{Deserialize, Serialize};
