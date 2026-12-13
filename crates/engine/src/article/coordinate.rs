@@ -41,7 +41,7 @@ impl Field {
         };
         let mut previous = 0u32;
         for (i, slot) in field.first.iter_mut().take(tf as usize).enumerate() {
-            let delta = take(input)?;
+            let delta = take_position(input)?;
             if i > 0 && delta == 0 {
                 return Err(invalid("non-increasing coordinates"));
             }
@@ -130,6 +130,21 @@ pub(super) fn put(out: &mut Vec<u8>, mut n: u32) {
     out.push(n as u8);
 }
 
+// The first few token gaps are usually one or two bytes. If either
+// byte ends the integer, consume exactly one or two without branching
+// on the length. Fall back for longer gaps and the end of a list.
+#[inline(always)]
+fn take_position(input: &mut &[u8]) -> io::Result<u32> {
+    if let [a, b, ..] = **input
+        && a & b & 128 == 0
+    {
+        let more = a >> 7;
+        *input = &input[1 + more as usize..];
+        return Ok(u32::from(a & 127) | ((u32::from(b) * u32::from(more)) << 7));
+    }
+    take(input)
+}
+
 #[inline]
 pub(super) fn take(input: &mut &[u8]) -> io::Result<u32> {
     let mut n = 0;
@@ -152,6 +167,23 @@ pub(super) fn take(input: &mut &[u8]) -> io::Result<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn short_gap_decoder_preserves_every_two_byte_prefix_and_remainder() {
+        for prefix in 0..=u16::MAX {
+            let [a, b] = prefix.to_le_bytes();
+            let bytes = [a, b, 0x81, 0x80, 0x0f, 42];
+            for len in [1, 2, bytes.len()] {
+                let mut slow = &bytes[..len];
+                let mut fast = slow;
+                assert_eq!(
+                    take(&mut slow).map_err(|e| e.kind()),
+                    take_position(&mut fast).map_err(|e| e.kind())
+                );
+                assert_eq!(slow, fast);
+            }
+        }
+    }
 
     #[test]
     fn full_frequencies_and_early_positions_match_real_analyzer() {
