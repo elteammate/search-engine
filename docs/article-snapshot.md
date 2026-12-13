@@ -59,6 +59,12 @@ The source inventory agreed before and after. This compares inode, byte
 size and nanosecond mtime, plus SHA-256 for files up to 1 MiB. It does
 not hash every byte of the original dump or inverted files.
 
+I repeated the entire [deep check](../experiments/article-v2/final-check.json)
+with the optimized reader. It decoded all 4,116,471,962 postings and
+checked the same 768 sampled term records in 249.68 seconds, with exactly
+the published counts. The two checks ran at different times and cache
+states. Use the paired query replays to assess speed.
+
 For the v2 additions, a separate SHA-256 list covers all 694 serving
 files, including the manifest. The list is outside the snapshot. Its
 own SHA-256 is

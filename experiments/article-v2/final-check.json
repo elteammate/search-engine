@@ -1,0 +1,36 @@
+{
+  "binary_sha256": "387773cbfd5acbd9b867e8a965288fc4c3a29a7d168a3e55eb2f50a74f9d591c",
+  "usage": {
+    "wall_s": 249.68291347601917,
+    "user_s": 194.68755,
+    "sys_s": 8.315809,
+    "max_rss_kib": 2036836,
+    "exit": 0
+  },
+  "check": {
+    "coordinates_checked": 768,
+    "deep": true,
+    "info": {
+      "analyzer": "uax29-17-nfkc-18-casefold-16-v1",
+      "data_bytes": 22378476655,
+      "dictionary_bytes": 863461765,
+      "documents": 10031579,
+      "enwiki": 7249099,
+      "frwiki": 2782480,
+      "input_bytes": 98681829537,
+      "missing_dates": 0,
+      "page_bytes": 491128390,
+      "position_cap": 3,
+      "postings": 4116471962,
+      "sampled": false,
+      "terms": 95224178,
+      "tokens": [
+        29359922,
+        12873384315
+      ],
+      "version": 2
+    },
+    "open_seconds": 5.273826214,
+    "total_seconds": 249.487899301
+  }
+}
