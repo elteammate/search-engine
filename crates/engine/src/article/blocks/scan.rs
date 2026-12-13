@@ -493,4 +493,107 @@ mod tests {
         assert_eq!(stats.scored, 64);
         assert_eq!(stats.pruned, 64);
     }
+
+    #[test]
+    fn every_field_combination_survives_at_its_exact_heap_score() {
+        use crate::article::Wiki;
+        // Three terms, each absent, title only, body only, or both.
+        // The title is "a a b b c c", the body "c c b b a a", with
+        // filler for absent terms. Include both pair orders and self pairs.
+        let page = Page {
+            id: 1,
+            wiki: Wiki::En,
+            source_page_id: 1,
+            title: "a".into(),
+            lengths: [6, 6],
+            day: 0,
+        };
+        for pattern in 1..64 {
+            let mut hits = [Coordinates::default(); 3];
+            let mut original = Lane {
+                selected: 1,
+                ..Lane::default()
+            };
+            let mut mask = 0;
+            let mut words = Vec::new();
+            for (i, (text, idf)) in [("a", 1.7), ("b", 0.05), ("c", 4.4)]
+                .into_iter()
+                .enumerate()
+            {
+                let title = (pattern >> (i * 2)) & 1 != 0;
+                let body = (pattern >> (i * 2)) & 2 != 0;
+                let present = title || body;
+                if present {
+                    let mut bytes = vec![4 * u8::from(body) + u8::from(title)];
+                    if title {
+                        bytes.extend([2, 2 * i as u8, 1]);
+                    }
+                    if body {
+                        bytes.extend([4 - 2 * i as u8, 1]);
+                    }
+                    hits[i] = Coordinates::decode(&mut bytes.as_slice()).unwrap();
+                    mask |= 1 << i;
+                    original.hits[i] = 1;
+                    original.in_title[i] = u64::from(title);
+                    original.titles |= original.in_title[i];
+                }
+                let source = if i == 1 {
+                    Source::Full(Default::default())
+                } else {
+                    Source::Blocks(std::sync::Arc::new(List {
+                        df: u32::from(present),
+                        english: u32::from(present),
+                        nonempty: u32::from(present),
+                        part: 0,
+                        start: 0,
+                        blocks: vec![Block {
+                            present: u64::from(present),
+                            titles: u64::from(title),
+                            end: 0,
+                            max_tf: [2 * u16::from(title), 2 * u16::from(body)],
+                        }],
+                    }))
+                };
+                words.push(Word {
+                    text: text.into(),
+                    idf,
+                    source,
+                });
+            }
+            let mut q = Query {
+                words,
+                sequence: vec![0, 0, 1, 1, 2, 2, 1, 0],
+                avg: [2.5, 54.],
+                tuning: Tuning::default(),
+            };
+            for (k, title, body) in [(0., 1., 0.), (1.2, 0.35, 0.75), (16., 0., 1.)] {
+                q.tuning = Tuning { k, title, body };
+                for ranking in [Ranking::Bm25, Ranking::Fields, Ranking::Early] {
+                    let s = Scorer::new(&q, ranking);
+                    let mut pool = Pool::new(1, false, false);
+                    let doc = Match {
+                        row: 1,
+                        mask,
+                        in_title: original.titles != 0,
+                        page: &page,
+                        batch: &hits,
+                        slot: 0,
+                    };
+                    s.admit(doc, &mut pool, &mut Stats::default());
+                    let cutoff = pool.cutoff().unwrap();
+                    let plan = Plan {
+                        scorer: &s,
+                        order: vec![1, 0, 2],
+                        pages: std::slice::from_ref(&page),
+                        indexed: 0b101,
+                    };
+                    let mut lane = original;
+                    // Only the ordinary list has been decoded at this point.
+                    let known = [Coordinates::default(), hits[1], Coordinates::default()];
+                    lane.screen(&plan, 0, cutoff, &mut Stats::default(), &known, &mut [0]);
+                    assert_eq!(lane.selected, 1, "{pattern:06b} {ranking:?} k={k}");
+                }
+            }
+        }
+    }
 }
