@@ -33,6 +33,15 @@ def compare(before, after, same=True, metric="total_ms"):
     out = dict(queries=len(keys), warm_repeats=[n, m], identical=ids == actual)
     if metric != "total_ms":
         out["metric"] = metric
+    out.update(paired_times(a, b))
+    return out
+
+
+def paired_times(a, b):
+    if not a or a.keys() != b.keys():
+        raise ValueError("empty or unmatched timings")
+    keys = sorted(a)
+    out = {}
     for q in (50, 95):
         rng = random.Random(4123)
 

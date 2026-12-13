@@ -12,9 +12,23 @@ from entities import describe, questions
 from evidence import audit, clean_wikitext, locate
 from links import links, words
 from panel import allocate, components
+from replay import panel
 
 
 class Evidence(unittest.TestCase):
+    def test_timing_aliases_only_use_distinct_training_groups(self):
+        rows = [dict(group=i, lang=lang, kind=kind, qid=f"{lang}-{i}")
+                for lang in ("en", "fr") for i in range(6) for kind in ("alias", "title")]
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/"train.jsonl").write_text("".join(json.dumps(r)+"\n" for r in rows))
+            sample = panel(root, 3, aliases=True)
+            self.assertEqual(Counter(r["lang"] for r in sample), Counter(en=3, fr=3))
+            self.assertEqual(len({r["group"] for r in sample}), 6)
+            self.assertTrue(all(r["kind"] == "alias" for r in sample))
+            with self.assertRaises(ValueError):
+                panel(root, 4, aliases=True)
+
     def test_edition_counts_distinguish_shared_and_translated_titles(self):
         pairs = [dict(en=dict(title="Paris"), fr=dict(title="Paris")),
                  dict(en=dict(title="Earth"), fr=dict(title="Terre"))]

@@ -1,4 +1,4 @@
-"""Replay only v1 *training* questions against a single persistent article CLI."""
+"""Replay v1 training questions or v2 training aliases on one persistent article CLI."""
 import argparse
 from hashlib import sha256
 import json
@@ -16,12 +16,31 @@ def percentile(values, p):
     return sorted(values)[max(0, math.ceil(len(values) * p) - 1)]
 
 
-def panel(data, per_lang):
+def panel(data, per_lang, aliases=False):
     result = []
+    links = []
+    if aliases:
+        with (data / "train.jsonl").open() as f:
+            links = [r for r in map(json.loads, f) if r["kind"] == "alias"]
+    seen = set()
     for lang in ("en", "fr"):
-        rows = [json.loads(line) for line in (data / lang / "train.jsonl").read_text().splitlines()]
+        if aliases:
+            rows = [r for r in links if r["lang"] == lang]
+        else:
+            rows = [json.loads(line) for line in (data / lang / "train.jsonl").read_text().splitlines()]
         rows.sort(key=lambda r: digest("article-timing", lang, r["qid"]))
-        result.extend(rows[:per_lang])
+        sample = []
+        for row in rows:
+            if aliases and row["group"] in seen:
+                continue
+            if aliases:
+                seen.add(row["group"])
+            sample.append(row)
+            if len(sample) == per_lang:
+                break
+        if len(sample) != per_lang:
+            raise ValueError("insufficient timing questions")
+        result.extend(sample)
     return sorted(result, key=lambda r: digest("interleave", r["lang"], r["qid"]))
 
 
@@ -47,11 +66,16 @@ def main():
     parser.add_argument("--rounds", type=int, default=2)
     parser.add_argument("--limit", type=int, default=50)
     parser.add_argument("--ranking", default="early")
+    parser.add_argument("--aliases", action="store_true", help="use the grouped v2 training panel")
     parser.add_argument("--extra", nargs=argparse.REMAINDER, default=[])
     args = parser.parse_args()
-    topics = panel(args.data, args.per_lang)
+    if args.per_lang < 1 or args.rounds < 1:
+        parser.error("expected a positive number of questions and repetitions")
+    topics = panel(args.data, args.per_lang, args.aliases)
     report = {"panel": digest(*[(r["lang"], r["qid"]) for r in topics]),
               "per_lang": args.per_lang, "ranking": args.ranking, "limit": args.limit, "rounds": []}
+    if args.aliases:
+        report["task"] = "training_aliases"
     start = time.monotonic()
     pool = args.ranking == "pool"
     with args.output.open("w") as out, subprocess.Popen(
