@@ -1,0 +1,269 @@
+use engine::{
+    Document,
+    ranking::{Config, Order, RankIndex},
+};
+use std::{fs, path::PathBuf};
+
+fn doc(id: u32, title: &str, text: &str) -> Document {
+    Document {
+        id,
+        title: title.into(),
+        text: text.into(),
+        url: String::new(),
+        metadata: Default::default(),
+    }
+}
+
+fn close(x: f64, y: f64) {
+    assert!((x - y).abs() < 1e-10, "{x} != {y}");
+}
+
+#[test]
+fn bm25_field_statistics_are_independent_and_ties_stable() {
+    let index = RankIndex::build(vec![
+        doc(31, "Alpha", "alpha alpha other"),
+        doc(8, "", "alpha"),
+        doc(1, "", "other other"),
+    ])
+    .unwrap();
+    let config = Config {
+        title_weight: 2.,
+        ..Default::default()
+    };
+    let ranked = index.prepare("ALPHA alpha").unwrap().rank(&config).unwrap();
+    let first = &ranked.hits[0];
+    assert_eq!(first.id, 31);
+    close(
+        first.bm25[0],
+        (1. + 2.5 / 1.5_f64).ln() * 2.2 / (1. + 1.2 * (0.25 + 0.75 * 3.)),
+    );
+    close(
+        first.bm25[1],
+        (1. + 1.5 / 2.5_f64).ln() * 4.4 / (2. + 1.2 * (0.25 + 0.75 * 1.5)),
+    );
+    close(first.score, 2. * first.bm25[0] + first.bm25[1]);
+    assert_eq!(
+        ranked,
+        index.prepare("alpha").unwrap().rank(&config).unwrap()
+    );
+    let count = Config {
+        order: Order::MatchedTerms,
+        limit: 1,
+        ..config
+    };
+    let result = index.prepare("alpha").unwrap().rank(&count).unwrap();
+    assert_eq!((result.hits[0].id, result.admitted), (8, 2));
+    assert!(
+        index
+            .prepare("!!!")
+            .unwrap()
+            .rank(&count)
+            .unwrap()
+            .hits
+            .is_empty()
+    );
+    assert!(index.prepare(&"term ".repeat(65)).is_err());
+    assert!(
+        index
+            .prepare("alpha")
+            .unwrap()
+            .rank(&Config {
+                b: f64::NAN,
+                ..count
+            })
+            .is_err()
+    );
+}
+
+#[test]
+fn fixed_quorum_counts_distinct_words_across_fields_and_includes_oov() {
+    let index = RankIndex::build(vec![
+        doc(1, "red", "red red"),
+        doc(5, "Blue", "red"),
+        doc(u32::MAX, "green", "blue red"),
+    ])
+    .unwrap();
+    let query = index.prepare("red red green BLUE missing").unwrap();
+    assert_eq!(query.distinct_terms(), 4);
+    for (fraction, n) in [(0., 3), (0.5, 2), (0.51, 1), (1., 0)] {
+        let result = query
+            .rank(&Config {
+                min_fraction: fraction,
+                limit: 1,
+                order: Order::MatchedTerms,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!((result.matched, result.admitted), (3, n));
+        if n > 0 {
+            assert_eq!(result.hits[0].id, u32::MAX);
+        }
+    }
+}
+
+#[test]
+fn exact_phrase_and_smallest_multiset_window_respect_field_boundaries() {
+    let index = RankIndex::build(vec![
+        doc(1, "", "blue red red"),
+        doc(2, "", "red x x red blue red"),
+        doc(3, "", "red red blue"),
+        doc(4, "red", "red blue"),
+        doc(5, "", "red blue"),
+        doc(6, "red red blue", ""),
+        doc(7, "", "red x red blue"),
+    ])
+    .unwrap();
+    let config = Config {
+        phrase_weight: 2.,
+        window_weight: 1.,
+        title_weight: 2.,
+        ..Default::default()
+    };
+    let ranked = index
+        .prepare("RED red Blue")
+        .unwrap()
+        .rank(&config)
+        .unwrap();
+    for hit in ranked.hits {
+        let expected = match hit.id {
+            1 | 2 => 1.,
+            3 => 3.,
+            4 | 5 => 0.,
+            6 => 6.,
+            7 => 0.75,
+            _ => unreachable!(),
+        };
+        close(hit.proximity_bonus, expected);
+    }
+}
+
+struct Temp(PathBuf);
+impl Drop for Temp {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).unwrap();
+    }
+}
+
+#[test]
+fn deterministic_snapshot_reopens_and_rejects_damage() {
+    let temp = Temp(std::env::temp_dir().join(format!("rank-roundtrip-{}", std::process::id())));
+    fs::create_dir(&temp.0).unwrap();
+    let path = temp.0.join("new.rank");
+    let other = temp.0.join("reversed.rank");
+    let mut input = vec![
+        doc(u32::MAX, "Straße", "Café art"),
+        doc(55, "", ""),
+        doc(8, "Cafe\u{301}", "art café"),
+    ];
+    let index = RankIndex::build(input.clone()).unwrap();
+    index.write_new(&path).unwrap();
+    assert!(index.write_new(&path).is_err());
+    input.reverse();
+    RankIndex::build(input).unwrap().write_new(&other).unwrap();
+    let mut bytes = fs::read(&path).unwrap();
+    assert_eq!(bytes, fs::read(&other).unwrap());
+    let reopened = RankIndex::open(&path).unwrap();
+    let stats = reopened.stats();
+    assert_eq!(stats.documents, 3);
+    assert!(stats.encoded_posting_bytes < stats.reference_u32_bytes);
+    assert_eq!(reopened.document(u32::MAX).unwrap().title, "Straße");
+    let config = Config {
+        window_weight: 2.,
+        phrase_weight: 3.,
+        ..Default::default()
+    };
+    for q in ["CAFÉ ART", "art café", "STRASSE", "ＡＲＴ", "missing"] {
+        assert_eq!(
+            index.prepare(q).unwrap().rank(&config).unwrap(),
+            reopened.prepare(q).unwrap().rank(&config).unwrap()
+        );
+    }
+    *bytes.last_mut().unwrap() ^= 1;
+    fs::write(&path, &bytes).unwrap();
+    assert!(RankIndex::open(&path).is_err());
+    fs::write(&path, &bytes[..bytes.len() / 2]).unwrap();
+    assert!(RankIndex::open(&path).is_err());
+    assert!(RankIndex::build(vec![doc(0, "", "")]).is_err());
+    assert!(RankIndex::build(vec![doc(7, "a", ""), doc(7, "", "")]).is_err());
+}
+
+#[test]
+fn compressed_scores_match_direct_token_scan_with_duplicate_terms() {
+    // A slow independent reference. Enumerate all windows instead of using
+    // the scorer's gap stream and sliding window.
+    let docs: Vec<_> = (1..=70)
+        .map(|i| {
+            let mut state = i * 137u32;
+            let text = (0..(i % 17 + 1))
+                .map(|_| {
+                    state = state.wrapping_mul(1103515245).wrapping_add(12345);
+                    ["blue", "red", "art", "one"][((state >> 19) % 4) as usize]
+                })
+                .collect::<Vec<_>>()
+                .join(" ");
+            doc(i * 37, "", &text)
+        })
+        .collect();
+    let raw: Vec<_> = docs
+        .iter()
+        .map(|d| d.text.split_whitespace().collect::<Vec<_>>())
+        .collect();
+    let avg = raw.iter().map(Vec::len).sum::<usize>() as f64 / docs.len() as f64;
+    let index = RankIndex::build(docs.clone()).unwrap();
+    let config = Config {
+        k1: 1.5,
+        b: 0.5,
+        phrase_weight: 2.,
+        window_weight: 3.,
+        limit: 13,
+        ..Default::default()
+    };
+    for q in [
+        "blue red",
+        "blue blue",
+        "blue red blue",
+        "art one red",
+        "red xxx",
+    ] {
+        let words = q.split_whitespace().collect::<Vec<_>>();
+        let distinct = words
+            .iter()
+            .copied()
+            .collect::<std::collections::BTreeSet<_>>();
+        let mut expected = vec![];
+        for (d, terms) in raw.iter().enumerate() {
+            let mut score = 0.;
+            for term in &distinct {
+                let df = raw.iter().filter(|r| r.contains(term)).count() as f64;
+                let tf = terms.iter().filter(|t| *t == term).count() as f64;
+                let idf = (1. + (docs.len() as f64 - df + 0.5) / (df + 0.5)).ln();
+                score += idf * tf * 2.5 / (tf + 1.5 * (0.5 + 0.5 * terms.len() as f64 / avg));
+            }
+            if score == 0. {
+                continue;
+            }
+            if terms.windows(words.len()).any(|w| w == words) {
+                score += 2.;
+            }
+            if let Some(span) = (words.len()..=terms.len()).find(|&width| {
+                terms.windows(width).any(|w| {
+                    distinct.iter().all(|x| {
+                        w.iter().filter(|t| *t == x).count()
+                            >= words.iter().filter(|t| *t == x).count()
+                    })
+                })
+            }) {
+                score += 3. * words.len() as f64 / span as f64;
+            }
+            expected.push((docs[d].id, score));
+        }
+        expected.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+        expected.truncate(config.limit);
+        let result = index.prepare(q).unwrap().rank(&config).unwrap();
+        assert_eq!(result.hits.len(), expected.len());
+        for (hit, (id, score)) in result.hits.iter().zip(expected) {
+            assert_eq!(hit.id, id);
+            close(hit.score, score);
+        }
+    }
+}

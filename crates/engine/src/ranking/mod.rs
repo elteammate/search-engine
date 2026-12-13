@@ -1,0 +1,309 @@
+//! Opt-in ranked retrieval over small, independently built snapshots.
+//! This module does not reinterpret Boolean postings as term frequencies.
+mod storage;
+
+use crate::{Term, tokenizer};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+pub use storage::{IndexStats, RankIndex};
+use storage::{List, Posting};
+
+#[derive(Debug, Default, Clone, Copy, Deserialize, Serialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Order {
+    MatchedTerms,
+    #[default]
+    Bm25,
+}
+
+/// Match distinct words across both fields, then order the admitted documents.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Config {
+    pub limit: usize,
+    pub min_terms: usize,
+    pub min_fraction: f64,
+    pub order: Order,
+    pub k1: f64,
+    pub b: f64,
+    pub title_weight: f64,
+    pub body_weight: f64,
+    pub phrase_weight: f64,
+    pub window_weight: f64,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            limit: 100,
+            min_terms: 1,
+            min_fraction: 0.0,
+            order: Order::Bm25,
+            k1: 1.2,
+            b: 0.75,
+            title_weight: 1.0,
+            body_weight: 1.0,
+            phrase_weight: 0.0,
+            window_weight: 0.0,
+        }
+    }
+}
+
+impl Config {
+    fn validate(&self) -> Result<(), &'static str> {
+        if !(1..=1000).contains(&self.limit)
+            || self.min_terms == 0
+            || !(0.0..=1.0).contains(&self.min_fraction)
+        {
+            return Err("limit must be 1..1000, min_terms positive and min_fraction in [0,1]");
+        }
+        if !(0.0..=1.0).contains(&self.b)
+            || !(0.0..=100.0).contains(&self.k1)
+            || [
+                self.title_weight,
+                self.body_weight,
+                self.phrase_weight,
+                self.window_weight,
+            ]
+            .iter()
+            .any(|&w| !(0.0..=1e6).contains(&w))
+        {
+            return Err("invalid BM25 or proximity parameters");
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Hit {
+    pub id: u32,
+    pub score: f64,
+    pub matched_terms: usize,
+    /// Per-field scores before field weighting, in title then body order.
+    pub bm25: [f64; 2],
+    pub proximity_bonus: f64,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Ranked {
+    pub matched: usize,
+    pub admitted: usize,
+    pub hits: Vec<Hit>,
+}
+
+struct Word<'a> {
+    list: Option<&'a List>,
+    idf: [f64; 2],
+    needed: usize,
+}
+
+#[derive(Clone, Copy)]
+struct Match {
+    word: usize,
+    posting: Posting,
+}
+
+pub struct Query<'a> {
+    index: &'a RankIndex,
+    words: Vec<Word<'a>>,
+    sequence: Vec<usize>,
+    rows: Vec<Vec<Match>>,
+}
+
+fn idf(n: usize, df: u32) -> f64 {
+    ((n as f64 - f64::from(df) + 0.5) / (f64::from(df) + 0.5)).ln_1p()
+}
+
+impl RankIndex {
+    /// Resolve the analyzed query once. A missing term still counts towards quorum.
+    pub fn prepare(&self, text: &str) -> Result<Query<'_>, &'static str> {
+        if text.len() > 4096 {
+            return Err("query exceeds 4096 bytes");
+        }
+        let mut slots = HashMap::<Term, usize>::new();
+        let mut sequence = Vec::new();
+        let mut words = Vec::new();
+        let mut rows = vec![Vec::new(); self.docs.len()];
+        for term in tokenizer::tokenize(text) {
+            if sequence.len() >= 64 {
+                return Err("query exceeds 64 tokens");
+            }
+            let slot = *slots.entry(term).or_insert_with_key(|key| {
+                let word = words.len();
+                let list = self.terms.get(key);
+                if let Some(list) = list {
+                    for &posting in &list.rows {
+                        rows[posting.row as usize].push(Match { word, posting });
+                    }
+                }
+                let df = list.map_or([0; 2], |l| l.df);
+                words.push(Word {
+                    list,
+                    idf: df.map(|d| idf(self.docs.len(), d)),
+                    needed: 0,
+                });
+                word
+            });
+            words[slot].needed += 1;
+            sequence.push(slot);
+        }
+        Ok(Query {
+            index: self,
+            words,
+            sequence,
+            rows,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+struct Proximity {
+    exact: bool,
+    compactness: f64,
+}
+
+impl Query<'_> {
+    pub fn distinct_terms(&self) -> usize {
+        self.words.len()
+    }
+
+    fn field_scores(&self, row: usize, matches: &[Match], config: &Config) -> [f64; 2] {
+        let lengths = self.index.docs[row].lengths;
+        [0, 1].map(|field| {
+            let avg = self.index.averages[field];
+            if avg == 0.0 {
+                return 0.0;
+            }
+            let norm = config.k1 * (1. - config.b + config.b * f64::from(lengths[field]) / avg);
+            matches
+                .iter()
+                .map(|m| {
+                    let tf = f64::from(m.posting.tf[field]);
+                    if tf == 0.0 {
+                        return 0.0;
+                    }
+                    self.words[m.word].idf[field] * tf * (config.k1 + 1.) / (tf + norm)
+                })
+                .sum()
+        })
+    }
+
+    // Minimum span must contain the complete query multiset within one field.
+    // Positions are Unicode word ordinals, not byte or character offsets.
+    fn proximity(&self, matches: &[Match]) -> [Proximity; 2] {
+        let n = self.sequence.len();
+        if n < 2 || matches.len() != self.words.len() {
+            return [Proximity::default(); 2];
+        }
+        let eligible = [0, 1].map(|field| {
+            matches
+                .iter()
+                .all(|m| m.posting.tf[field] as usize >= self.words[m.word].needed)
+        });
+        if !eligible[0] && !eligible[1] {
+            return [Proximity::default(); 2];
+        }
+        let mut events = [Vec::new(), Vec::new()];
+        for m in matches {
+            let lists = self.words[m.word].list.unwrap().positions(m.posting);
+            for (field, positions) in lists.into_iter().enumerate() {
+                if eligible[field] {
+                    events[field].extend(positions.into_iter().map(|p| (p, m.word)));
+                }
+            }
+        }
+        events.map(|mut hits| {
+            if hits.is_empty() {
+                return Proximity::default();
+            }
+            hits.sort_unstable();
+            let exact = hits.windows(n).any(|w| {
+                w[n - 1].0 - w[0].0 + 1 == n as u32
+                    && w.iter().map(|p| p.1).eq(self.sequence.iter().copied())
+            });
+            let mut counts = vec![0; self.words.len()];
+            let (mut left, mut satisfied, mut span) = (0, 0, u32::MAX);
+            for &(end, word) in &hits {
+                counts[word] += 1;
+                if counts[word] == self.words[word].needed {
+                    satisfied += 1;
+                }
+                while satisfied == self.words.len() {
+                    let (start, drop_word) = hits[left];
+                    span = span.min(end - start + 1);
+                    if counts[drop_word] == self.words[drop_word].needed {
+                        satisfied -= 1;
+                    }
+                    counts[drop_word] -= 1;
+                    left += 1;
+                }
+            }
+            Proximity {
+                exact,
+                compactness: n as f64 / f64::from(span),
+            }
+        })
+    }
+
+    fn score(&self, row: usize, matches: &[Match], config: &Config) -> Hit {
+        let id = self.index.docs[row].doc.id;
+        if config.order == Order::MatchedTerms {
+            return Hit {
+                id,
+                score: matches.len() as f64,
+                matched_terms: matches.len(),
+                bm25: [0.; 2],
+                proximity_bonus: 0.,
+            };
+        }
+        let bm25 = self.field_scores(row, matches, config);
+        let weights = [config.title_weight, config.body_weight];
+        let proximity_bonus = if config.phrase_weight != 0. || config.window_weight != 0. {
+            self.proximity(matches)
+                .into_iter()
+                .zip(weights)
+                .map(|(p, w)| {
+                    w * (config.phrase_weight * u8::from(p.exact) as f64
+                        + config.window_weight * p.compactness)
+                })
+                .sum()
+        } else {
+            0.
+        };
+        let score = weights[0] * bm25[0] + weights[1] * bm25[1] + proximity_bonus;
+        Hit {
+            id,
+            score,
+            matched_terms: matches.len(),
+            bm25,
+            proximity_bonus,
+        }
+    }
+
+    /// No DocId prefix cutoff. Rank all admissible matches before truncation.
+    pub fn rank(&self, config: &Config) -> Result<Ranked, &'static str> {
+        config.validate()?;
+        let minimum = config
+            .min_terms
+            .max((config.min_fraction * self.words.len() as f64).ceil() as usize);
+        let mut hits = Vec::new();
+        let mut matched = 0;
+        for (row, matches) in self.rows.iter().enumerate() {
+            if matches.is_empty() {
+                continue;
+            }
+            matched += 1;
+            if matches.len() >= minimum {
+                hits.push(self.score(row, matches, config));
+            }
+        }
+        let admitted = hits.len();
+        hits.sort_unstable_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.id.cmp(&b.id)));
+        hits.truncate(config.limit);
+        Ok(Ranked {
+            matched,
+            admitted,
+            hits,
+        })
+    }
+}

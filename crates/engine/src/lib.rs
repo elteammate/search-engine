@@ -7,6 +7,7 @@ pub mod core;
 pub mod corpus;
 pub mod index;
 pub mod query;
+pub mod ranking;
 pub mod tokenizer;
 pub mod tracing;
 
