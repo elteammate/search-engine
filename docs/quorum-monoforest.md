@@ -202,3 +202,98 @@ The [loader](../scripts/quorum/gate.py) checks the existing binary,
 snapshot manifest, selected model, panel and feature hashes. It accepts
 only train and validation. Files open exclusively to avoid replacing
 earlier results.
+
+## Separate pruning experiment
+
+**Keep the tree predictor.** The question here is whether we can use
+fewer monomials at similar work. The prespecified half-size polynomial
+lost one more known target, and direct polynomial evaluation was slower
+than the deployed compact symmetric trees. No pruned gate was published.
+
+Following section 5 of the [paper](https://proceedings.neurips.cc/paper_files/paper/2019/file/1b9a80606d74d3da6db2f1274557e644-Paper.pdf),
+[the reduction script](../scripts/quorum/prune.py) orders nonzero products
+by squared coefficient times firing rate on **15,189 training queries**.
+Equal values use the canonical split tuple. Keep the intercept and round
+prefix sizes up. No refitting. For each prefix also find the closest
+mean admitted count to the original by binary search over a scalar
+offset in [−1,1]. Pick the nearer side of the discrete step and move to
+the interior of that interval of unchanged decisions. The only validation
+inputs for this calibration are the margins, word counts and complete
+overlap histograms. Labels do not select the prefix or the offset.
+
+[All slices and paired intervals](../experiments/quorum/comparison.json) ·
+[Timing results](../experiments/quorum/cost.json)
+
+| Products kept | Offset | Raised / lowered minima | Lost / recovered targets | Pages admitted per query | Admission recall |
+|---|---:|---:|---:|---:|---:|
+| Tree or 2,386 | −.330000 | 0 / 0 | 0 / 0 | 417,428.6 | .975947 |
+| 1,790 | −.330000 | 7 / 8 | 0 / 1 | 419,710.4 | .976257 |
+| 1,790 matched | −.328503 | 15 / 4 | 0 / 0 | 417,444.1 | .975947 |
+| 1,193 | −.330000 | 28 / 33 | 1 / 1 | 427,974.3 | .976102 |
+| 1,193 matched | −.321579 | 50 / 13 | 1 / 0 | 417,469.8 | .975791 |
+| 597 | −.330000 | 121 / 37 | 4 / 1 | 406,267.1 | .975403 |
+| 597 matched | −.337957 | 108 / 70 | 4 / 1 | 417,437.4 | .975403 |
+
+Every query carries equal weight here. The matched half changed 63
+minima and added 23,970,149 admissions on some requests while saving
+23,837,377 on others. The mean work difference was +41.21 pages
+(+.0099%, paired 95% interval −5,334 to +6,086). The corresponding
+recall difference was −.000155 [−.000470, 0]. Different denominators
+within a query explain why gaining one target and losing another need
+not cancel. A single additional lost positive is weak evidence.
+
+For the original **equal-weight average over the four language ×
+alias/topical cells**, matched half versus tree gives .973121 versus
+.974268 recall, difference −.001147 [−.003827, 0]. Those cells average
+700,770 versus 707,355 admissions. Matching the actual query mix does not
+match each cell. All reported intervals resample paired connected groups
+10,000 times with seed 4123, conditional on the observed labels, fitted
+predictors and offsets. They do not account for calibration uncertainty,
+missing evidence or model selection.
+
+### Actual cost
+
+[The release-mode Rust example](../crates/engine/examples/quorum_cost.rs)
+validated all three sets of minima and replayed real full-index retrieval
+for the original tree and the preselected matched half. Every measured
+admission count matched the histogram. All original result lists and the
+unchanged-minimum replays matched saved ordered IDs and score bits.
+
+| Predictor | Gate alone, µs | Warm gate + lexical search p50 / p95, ms |
+|---|---:|---:|
+| Published trees | .630 | 8.036 / 168.346 |
+| Full polynomial | 4.635 | — |
+| Half, work matched | 2.819 | 8.093 / 167.422 |
+
+Gate time is the median of 15 whole-validation per-call averages with
+rotating order. The polynomial simply tests each conjunction and sums
+active weights. Different implementations could have different costs.
+The retrieval timer includes the gate operating on the same cached
+13 inputs, then the actual query lookup, original posting traversal,
+early-position scoring, heap and 50-result construction. It excludes
+computing those cached features, L2 and HTTP. No cached result pages.
+Each query had a warm-up and two timed passes per arm in alternating
+ABBA/BAAB order. Use the per-query median, then nearest-rank
+percentiles. Half minus tree gave +.057 ms [−.217, +.160] at p50 and
+−.924 ms [−5.515, +3.962] at p95. Both intervals include zero.
+The complete serial run took 591 s with 1.98 GiB peak RSS.
+
+Using `H`, `PY`, `D` and `B` above and the private cached Cargo setup
+in [the article guide](article-reproduction.md#preparing-a-fresh-replay),
+run the following. The original cost executable was built with the
+pre-block-search engine. Leave the accelerator disabled for this replay.
+
+```bash
+"$PY" scripts/quorum/check.py
+python3 scripts/article/measure.py --memory-mib 3900 --cpu-seconds 900 \
+  "$PY" scripts/quorum/prune.py "$H" "$B" "$D/reduction"
+cmp "$D/reduction/comparison.json" experiments/quorum/comparison.json
+cargo build --locked --offline --release -p engine --example quorum_cost
+python3 scripts/article/measure.py --memory-mib 4300 --cpu-seconds 2700 \
+  "$CARGO_TARGET_DIR/release/examples/quorum_cost" "$H/articles-v2" "$H/model" \
+  "$D/reduction/timing.json" > "$D/reduction/elapsed.jsonl"
+"$PY" scripts/quorum/cost.py "$H/panels" "$D/reduction"
+```
+
+The local timing input, raw observations and process log live under
+`$H/followup-81PP5W1h/reduction`. Timing will vary on a shared host.
