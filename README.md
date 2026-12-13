@@ -1,18 +1,23 @@
 # Search engine playground
 
-A Rust workspace for experimenting with search against Simple English Wikipedia.
+A Rust workspace for experimenting with Wikipedia search, from a small JSONL
+sample to a disk-backed English/French article index.
 
-- `crates/engine`: reusable in-memory inverted index, JSONL ingestion, Unicode
-  tokenization, and basic TF–IDF-style ranking with boosted title matches.
-- `crates/web-ui`: Axum server with an embedded browser UI and JSON search API.
-- `scripts/download_wikipedia.py`: standard-library-only Python downloader and
-  streaming XML-to-JSONL extraction. Samples a dated official archive and skips
-  redirects and non-article namespaces. Full downloads verify the published SHA-1.
+- `crates/engine` owns corpus building and opening, Unicode analysis, Boolean
+  planning and execution, document access and classic in-memory search.
+- `crates/web-ui` provides the CLI, Axum routes, query worker, recorded sessions
+  and browser UI.
+- `scripts/download_wikipedia.py` streams a dated Wikipedia archive into JSONL
+  with the Python standard library. It skips redirects and non-article
+  namespaces. Full downloads verify the published SHA-1.
+
+See the [engine API and verification steps](docs/engine-foundation.md), the
+[evaluation plan](docs/evaluation.md) and the [MIRACL alignment audit](docs/miracl-audit.md).
 
 ## Run
 
-Requires Rust with edition 2024 support and Python 3.9+.
-From the workspace root:
+Use Rust with edition 2024 support and Python 3.9+. Run the following commands
+from the workspace root to download and build a sample.
 
 ```sh
 python3 scripts/download_wikipedia.py
@@ -20,10 +25,11 @@ cargo run --release -p web-ui -- --build-index /hdd/search-engine/sample-unicode
 cargo run --release -p web-ui
 ```
 
-Open http://127.0.0.1:3000. These commands explicitly build the default 2,000-article sample into
-`/hdd/search-engine/index-unicode-v1`; the server reopens that index. Ctrl-C stops it.
-Existing indexes are preserved. Analyzer changes require a new-directory rebuild;
-no full-corpus reindex or service restart happens automatically.
+Open http://127.0.0.1:3000 for the Boolean workbench. These commands build the
+default 2,000-article sample into a new `/hdd/search-engine/index-unicode-v1`.
+To reopen an existing index, run just the server with its directory as the
+positional argument. Ctrl-C stops it. Analyzer changes require a new directory.
+For a check without Wikipedia downloads, use the [isolated fixtures](docs/engine-foundation.md#reproduce-the-checks).
 
 ```sh
 # Use another JSONL corpus or bind address:
@@ -46,8 +52,10 @@ SEARCH_ADDR=127.0.0.1:3017 cargo run --release -p web-ui -- data/large-150k/docu
 # Or choose a smaller sample:
 python3 scripts/download_wikipedia.py --limit 500
 
-curl 'http://127.0.0.1:3000/api/search?q=astronomy'
+# With a JSONL file served on port 3017, classic search is also available.
+curl 'http://127.0.0.1:3017/api/search?q=astronomy'
 cargo test --workspace
+# The strict check currently reports existing engine warnings. See the lint notes.
 cargo clippy --workspace --all-targets -- -D warnings
 python3 -m unittest discover -s scripts -p 'test_*.py'
 ```
@@ -64,19 +72,21 @@ Choose **Profile** for stage timings, **Trace** for cursor operations without ba
 buffers, or **Full** for complete query-protocol payloads and lossless JSON export.
 Only complete Full recordings support reconstruction. The UI reports record loss.
 
-Queries run on a dedicated Monoio worker behind the Axum server. Pass a JSONL
-file for the original RAM mode, or a built index directory for **disk postings
-and on-disk document snippets**. In disk mode the directory is opened once;
-query cursors read posting blocks lazily. Classic ranked search is RAM-mode only. Timeline tracks distinguish logical cursors from actual OS threads;
-currently queries execute sequentially on one worker. Results use DocId order.
+Queries run sequentially on a dedicated Monoio worker behind the Axum server.
+Pass a plain JSONL file for RAM mode or a built index directory for **disk postings
+and full compressed articles**. Disk mode opens the directory once and reads
+posting blocks lazily. Results use DocId order. Timeline tracks distinguish
+logical cursors from OS threads. Classic ranked search at `/search` needs RAM
+mode. Its `/api/search` endpoint returns HTTP 501 in disk mode.
 
 `POST /api/query` accepts `script`, `level` (`profile`, `trace`, `full`),
-`result_limit` (1–1,000,000; default 100,000), and `batch_size` (1–4,096). `GET /api/playground` describes
-the corpus. Runs store at most 300,000 trace records and check a 30-second
+`result_limit` (1–1,000,000, default 100,000), and `batch_size` (1–4,096,
+default 32). `GET /api/playground` describes the corpus. Runs store at most
+300,000 trace records and check a 30-second
 execution budget between batches. Result caps stop consumption (with one extra
 lookahead document), and the UI marks truncation. The queue holds eight jobs.
-Results (50 per page), observed IDs (200), events (70), and timeline intervals
-(500, ordered by start time) have first/previous/next/last and direct page controls.
+Results (50 per page), observed IDs (200) and events (70) have
+first/previous/next/last and direct page controls.
 Filtering resets pagination. `POST /api/query` returns only a run ID, plan,
 counts, timings, and aggregated node statistics. The browser holds fetched pages,
 not complete results or traces. The server retains at most three runs, expiring
@@ -84,9 +94,10 @@ after 30 minutes, with a 512 MiB retention accounting budget (including a
 conservative multiplier for parsed traces; not a hard RSS cap). Old runs may be
 evicted sooner. Expired/evicted run URLs return HTTP 410 with a rerun message.
 
-`GET /api/runs/{id}/{results|events|timeline|storage}` takes a zero-based `page`,
+`GET /api/runs/{id}/{results|events|storage}` takes a zero-based `page`,
 optional bounded `size`, and `q` filter. Events accept `physical`; storage requires
-`physical` and optionally accepts `through` (event sequence). Timeline uses an unpaginated viewport API with `execution_only`, `mode`
+`physical` and optionally accepts `through` (event sequence).
+`GET /api/runs/{id}/timeline` uses an unpaginated viewport API with `execution_only`, `mode`
 (`cursor` or `thread`), optional nanosecond `start`/`end`, and `pixels` (32–2048).
 It returns stable whole-run tracks and pixel-binned intervals; `count > 1` marks
 an aggregate that can be expanded by zooming. Exact payloads stay server-side.
@@ -107,23 +118,26 @@ cargo run --release -p web-ui -- --build-index /hdd/search-engine/enwiki-200k/do
 SEARCH_ADDR=127.0.0.1:3017 cargo run --release -p web-ui -- /hdd/search-engine/enwiki-200k/index-unicode-v1
 ```
 
-The destination must be new. The builder streams JSONL, spills posting runs at
+The destination must be new. The builder streams JSONL or JSONL compressed
+with zstd (`.zst`), spills posting runs at
 250,000 token/document pairs, then performs merges with fan-in limited to 64.
 Merge inputs use 1 MiB buffers to reduce seeks on HDD storage such as `/hdd/`.
 The data directory is configurable; the executable can remain on the SSD.
-It writes `title-N.bin` and `content-N.bin` shards, document snippets, a sorted document-offset
-directory, and finally a completion manifest. Posting files roll over at a
-64 MiB directory budget; opening combines their disjoint terms into one logical
-index per field. Failed builds lack the manifest
-and cannot be opened. Reopening needs no source JSONL or tokenization. Document
-IDs/offsets and posting term directories remain in RAM; posting payloads and
-snippet bodies stay on disk. Snippet reads use synchronous seek/read access on the HTTP blocking pool, only
-when a result page is requested. The separate UI document layer reuses its read
-buffer. Query execution and its timings include no document-row reads.
-Title filters explicitly scan returned IDs’ document rows; ordinary pagination
-reads only the selected page. No application-level row cache is maintained. Full article text remains in the source.
+It writes `title-N.bin` and `content-N.bin` shards, `documents.zst`, a sorted
+`documents.idx` and finally a version 5 completion manifest. Shards roll over
+at a 64 MiB directory budget. Opening checks the manifest and analyzer,
+binds the shards per field and loads the term and document directories.
+It needs no source JSONL. Posting payloads and article bodies stay on disk.
 
-The verified local sample contains 200,000 English Wikipedia articles from the
+The document store groups complete JSON records in independent zstd frames
+targeting 256 KiB. A larger record gets its own frame up to 16 MiB. The engine
+caches the last decoded frame. Page and raw-text requests read documents on the
+HTTP blocking pool, outside Boolean execution. Ordinary pagination reads just
+the selected page. A title filter can inspect every returned ID. The browser
+shows a prefix of the text. `GET /api/documents/{id}/raw` returns the full
+original text as UTF-8 plain text.
+
+An earlier storage experiment used 200,000 English Wikipedia articles from the
 2026-10-01 dump: 5,770,591,939 bytes of source JSONL and about 39 GiB of index
 files (97,761 title terms and 9,570,677 content terms; one title shard and eight
 content shards). A disk-backed `load(CONTENT, "the", NONE)` returned 198,136
@@ -131,34 +145,29 @@ matches with a 599-byte initial API response; pages are fetched separately.
 The source currently contains raw MediaWiki markup, including templates and
 references; this is not a cleaned article-text corpus.
 
-This is a larger-corpus prototype, not yet a whole-English-Wikipedia solution.
-One-block-per-term allocation, in-memory term/document directories, and
-uncompressed posting data still limit scale. Each file retains the engine’s
-256 MiB directory validation limit. Packing short lists, compression, and
-on-disk dictionary lookup are next steps.
+Those historical sizes predate the current compressed format. The
+[combined index check](docs/miracl-audit.md#local-snapshot) records the
+current English and French snapshot.
 A streaming sample cannot verify the complete source archive checksum; the
 source manifest records that explicitly.
 
 ## Disk storage
 
-The experimental posting-list storage lives in
-`crates/engine/src/index/storage/seq_docids.rs`. It uses Monoio and can be exercised
-independently of the existing Tokio/Axum search UI:
+The low-level posting writer and loader in `engine::index` can be exercised
+directly on Monoio.
 
 ```sh
 # The destination must not already exist.
 cargo run -p engine --example disk_index -- /tmp/example-index.bin
 ```
 
-`engine::index::builder::DiskIndexWriter::append(key, ids)` streams strictly increasing document IDs
-into 4 KiB blocks of little-endian u64 values (512 IDs per full block).
-Document IDs use `NonZeroU64`; zero is reserved for padding.
-Every list reserves at least one block, including empty lists. `finish()`
-appends the token directory, syncs the data, then writes and syncs the first
-block containing the format version and directory location. The exact version-2
-layout is documented in `engine::index::format`. File construction lives in
-`index::builder`, opening and directory validation in `index::loader`, and
-list operations in `index::storage::seq_docids`.
+`DiskIndexWriter::append(key, ids)` accepts strictly increasing `NonZeroU32`
+IDs. The example uses the raw writer. The corpus builder uses the existing
+compressed writer, which packs lists of up to 32 IDs consecutively and uses
+4 KiB SIMD pages for longer lists. Posting format **v4** stores block maxima
+separately from the key directory. The writer publishes the header last.
+See [the format](crates/engine/src/index/format.rs) and
+[the corpus builder](crates/engine/src/corpus/disk.rs).
 
 `engine::index::loader::open()` loads the directory into an `InvertedIndex`; posting metadata
 includes its key. Sources retain the file and load blocks lazily through the
@@ -179,14 +188,10 @@ also keeps bindings attached to the original inode if the path is replaced;
 in-place modification remains unsupported. Existing `open/open_into` callers
 continue to work through the same validation path.
 
-This first format supports sequential reads/seeks and block-sized skip spans,
-but does not yet persist a skip index or use compression. Skipping spans does
-no I/O; skipped blocks are not validated. It validates structure, bounds,
-ordering of read IDs, and padding, but has no
-checksums. Keys are UTF-8 strings (up to 1 MiB); the directory is limited to
-256 MiB and kept in RAM. Files are immutable after completion. WAL, online
-merging, crash recovery, and atomic generation publication are still future
-work; the writer must not be used to overwrite a live index.
+Keys are UTF-8 strings up to 1 MiB. A shard's directory and maxima regions
+each have a 256 MiB validation limit. Opening validates metadata and trusts
+the posting payloads. Keep completed files immutable. Merge recovery is a
+separate offline operation on saved runs in an incomplete directory.
 
 ## Query language prototype
 
@@ -230,8 +235,11 @@ archives are reused. Interrupted downloads restart on the next invocation.
 The default sample is the first 2,000 eligible articles in dump order, not a
 random or representative selection. Article text in the sample is unmodified.
 
-Each JSONL line has `id` (Wikipedia page ID), `title`, `url`, `text`, and `metadata`.
-The metadata object is also returned in search API results:
+Each JSONL line has `id`, `title`, `url`, `text`, and optional `metadata`.
+The single-wiki extractor uses the Wikipedia page ID. The combined English
+and French corpus assigns sequential IDs and preserves the original identity
+in `metadata.source_wiki` and `metadata.source_page_id`. Classic search returns
+the metadata object.
 
 - `last_edited_at`: ISO 8601 UTC timestamp of the latest revision **in the dump**.
 - `revision_id`, `parent_revision_id`: IDs of that revision and its parent.
@@ -243,11 +251,10 @@ This current-revision dump does not provide a separate page creation date;
 obtaining creation times requires revision history or another metadata source.
 The dump date in the source URL is not a page creation or edit timestamp.
 
-**Text is original MediaWiki markup, not cleaned prose.** The index and snippets
-currently include that markup. This is a baseline for developing your own
-parser, ranking, persistence, and indexing pipeline. Query words use OR matching;
-there is no stemming, phrase search, or persistent index yet. The whole extracted
-corpus and its index live in memory, so start with the sample.
+**Text retains the original MediaWiki markup.** Indexing and display prefixes
+include it. Classic search uses OR matching, logarithmic term frequency, inverse
+document frequency and a title boost. Boolean queries specify their own operators.
+Neither mode supports stemming or positional phrase queries.
 
 Source: [Wikimedia Simple English Wikipedia dumps](https://dumps.wikimedia.org/simplewiki/).
 Article reuse must follow [Wikipedia’s licensing and attribution terms](https://simple.wikipedia.org/wiki/Wikipedia:Copyrights).
@@ -313,12 +320,6 @@ preserved. The generic `And` still supports non-Clone document steps using its
 scalar implementation; Leapfrog is unchanged. `advance_batch` on leaf cursors
 currently loops over scalar seeks, which now benefit from the skip index.
 
-New posting files use format version 2, with block maxima in the trailing
-directory for multi-block lists. Opening the file loads these immutable maxima
-into RAM once. `IndexedSeqDocIdsSource` composes the existing skip-list layer
-with the sequential disk source; a seek selects the first block whose maximum
-is at least the target, without reading earlier blocks. Single-block lists need
-no extra index. The storage cost is eight bytes per indexed 4 KiB block.
-
-Only version 2 posting files are supported. Rebuild older indexes; legacy
-skip sidecars are no longer read. Posting files must remain immutable while open.
+Opening v4 posting files builds shared RAM S+ trees from stored block maxima.
+A seek finds the first block whose maximum reaches the target, skipping earlier
+blocks without reading them.

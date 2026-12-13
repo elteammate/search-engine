@@ -81,9 +81,11 @@ initial implementation limits, not part of query algebra semantics.
 
 ## Planning
 
-`query::plan::Catalog` borrows a separate `InvertedIndex<String>` per field. With
-the existing disk format, open the `title-N.bin` and `content-N.bin` shards once and register
-them. There is no new disk-key encoding or file-format change.
+`query::plan::Catalog` borrows a separate inverted index per field.
+[`engine::corpus::Corpus`](engine-foundation.md) opens the `title-N.bin` and
+`content-N.bin` shards once. Its `run` method resolves the referenced terms,
+registers both fields and any prepared complements, then plans and executes
+the query. Low-level callers can still construct a catalog directly.
 
 `plan(&dag, &catalog)` produces a bound `Plan` using directory metadata only. It:
 
@@ -114,7 +116,7 @@ estimates, and chosen strategies without opening cursors.
 
 For DocId execution, LeftFirst and RightFirst use bounded candidate batches and
 `advance_batch` probes (`BatchedAnd`). Generic non-Clone step intersections keep
-the scalar `And` implementation. Disk sources opened from v2 files use shared RAM block maxima to skip directly to a candidate
+the scalar `And` implementation. Disk sources opened from v4 files use shared RAM block maxima to skip directly to a candidate
 block. Cursor positions and buffers remain private to each execution branch.
 
 `AndNot` reuses bounded positive batches and monotonic negative probes. Negative
@@ -334,9 +336,9 @@ internal skipped IDs or final-query rejection reasons are not inferred.
 Text-derived corpus manifests now require version 5 and analyzer identity
 `uax29-17-nfkc-18-casefold-16-v1`. Analyzer crate versions are pinned; changing
 Unicode tables or analysis rules requires a new identity and a rebuild. Old
-corpus manifests are rejected with an explicit rebuild message. Posting-file
-format v2 is unchanged: the low-level writer still accepts opaque keys, and
-callers supplying those keys must use the shared analyzer for text search.
+corpus manifests are rejected with an explicit rebuild message. The v4
+posting-file writer accepts opaque keys. Callers supplying those keys must use
+the shared analyzer for text search.
 
 Indexing, classic query text, Rhai/Rust loads, the disk corpus builder and Lucene
 term export share `engine::tokenizer`. Normalization occurs before segmentation;
@@ -352,10 +354,12 @@ is performed automatically.
 
 ## Auxiliary lists in web UI startup
 
-The web worker can prepare selected lists once, before the HTTP listener opens:
+The CLI parses the environment into `engine::corpus::AuxConfig`. On the query
+worker, `Corpus::open` prepares selected lists once before the HTTP listener opens.
+An example for a separately budgeted startup follows.
 
 ```sh
-SEARCH_ADDR=0.0.0.0:3000 \
+SEARCH_ADDR=127.0.0.1:3000 \
 SEARCH_AUX_TERMS=content:the,content:of \
 SEARCH_AUX_MEMORY_MIB=128 SEARCH_AUX_MIN_DF=0.5 \
 SEARCH_AUX_TIMEOUT_SECS=120 SEARCH_AUX_MAX_WORK=100000000 \
@@ -380,6 +384,6 @@ advertise an unprepared corpus. Normal difference handles unprepared exclusions.
 
 Immutable prepared arrays are shared across query-specific field catalogs using
 one application snapshot ID. Applications must generate a fresh ID for any index
-reload or live-document update; a mismatched ID is rejected. The web Corpus keeps
-its fields and ID immutable throughout service life. Lists are memory-only and
-are rebuilt on explicit startup, with preparation logs on HDD.
+reload or live-document update. A mismatched ID is rejected. The engine keeps
+its corpus fields and ID immutable for the lifetime of the snapshot. Lists are
+memory-only and are rebuilt on explicit startup. Preparation logs go to stderr.
