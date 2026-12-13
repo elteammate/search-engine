@@ -54,11 +54,15 @@ impl RankIndex {
     }
 }
 
+// Transpose only within a small tile at open time. The exact scan can then
+// accumulate independent scores together, preserving dimension order per dot.
+const LANES: usize = 8;
+
 pub struct DenseIndex {
     dims: usize,
     ids: Vec<u32>,
     terms: HashMap<Term, (f32, Vec<f32>)>,
-    docs: Vec<f32>,
+    docs: Vec<[f32; LANES]>,
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -124,21 +128,33 @@ impl DenseIndex {
                 return Err(invalid("invalid dense vocabulary"));
             }
         }
-        let mut docs = Vec::with_capacity(rows * dims);
-        for _ in 0..rows {
+        let mut ids = Vec::with_capacity(rows);
+        let mut docs = Vec::with_capacity(rows.div_ceil(LANES) * dims);
+        for doc in index.documents() {
             let row = floats(&mut input, dims)?;
             let norm = row.iter().map(|v| v * v).sum::<f32>();
-            if norm != 0. && (norm - 1.).abs() > 0.001 {
+            if row.iter().all(|&x| x == 0.) {
+                continue;
+            }
+            if (norm - 1.).abs() > 0.001 {
                 return Err(invalid("unnormalized dense row"));
             }
-            docs.extend(row);
+            let lane = ids.len() % LANES;
+            if lane == 0 {
+                docs.resize(docs.len() + dims, [0.; LANES]);
+            }
+            let start = docs.len() - dims;
+            for (tile, value) in docs[start..].iter_mut().zip(row) {
+                tile[lane] = value;
+            }
+            ids.push(doc.id);
         }
         if input.read(&mut [0])? != 0 {
             return Err(invalid("trailing dense data"));
         }
         Ok(Self {
             dims,
-            ids: index.documents().map(|d| d.id).collect(),
+            ids,
             terms,
             docs,
         })
@@ -186,16 +202,22 @@ impl DenseIndex {
         let Some(query) = self.encode(text)? else {
             return Ok(Vec::new());
         };
-        let mut hits: Vec<_> = self
+        let mut hits = Vec::with_capacity(self.ids.len());
+        for (ids, block) in self
             .ids
-            .iter()
+            .chunks(LANES)
             .zip(self.docs.chunks_exact(self.dims))
-            .filter(|(_, vec)| vec.iter().any(|&x| x != 0.))
-            .map(|(&id, vec)| DenseHit {
-                id,
-                cosine: vec.iter().zip(&query).map(|(x, y)| x * y).sum(),
-            })
-            .collect();
+        {
+            let mut dot = [-0.0; LANES];
+            for (&weight, tile) in query.iter().zip(block) {
+                for (score, &value) in dot.iter_mut().zip(tile) {
+                    *score += value * weight;
+                }
+            }
+            for (&id, cosine) in ids.iter().zip(dot) {
+                hits.push(DenseHit { id, cosine });
+            }
+        }
         super::keep_best(&mut hits, limit, |a, b| {
             b.cosine.total_cmp(&a.cosine).then_with(|| a.id.cmp(&b.id))
         });
