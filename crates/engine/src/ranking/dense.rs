@@ -196,8 +196,9 @@ impl DenseIndex {
                 cosine: vec.iter().zip(&query).map(|(x, y)| x * y).sum(),
             })
             .collect();
-        hits.sort_unstable_by(|a, b| b.cosine.total_cmp(&a.cosine).then_with(|| a.id.cmp(&b.id)));
-        hits.truncate(limit);
+        super::keep_best(&mut hits, limit, |a, b| {
+            b.cosine.total_cmp(&a.cosine).then_with(|| a.id.cmp(&b.id))
+        });
         Ok(hits)
     }
 }

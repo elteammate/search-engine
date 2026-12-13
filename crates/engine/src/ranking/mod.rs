@@ -25,6 +25,16 @@ use storage::{List, Posting};
 // Each matched query term occupies one bit per field in the L0 prediction cache.
 const MAX_WORDS: usize = u64::BITS as usize;
 
+// Selection and final order share a total comparator, including the ID tie
+// break. Score every candidate, but sort only the requested prefix.
+fn keep_best<T>(hits: &mut Vec<T>, limit: usize, order: impl Fn(&T, &T) -> std::cmp::Ordering) {
+    if hits.len() > limit {
+        hits.select_nth_unstable_by(limit, &order);
+        hits.truncate(limit);
+    }
+    hits.sort_unstable_by(order);
+}
+
 #[derive(Debug, Default, Clone, Copy, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum Order {
@@ -361,8 +371,10 @@ impl Query<'_> {
                 candidates.push((row, margins.predict(self, model, matches)));
             }
             matched = candidates.len();
-            candidates.sort_unstable_by(|&(i, a), &(j, b)| b.total_cmp(&a).then(i.cmp(&j)));
-            for (row, _) in candidates.into_iter().take(budget) {
+            keep_best(&mut candidates, budget, |&(i, a), &(j, b)| {
+                b.total_cmp(&a).then(i.cmp(&j))
+            });
+            for (row, _) in candidates {
                 admit(row);
             }
         } else {
@@ -381,8 +393,9 @@ impl Query<'_> {
             }
         }
         let admitted = hits.len();
-        hits.sort_unstable_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.id.cmp(&b.id)));
-        hits.truncate(config.limit);
+        keep_best(&mut hits, config.limit, |a, b| {
+            b.score.total_cmp(&a.score).then_with(|| a.id.cmp(&b.id))
+        });
         Ok(Ranked {
             matched,
             admitted,

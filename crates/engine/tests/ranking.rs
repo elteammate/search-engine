@@ -534,3 +534,20 @@ fn cached_gate_matches_independent_predictions_for_both_fields_and_slot_63() {
         assert_eq!(ids.len(), n);
     }
 }
+
+#[test]
+fn top_k_partition_keeps_the_lowest_ids_at_the_cut() {
+    let index =
+        RankIndex::build((1..=4096).rev().map(|i| doc(i, "", "same score")).collect()).unwrap();
+    let query = index.prepare("same").unwrap();
+    for limit in [1, 10, 99, 100, 1000] {
+        let hits = query
+            .rank(&Config {
+                limit,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(hits.admitted, 4096);
+        assert!(hits.hits.iter().map(|h| h.id).eq(1..=limit as u32));
+    }
+}
