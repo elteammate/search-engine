@@ -5,7 +5,7 @@ read-only mode. They contain complete JSON records grouped into seekable zstd
 frames. The Boolean posting files and v1 passage demo are separate. Keep the
 original store at its recorded path. The sidecar binds the path, v5 format,
 analyzer, count, file sizes and modification times of the manifest and document
-pair. This is a local identity check, not a cryptographic integrity guarantee.
+pair. This local identity check cannot detect all same-size changes.
 
 ## Pilot and resource decision
 
@@ -181,3 +181,45 @@ the underlying storage and use a fresh sidecar. Do not edit the original.
   separately for every field of every page. `--samples` checks actual tokens
   against independently read forward records. This samples source agreement
   rather than reanalyzing ten million pages.
+
+## Date coverage
+
+The source receipts are both labeled `20261001`. The last revision
+present on each page determines eligibility, even if its timestamp falls
+after that label. None of the 10,031,579 rows is undated. An inclusive
+upper bound of `2026-10-01` would exclude 460,741 English pages.
+
+| Wiki | Pages | Earliest stored edit day | Latest stored edit day | After 2026-10-01 |
+| --- | ---: | --- | --- | ---: |
+| English | 7,249,099 | 2008-06-15 | 2026-10-08 | 460,741 |
+| French | 2,782,480 | 2006-10-30 | 2026-10-01 | 0 |
+
+This check reads the v2 page headers and skips the variable-length titles.
+It prints the edition, row count, number of undated rows, date range and
+number of rows beyond the nominal date. Run it with `SNAP` set as above.
+
+```bash
+python3 scripts/article/measure.py --memory-mib 256 --cpu-seconds 120 python3 - "$SNAP" <<'PY'
+import collections, datetime, json, pathlib, sys
+sys.path.insert(0, "scripts/article")
+from collection import PAGE
+root = pathlib.Path(sys.argv[1])
+meta = json.loads((root/"manifest.json").read_text())
+assert meta["plan"]["version"] == 2 and not meta["plan"]["sample_per_decile"]
+days = {w:collections.Counter() for w in ("enwiki", "frwiki")}
+for run in meta["runs"]:
+    data = (root/"pages"/f"{run['number']:05}.bin").read_bytes()
+    assert data[:8] == b"ARTDOC02" and len(data) == run["pages_bytes"]
+    pos = 8
+    for _ in range(run["count"]):
+        _, _, wiki, day, _, _, length = PAGE.unpack_from(data, pos)
+        days[("enwiki", "frwiki")[wiki]][day] += 1
+        pos += PAGE.size + length
+    assert pos == len(data)
+assert sum(c.total() for c in days.values()) == meta["plan"]["documents"]
+for wiki, counts in days.items():
+    dates = [datetime.date.fromisoformat(str(key)) for key in counts if key]
+    print(wiki, counts.total(), counts[0], min(dates), max(dates),
+          sum(n for d, n in counts.items() if d > 20261001))
+PY
+```

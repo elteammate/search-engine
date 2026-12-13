@@ -138,7 +138,8 @@ publication, the date of an event in the text, or the live page's current
 edit. An absent timestamp participates without bounds and is excluded from
 a bounded search unless `include_missing_dates` is true. The builder rejects
 malformed times. No preference for recency is applied to unfiltered results.
-The date in a dump filename is not an upper bound. For example, the English
+The [date coverage audit](article-snapshot.md#date-coverage) shows why a
+dump filename cannot supply an upper bound. For example, the English
 Marie Curie record in the `20261001` source has a stored edit on 2026-10-05.
 
 `phrase` and `exclude_phrase` operate on consecutive analyzed tokens, so
@@ -262,7 +263,7 @@ model. All field evidence is from the candidate itself.
   [addendum](../experiments/article-v2/protocol.md#weighting-addendum-before-the-first-article-fit)
   records why this comparison was added after the training pool audit.
   An unlabeled alternative can be relevant. This is a noisy preference
-  experiment, with a separate navigation-only ablation, not binary human
+  experiment with a separate navigation-only ablation. There are no human
   article judgments. The evaluation retains misses and empty pools.
 - Compare (depth, iterations) of (4,64), (6,160), (7,256) with learning rate
   .09, L2 penalty 3, 64 borders, no bootstrap, no random strength, seed
