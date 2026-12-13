@@ -1,0 +1,72 @@
+{
+  "panel": "67fed277b08c85431a1ecc66b15a0ce229e39c85e793afffe64e6ec8344b9f8c",
+  "order": [
+    "single",
+    "mask",
+    "mask",
+    "single"
+  ],
+  "binary_sha256": {
+    "single": "84f71e09daea6d43313b8b2741bda3bbb92102c9b11840b27e7b7cb8dd3d7c6f",
+    "mask": "c1125e499b042d52ba330f09103cd0f6ef6e66871c7be5c47799a2da2c989377"
+  },
+  "usages": [
+    {
+      "name": "bounds-a-0",
+      "wall_s": 77.25613696995424,
+      "cpu_s": 77.234318,
+      "max_rss_kib": 2063640,
+      "result_hash": "ec202e33eb39abec7017defebaf89c4e883d95ac27fe5f1dcb1ef92fdaba24be"
+    },
+    {
+      "name": "bounds-b-1",
+      "wall_s": 54.583772365993354,
+      "cpu_s": 54.569145,
+      "max_rss_kib": 2064256,
+      "result_hash": "ec202e33eb39abec7017defebaf89c4e883d95ac27fe5f1dcb1ef92fdaba24be"
+    },
+    {
+      "name": "bounds-b-2",
+      "wall_s": 54.597692137002014,
+      "cpu_s": 54.586605,
+      "max_rss_kib": 2064496,
+      "result_hash": "ec202e33eb39abec7017defebaf89c4e883d95ac27fe5f1dcb1ef92fdaba24be"
+    },
+    {
+      "name": "bounds-a-3",
+      "wall_s": 73.69212988595245,
+      "cpu_s": 73.67311099999999,
+      "max_rss_kib": 2064848,
+      "result_hash": "ec202e33eb39abec7017defebaf89c4e883d95ac27fe5f1dcb1ef92fdaba24be"
+    }
+  ],
+  "admitted": 595554377,
+  "pruned": 559322247,
+  "same_admissions_hashes": true,
+  "paired": {
+    "queries": 96,
+    "warm_repeats": [
+      2,
+      2
+    ],
+    "identical": true,
+    "p50_ms": {
+      "before": 324.7050915,
+      "after": 228.41524649999997,
+      "delta": -96.28984500000001,
+      "diff_ci95": [
+        -134.47998300000003,
+        -64.08670949999998
+      ]
+    },
+    "p95_ms": {
+      "before": 785.469473,
+      "after": 524.353692,
+      "delta": -261.11578099999997,
+      "diff_ci95": [
+        -327.0275244999999,
+        -155.38444049999998
+      ]
+    }
+  }
+}

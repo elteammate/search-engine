@@ -153,15 +153,27 @@ signal can miss late occurrences. It is never used as exact phrase evidence.
 All ties use smaller original document ID. The shared page directory rejects
 duplicate (wiki, page ID) identities.
 
-[The traversal](../crates/engine/src/article/search.rs) accumulates scores
-for at most 256 rows at a time, in query order, with bit masks for touched
-rows and matched terms. All relevant postings are still traversed. Minimum
-match gates entry to the ranking heap. Individual term contributions are
-accumulated before admission, so reducing admitted counts does not imply
-a proportional reduction in compute. The heap normally tracks only the
-best K rows. For L2 only their coordinates survive replacement. When a
-forward predicate is required the feature step seeks the confirmed rows
-in ID order using the run checkpoints.
+[The traversal](../crates/engine/src/article/search.rs) decodes coordinates
+in blocks of at most 256 rows with bit masks for touched rows and matched
+terms. All relevant postings are still traversed. Minimum match gates
+admission. The API's `scored` counter counts admissions after the quorum
+and lossless filter checks, including rows that subsequently lose on an
+upper bound. The `pruned` counter counts those rows. Lower admission count
+alone cannot establish a latency improvement.
+
+For a page without query hits in the title, each present word contributes
+at most 2.2 times its IDF. Assign the maximum possible body bonus of each
+adjacent pair (half the smaller IDF) to its rarer member. Every pair that
+could contribute requires that member, even for repeated words. Summing
+over matched words can thus overestimate the score, never underestimate it
+in exact arithmetic. Three tables of 256 entries hold these sums by byte of
+the 24-bit match mask. Add a relative rounding cushion of 1e−10 and skip
+only when the bound is strictly below the Kth score. Compute survivors in
+query order. Ties still use document ID. The heap normally tracks only the
+best K rows. For L2 only their coordinates survive replacement.
+Pending exact checks disable pruning because the cutoff could be ineligible.
+With a forward predicate the feature step seeks the confirmed rows in ID
+order using the run checkpoints.
 
 ## Model inputs and fitting
 

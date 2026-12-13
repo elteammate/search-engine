@@ -93,7 +93,10 @@ pub struct Hit {
 pub struct Stats {
     pub minimum_match: usize,
     pub postings: u64,
+    /// Number admitted by the quorum and lossless filter prechecks.
     pub scored: u32,
+    /// Admitted rows whose score upper bound lost to the current Kth.
+    pub pruned: u32,
     pub forward_checked: u32,
     pub lookup_ms: f64,
     pub scoring_ms: f64,
@@ -289,6 +292,45 @@ impl Pool {
     }
 }
 
+/// A title-free page gets at most 2.2 * idf from each BM25 term.
+/// Give each potential early body bonus to one of its required words.
+/// The sum stays an upper bound even for repeated pairs. Use one table
+/// per mask byte to keep lookup constant-time without a 2^24 allocation.
+struct BodyBounds([[f64; 256]; MAX_WORDS / 8]);
+
+impl BodyBounds {
+    fn new(q: &Query, pairs: &[(u32, usize, usize, f64)]) -> Self {
+        let mut weights = [0.; MAX_WORDS];
+        for (i, word) in q.words.iter().enumerate() {
+            weights[i] = 2.2 * word.idf;
+        }
+        for &(_, i, j, weight) in pairs {
+            let rarer = if q.words[i].idf > q.words[j].idf {
+                i
+            } else {
+                j
+            };
+            weights[rarer] += 0.5 * weight;
+        }
+        let mut table = [[0.; 256]; MAX_WORDS / 8];
+        for (block, values) in table.iter_mut().enumerate() {
+            let count = q.words.len().saturating_sub(block * 8).min(8);
+            for mask in 1usize..(1 << count) {
+                let i = block * 8 + mask.trailing_zeros() as usize;
+                values[mask] = weights[i] + values[mask & (mask - 1)];
+            }
+        }
+        Self(table)
+    }
+
+    #[inline]
+    fn upper(&self, mask: u32) -> f64 {
+        let [a, b, c, _] = mask.to_le_bytes();
+        // Allow for different addition order. Keep ties for exact scoring.
+        (self.0[0][a as usize] + self.0[1][b as usize] + self.0[2][c as usize]) * (1. + 1e-10)
+    }
+}
+
 impl ArticleIndex {
     pub(super) fn collect(
         &self,
@@ -307,7 +349,6 @@ impl ArticleIndex {
         })?;
         let mut checks = filter.cursors(&required);
         let mut cursors: Vec<_> = q.words.iter().map(|w| w.list.cursor()).collect();
-        let save = results.retained.is_some();
         // Accumulate one small range at a time. Each list advances linearly.
         // The mask avoids probing all the words for every matching article,
         // while visiting touched rows in order keeps the filter cursors monotone.
@@ -337,7 +378,8 @@ impl ArticleIndex {
             Vec::new()
         };
         let mut coords = vec![Coordinates::default(); n * ROWS];
-        let mut scores = [0.; ROWS];
+        let bounds = BodyBounds::new(q, &pairs);
+        let mut title_hits = [false; ROWS];
         let mut masks = [0u32; ROWS];
         loop {
             let start = *heads.iter().min().unwrap();
@@ -347,20 +389,13 @@ impl ArticleIndex {
             let end = start + ROWS as u64;
             let mut touched = [0u64; ROWS / 64];
             for (i, c) in cursors.iter_mut().enumerate() {
-                let word = &q.words[i];
                 let mut row = heads[i];
                 while row < end {
-                    let p = self
-                        .pages
-                        .get(row as usize - 1)
-                        .ok_or_else(|| invalid("row beyond page count"))?;
                     let offset = (row - start) as usize;
                     touched[offset / 64] |= 1 << (offset % 64);
                     masks[offset] |= 1 << i;
-                    scores[offset] += word.idf * contribution(q.avg, p, c.hit, request.ranking);
-                    if save || !pairs.is_empty() {
-                        coords[offset * n + i] = c.hit;
-                    }
+                    title_hits[offset] |= c.hit.title.tf != 0;
+                    coords[offset * n + i] = c.hit;
                     row = if c.next()? {
                         u64::from(c.row)
                     } else {
@@ -375,10 +410,14 @@ impl ArticleIndex {
                     touched &= touched - 1;
                     let row = (start as usize + offset) as u32;
                     let mask = std::mem::take(&mut masks[offset]);
+                    let in_title = std::mem::take(&mut title_hits[offset]);
                     let matched = mask.count_ones();
-                    let mut value = std::mem::take(&mut scores[offset]);
+                    let p = self
+                        .pages
+                        .get(row as usize - 1)
+                        .ok_or_else(|| invalid("row beyond page count"))?;
                     if (matched as usize) < request.minimum_match
-                        || !filter.meta(&self.pages[row as usize - 1])
+                        || !filter.meta(p)
                         || !filter.possible(row, &mut checks)?
                     {
                         continue;
@@ -386,6 +425,23 @@ impl ArticleIndex {
                     stats.scored += 1;
                     if !stats.match_counts.is_empty() {
                         stats.match_counts[matched as usize] += 1;
+                    }
+                    // With pending forward predicates the best heap stays
+                    // empty. A rejected article cannot establish a cutoff.
+                    if !in_title
+                        && results.best.len() == results.limit
+                        && bounds.upper(mask) < results.best.peek().unwrap().0.value
+                    {
+                        stats.pruned += 1;
+                        continue;
+                    }
+                    let mut value = 0.;
+                    let mut remaining = mask;
+                    while remaining != 0 {
+                        let i = remaining.trailing_zeros() as usize;
+                        remaining &= remaining - 1;
+                        value += q.words[i].idf
+                            * contribution(q.avg, p, coords[offset * n + i], request.ranking);
                     }
                     let mut title = 0.;
                     let mut body = 0.;

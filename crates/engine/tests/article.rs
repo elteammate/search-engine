@@ -565,3 +565,41 @@ fn article_l2_respects_fixed_pool_filter_order_and_diagnostic_separation() {
     fs::write(folder.join("quorum.json"), rank.to_string()).unwrap();
     assert!(ArticleModel::open(&folder).is_err());
 }
+
+#[test]
+fn full_mask_bound_preserves_top_k_admissions_and_all_ties() {
+    // A never-matching exclusion forces exact-predicate collection, which
+    // keeps every admitted article until the forward check. This is a
+    // pruning-free control for sparse, repeated and maximum-length queries.
+    let root = Fixture::new("bounds");
+    let words: Vec<_> = (0..24).map(|n| format!("q{n}")).collect();
+    let all = words.join(" ");
+    let original = root.index((1..=1000).map(|i| {
+        let title = if i <= 15 { &all[..] } else { "other" };
+        let body = match i % 8 {
+            0 => "q0 q0 q8 q16 q23",
+            1 => "q16 q8",
+            2 if i < 150 => &all,
+            _ => "q0",
+        };
+        record(i * 2, "frwiki", u64::from(i), title, body, None)
+    }));
+    let dest = root.0.join("snapshot");
+    build(&original, &dest, &options()).unwrap();
+    let idx = ArticleIndex::open(&dest).unwrap();
+    for text in [&all[..], "q0 q0 q8 q8 q16 q23", "q0 unknown q23 q23"] {
+        for ranking in ["bm25", "fields", "early"] {
+            let mut req = query(json!({"query":text,"limit":10,"ranking":ranking}));
+            let bounded = idx.search(&req).unwrap();
+            req.filters.exclude_phrase = Some("neverpresent".into());
+            let control = idx.search(&req).unwrap();
+            assert_eq!(bounded.stats.scored, control.stats.scored);
+            assert_eq!(control.stats.pruned, 0);
+            assert!(bounded.stats.pruned > 0);
+            assert_eq!(
+                serde_json::to_value(bounded.hits).unwrap(),
+                serde_json::to_value(control.hits).unwrap()
+            );
+        }
+    }
+}
