@@ -7,7 +7,8 @@ import sys
 from tempfile import TemporaryDirectory
 import unittest
 
-sys.path.insert(0, str(Path(__file__).parent / "article"))
+sys.path[:0] = [str(Path(__file__).parent), str(Path(__file__).parent / "article")]
+from audit_article_sources import audit_link, audit_passage
 from check_scores import scores
 from collection import canonical, digest
 from entities import describe, questions
@@ -18,6 +19,34 @@ from replay import panel
 
 
 class Evidence(unittest.TestCase):
+    def test_link_markers_identify_the_recorded_occurrence(self):
+        link = "[[café|Coffee house]]"
+        text = link+"<ref>"+link+"</ref>{{box|"+link+"}}"
+        metadata = dict(source_wiki="frwiki", revision_id=45, source_page_id=1)
+        source = dict(text=text, metadata=metadata)
+        target = dict(title="Café", metadata=dict(metadata, source_page_id=2))
+        ref = dict(revision=45, evidence=digest(link))
+        task = dict(lang="fr", parent_id=2, target="Café", query="Coffee house", evidence=ref)
+        for i, start in enumerate((0, text.index(link, 1), text.rindex(link))):
+            ref.update(start=start, end=start+len(link))
+            self.assertEqual(audit_link(task, source, target), i == 0)
+        ref["revision"] += 1
+        with self.assertRaises(ValueError):
+            audit_link(task, source, target)
+
+    def test_passage_recheck_requires_original_grade_and_exact_offset(self):
+        text = "A whole sequence of words from the original positive passage is required"
+        task = dict(lang="en", qid="q", gold=[1])
+        page = dict(title="Test", text="[[Prefix]] "+text,
+                    metadata=dict(source_wiki="enwiki", revision_id=4, source_page_id=5))
+        inputs = {"5#3": ("Test", text)}, {"q": {"5#3"}}
+        ref = dict(passage_id="5#3", id=1, revision=4, text_hash=digest(text), normalized_offset=7)
+        audit_passage(task, ref, page, inputs)
+        with self.assertRaises(ValueError):
+            audit_passage(task, dict(ref, normalized_offset=6), page, inputs)
+        with self.assertRaises(ValueError):
+            audit_passage(task, ref, page, (inputs[0], {"q": set()}))
+
     def test_rust_recount_includes_misses_and_rejects_duplicates(self):
         gold = [2, 11, 51]
         values = scores(list(range(1, 51)), gold)

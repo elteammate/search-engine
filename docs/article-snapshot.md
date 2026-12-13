@@ -59,6 +59,14 @@ The source inventory agreed before and after. This compares inode, byte
 size and nanosecond mtime, plus SHA-256 for files up to 1 MiB. It does
 not hash every byte of the original dump or inverted files.
 
+The [source audit](../experiments/article-v2/source-audit.json) also
+recounted `curie` from the public `analyze` command on the two Marie
+Curie biographies. The title contained the word once at token 1 in
+each edition. The 17,341-token English body had 486 occurrences, starting
+at offsets 19, 45 and 48. The 12,232-token French body had 308, starting
+at 6, 8 and 12. All counts and stored coordinates matched `article coords`.
+These offsets are zero-based and count analyzed wikitext tokens.
+
 I repeated the entire [deep check](../experiments/article-v2/final-check.json)
 with the optimized reader. It decoded all 4,116,471,962 postings and
 checked the same 768 sampled term records in 249.68 seconds, with exactly

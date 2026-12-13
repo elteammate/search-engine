@@ -27,7 +27,8 @@ for each language, 2019-02-01 for English and 2022-03-01 for French.
 | EN dev | 799 | 2,326 | 2,097 | 2,096 | 416 | 276 |
 | FR dev | 343 | 731 | 707 | 698 | 295 | 210 |
 
-The public dev questions supply this round's untouched topical test.
+The public dev questions supply this round's topical test. They were
+held out of fitting and model selection.
 Across them 891 query/page pairs contain **both** positive and negative
 passages. Only surviving positives give page credit. A passage found
 in raw text alone can sit inside a comment or template and never counts.
@@ -51,6 +52,26 @@ links before validation, ambiguity filtering and sampling.
 | Train | 12,079 | 5,581 | 5,578 | 713 | 504 | 1,402 | 1,411 | 15,189 |
 | Validation | 2,603 | 1,212 | 1,191 | 139 | 109 | 291 | 280 | 3,222 |
 | Test | 2,748 | 1,203 | 1,229 | 187 | 172 | 354 | 288 | 3,433 |
+
+### Source spot checks
+
+After freezing the model, I [rechecked](../scripts/audit_article_sources.py)
+a validation sample selected by the hash of `validation-origin-check-v1`
+and each query UID. No system scores entered the sample. Across
+[319 original records](../experiments/article-v2/source-audit.json), all
+128 sampled links matched their exact source revisions, offsets, literal
+text, target titles and page IDs. For 32 topical questions per language,
+the first surviving passage by ID still had its original positive grade.
+Its full normalized text occurred at the recorded offset of the expected
+revision. The same markup cleaner was used for this check.
+
+To estimate one source of navigation noise, I inserted a unique marker
+inside the selected label in memory and checked whether it survived
+markup cleanup. Only 38 of 64 English and 47 of 64 French markers survived.
+Templates, tables and references can hide the occurrence or contain a link
+that a renderer would actually display. This test measures the behavior of
+the cleanup heuristic. It does not measure actual visibility or human intent.
+I kept the original panel and scores unchanged.
 
 ### Cross-edition check
 
@@ -117,6 +138,8 @@ publication, the date of an event in the text, or the live page's current
 edit. An absent timestamp participates without bounds and is excluded from
 a bounded search unless `include_missing_dates` is true. The builder rejects
 malformed times. No preference for recency is applied to unfiltered results.
+The date in a dump filename is not an upper bound. For example, the English
+Marie Curie record in the `20261001` source has a stored edit on 2026-10-05.
 
 `phrase` and `exclude_phrase` operate on consecutive analyzed tokens, so
 case is ignored and punctuation follows the tokenizer. No stemming or accent
