@@ -97,3 +97,31 @@ bias or multiple testing. Summarize latency using p50/p95 on a fixed,
 interleaved bilingual training-question panel, separately from quality.
 Include cache and timing boundaries, repeated passes, engine phases and
 paired uncertainty. No host cache flushing or changes to machine settings.
+
+## Weighting addendum before the first article fit
+
+The original train pools contain 8,565 active aliases, 2,810 active
+title queries and just 741 active topical queries. Under per-query mass
+of 1, .25 and .20 respectively, topical questions receive 1.57% of total
+pair weight. The primary selection metric gives them 50% of the score.
+I recorded this additional comparison after collecting the training
+counts and seeing lexical validation controls, before fitting any full
+article model or running any test system.
+
+Compare two weighting schemes on the same explicit pairs and feature
+matrices. The original scheme assigns each active query the above mass.
+The second divides each query's mass by the number of active questions
+in its language and task cell, so each language contributes equally and
+each topical cell receives one fifth the weight of its corresponding
+alias cell. Both normalize pair weights to mean one. This reduces the
+influence of the abundant sampled links. It also increases sensitivity
+to errors in the passage proxy.
+
+For both schemes try the same three depth and iteration settings
+(4/64, 6/160, 7/256) and the same five mixtures. Compare all 30 trials
+and the lexical baseline using the original validation objective.
+Prefer the baseline on ties, then the original per-query scheme, then
+the first trial. Apply the winning weighting scheme to all ablations,
+recomputing cell counts when subsetting. Measure the effect of weighting
+alone at the selected depth and mixture using the already fitted
+opposite scheme. Do not tune on ablations or test results.
