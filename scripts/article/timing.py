@@ -9,7 +9,7 @@ from statistics import median
 from replay import percentile
 
 
-def read(paths):
+def read(paths, metric="total_ms"):
     times, outputs = defaultdict(list), {}
     for path in paths:
         for line in path.read_text().splitlines():
@@ -18,19 +18,21 @@ def read(paths):
             if outputs.setdefault(key, row["hash"]) != row["hash"]:
                 raise ValueError("nondeterministic top K")
             if row["repeat"] > 0:
-                times[key].append(row["total_ms"])
+                times[key].append(row[metric])
     if times.keys() != outputs.keys() or len(set(map(len, times.values()))) != 1:
         raise ValueError("incomplete measured rounds")
     return {k: median(v) for k, v in times.items()}, outputs, len(next(iter(times.values())))
 
 
-def compare(before, after, same=True):
-    a, ids, n = read(before)
-    b, actual, m = read(after)
+def compare(before, after, same=True, metric="total_ms"):
+    a, ids, n = read(before, metric)
+    b, actual, m = read(after, metric)
     if a.keys() != b.keys() or (same and ids != actual):
         raise ValueError("unpaired questions or changed result IDs/scores")
     keys = sorted(a)
     out = dict(queries=len(keys), warm_repeats=[n, m], identical=ids == actual)
+    if metric != "total_ms":
+        out["metric"] = metric
     for q in (50, 95):
         rng = random.Random(4123)
 
@@ -52,8 +54,10 @@ def main():
     parser.add_argument("--before", nargs="+", type=Path, required=True)
     parser.add_argument("--after", nargs="+", type=Path, required=True)
     parser.add_argument("--allow-ranking-change", action="store_true")
+    parser.add_argument("--metric", default="total_ms",
+                        choices=("total_ms", "lookup_ms", "scoring_ms", "forward_ms", "features_ms"))
     args = parser.parse_args()
-    print(json.dumps(compare(args.before, args.after, not args.allow_ranking_change), indent=2))
+    print(json.dumps(compare(args.before, args.after, not args.allow_ranking_change, args.metric), indent=2))
 
 
 if __name__ == "__main__":

@@ -33,6 +33,7 @@ impl Field {
         }
     }
 
+    #[inline(always)]
     fn decode(tf: u32, input: &mut &[u8]) -> io::Result<Self> {
         let mut field = Self {
             tf,
@@ -99,6 +100,7 @@ impl Coordinates {
         self.body.encode(out);
     }
 
+    #[inline(always)]
     pub(super) fn decode(input: &mut &[u8]) -> io::Result<Self> {
         let code = take(input)?;
         if code == 0 {

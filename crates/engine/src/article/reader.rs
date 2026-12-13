@@ -1,7 +1,7 @@
 use super::{Coordinates, coordinate, format::*, invalid};
 use std::{
     fs::File,
-    io::{self, Read},
+    io::{self, BufReader, Read},
     os::unix::fs::FileExt,
 };
 
@@ -9,6 +9,18 @@ pub(super) struct Part {
     pub meta: Segment,
     pub file: File,
     pub lexicon: fst::Map<Vec<u8>>,
+}
+
+// A per-request position over the shared segment. A File clone would still
+// share the OS file offset. Keep the large payload in just its final Vec.
+struct At<'a>(&'a File, u64);
+
+impl Read for At<'_> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.0.read_at(buf, self.1)?;
+        self.1 += n as u64;
+        Ok(n)
+    }
 }
 
 /// One immutable, combined list. The run boundary table on frequent terms
@@ -87,9 +99,10 @@ impl PostingList {
         if size + 12 <= n {
             list.load(&mut &first[12..12 + size], rows)?;
         } else {
-            let mut tail = vec![0; size + 12 - n];
-            part.file.read_exact_at(&mut tail, offset + n as u64)?;
-            list.load(&mut first[12..n].chain(&tail[..]), rows)?;
+            // Some skip tables extend beyond the initial buffer. Read
+            // those small integers through a buffer and stream the body.
+            let tail = BufReader::new(At(&part.file, offset + n as u64));
+            list.load(&mut first[12..n].chain(tail), rows)?;
         }
         Ok(list)
     }
@@ -122,6 +135,7 @@ impl Cursor<'_> {
         })
     }
 
+    #[inline(always)]
     pub fn next(&mut self) -> io::Result<bool> {
         if self.count == self.list.df {
             if !self.data.is_empty() {
@@ -171,6 +185,64 @@ impl Cursor<'_> {
         {
             return Err(invalid("skip entry does not match stream"));
         }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{fs, io::Seek};
+
+    #[test]
+    fn positional_lookup_across_a_split_skip_table_and_large_payload() -> io::Result<()> {
+        // 12 + 341*12 > 4096. A skip triple straddles the initial
+        // buffer. The payload is larger than the reader buffer.
+        const RUNS: u32 = 491;
+        const DF: u32 = 20 * RUNS;
+        let mut bytes = POST.to_vec();
+        for n in [3 * DF + 12 * RUNS, DF, RUNS] {
+            bytes.extend(n.to_le_bytes());
+        }
+        for r in 1..=RUNS {
+            for n in [20 * r, 20 * r, 60 * r] {
+                bytes.extend(n.to_le_bytes());
+            }
+        }
+        for _ in 0..DF {
+            bytes.extend([1, 2, 7]); // delta 1, body tf 1, position 7
+        }
+        let path = std::env::temp_dir().join(format!("article-tail-{}", std::process::id()));
+        let file = File::options()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(&path)?;
+        fs::remove_file(path)?;
+        file.write_all_at(&bytes, 0)?;
+        let mut part = Part {
+            meta: Segment {
+                number: 0,
+                first: "x".into(),
+                last: "x".into(),
+                terms: 1,
+                postings: u64::from(DF),
+                data_bytes: bytes.len() as u64,
+                fst_bytes: 0,
+            },
+            file,
+            lexicon: fst::Map::from_iter([("x", 8)]).unwrap(),
+        };
+        let data = PostingList::at(&part, 8, DF)?;
+        let mut cur = data.cursor();
+        assert!(cur.seek(DF)?);
+        assert_eq!(cur.row, DF);
+        assert_eq!(cur.hit.body.positions(), [7]);
+        cur.check_skip()?;
+        assert!(!cur.next()?);
+        assert_eq!(part.file.stream_position()?, 0);
+        part.file.set_len(bytes.len() as u64 - 1)?;
+        assert!(PostingList::at(&part, 8, DF).is_err());
         Ok(())
     }
 }
