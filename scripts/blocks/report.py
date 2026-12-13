@@ -76,9 +76,12 @@ def slices(panel, rows, n):
 def summarize(snapshot, proof, warm):
     ref, trace = read(proof)
     stamp, samples = read(warm)
-    check(ref["mode"] == "proof" and not ref["tuning"] and stamp["mode"] == "warm",
+    check(ref["mode"] == "proof" and not ref["tuning"] and stamp["mode"] in ("warm", "loopback"),
           "wrong measurement inputs")
-    for key in ("reference", "candidate", "directory", "manifest"):
+    keys = ["directory", "manifest"]
+    if stamp["mode"] == "warm":
+        keys.extend(["reference", "candidate"])
+    for key in keys:
         check(ref[key] == stamp[key], f"unpaired {key}")
     from retrieve import checksum
     check(checksum(snapshot/"manifest.json") == stamp["manifest"], "different snapshot")

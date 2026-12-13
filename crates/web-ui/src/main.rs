@@ -203,18 +203,29 @@ async fn run_export(
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().collect();
     if args.get(1).map(String::as_str) == Some("--articles") {
-        let (snapshot, model) = match args.as_slice() {
-            [_, _, dir] => (dir, None),
-            [_, _, dir, flag, path] if flag == "--model" => (dir, Some(path.as_str())),
-            _ => return Err("usage: web-ui --articles SNAPSHOT [--model DIR]".into()),
-        };
+        const USAGE: &str = "usage: web-ui --articles SNAPSHOT [--model DIR] [--blocks FILE]";
+        let snapshot = args.get(2).ok_or(USAGE)?;
+        let (mut model, mut blocks) = (None, None);
+        for pair in args[3..].chunks(2) {
+            match pair {
+                [flag, path] if flag == "--model" && model.is_none() => model = Some(path.as_str()),
+                [flag, path] if flag == "--blocks" && blocks.is_none() => {
+                    blocks = Some(path.as_str())
+                }
+                _ => return Err(USAGE.into()),
+            }
+        }
         let addr: std::net::SocketAddr = std::env::var("SEARCH_ADDR")
             .unwrap_or_else(|_| "127.0.0.1:3000".into())
             .parse()?;
         if !addr.ip().is_loopback() {
             return Err("article search requires a loopback address".into());
         }
-        return serve(articles::router(snapshot, model)?, &addr.to_string()).await;
+        return serve(
+            articles::router(snapshot, model, blocks)?,
+            &addr.to_string(),
+        )
+        .await;
     }
     if args.get(1).map(String::as_str) == Some("--rank-demo") {
         let [_, _, dir] = args.as_slice() else {

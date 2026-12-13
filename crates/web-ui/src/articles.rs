@@ -75,12 +75,19 @@ async fn source(State(app): State<App>, Path(id): Path<u32>) -> Result<Response,
         .into_response())
 }
 
-pub fn router(dir: &str, model: Option<&str>) -> io::Result<Router> {
-    let index = Arc::new(ArticleIndex::open(FilePath::new(dir))?);
+pub fn router(dir: &str, model: Option<&str>, blocks: Option<&str>) -> io::Result<Router> {
+    let mut index = ArticleIndex::open(FilePath::new(dir))?;
     let model = model
         .map(|path| ArticleModel::open(FilePath::new(path)).map(Arc::new))
         .transpose()?;
-    let info = json!({"index":index.info(),"model_budget":model.as_ref().map(|m|m.budget())});
+    let mut info = json!({"index":index.info(),"model_budget":model.as_ref().map(|m|m.budget())});
+    if let Some(file) = blocks {
+        match index.enable_blocks(FilePath::new(file)) {
+            Ok(directory) => info["blocks"] = json!(directory),
+            Err(e) => eprintln!("block directory unavailable, scanning full lists: {e}"),
+        }
+    }
+    let index = Arc::new(index);
     Ok(Router::new()
         .route(
             "/",
