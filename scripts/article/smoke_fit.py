@@ -78,6 +78,15 @@ def fixture(web, binary, root):
     else:
         raise AssertionError("test ran without a freeze")
     fit.save(frozen, build_freeze(binary, snap, panels, work, model))
+    (panels/"links.jsonl").write_text("modified\n")
+    try:
+        run(args)
+    except ValueError as error:
+        check("source evidence changed" in str(error), "wrong guard failed")
+    else:
+        raise AssertionError("test ran with changed evidence")
+    check(not (output/"test").exists(), "test pool opened prematurely")
+    (panels/"links.jsonl").write_text("")
     for mode in ("pool", "bm25", "fields", "half", "adaptive", "learned"):
         args.mode = mode
         args.model = model if mode in ("adaptive", "learned") else None

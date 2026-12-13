@@ -65,6 +65,8 @@ class Outputs:
         docs = record.get("hits", record.get("candidates"))
         check(len(docs) <= K and len({c["id"] for c in docs}) == len(docs), "duplicate pages")
         check(len({(c["wiki"], c["source_page_id"]) for c in docs}) == len(docs), "duplicate source")
+        check(all((-a["score"], a["id"]) < (-b["score"], b["id"])
+                  for a, b in zip(docs, docs[1:])), "score or tie order changed")
         skip = set(task.get("avoid", [])) | {task.get("other_wiki")}
         for j, d in enumerate(docs):
             self.ids[i, j] = d["id"]
@@ -110,15 +112,22 @@ class Pools(Outputs):
         self.q = np.zeros((n, len(self.schema["quorum"])), dtype=np.float32)
         self.probes = []
         self.hist = np.zeros((n, 25), dtype=np.int32)
+        coverage = self.names.index("coverage_words")
         for i, (t, record) in enumerate(results(output, split, "pool", tasks)):
             self.record(i, t, record)
             self.q[i] = record["query_features"]
             self.probes.append(record["probe_counts"])
             freq = record["stats"]["match_counts"]
             check(sum(freq) == self.scored[i], "incorrect admission totals")
+            nwords = len(record["terms"])
+            check(nwords == self.q[i, 0] == len(freq)-1 and freq[0] == 0, "quorum schema mismatch")
+            targets = dict(zip(t["gold"], record["probe_counts"], strict=True))
+            check(all(0 <= v <= nwords for v in targets.values()), "target coverage outside range")
             self.hist[i, :len(freq)] = freq
             for j, d in enumerate(record["candidates"]):
                 self.x[i, j] = d["features"]
+                if d["id"] in targets:
+                    check(self.x[i, j, coverage] == targets[d["id"]], "probe disagrees with scored row")
         check(np.all(np.isfinite(self.x)) and np.all(np.isfinite(self.q)), "non-finite features")
         self.valid = self.ids != 0
         self.weights = primary_weights(self.tasks)

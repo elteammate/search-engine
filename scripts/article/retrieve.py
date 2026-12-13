@@ -23,9 +23,17 @@ def model_files(model):
     return {name: checksum(model / name) for name in ("ranker.json", "quorum.json", "config.json")}
 
 
+def verify_sources(frozen, panels):
+    for name, expected in frozen["evidence"].items():
+        check(checksum(panels / name) == expected, f"source evidence changed {name}")
+    for name, expected in frozen["files"].items():
+        check(checksum(Path(name)) == expected, f"code/input change since freeze {name}")
+
+
 def freeze_guard(args, split_hash):
     if args.split == "test":
         frozen = json.loads(args.freeze.read_text())
+        verify_sources(frozen, args.panels)
         check(frozen["splits"]["test"]["sha256"] == split_hash, "test split changed")
         check(frozen["retrieval_binary"] == checksum(args.binary), "unfrozen test binary")
         check(frozen["manifest"] == checksum(args.snapshot / "manifest.json"), "snapshot changed")

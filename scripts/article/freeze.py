@@ -10,7 +10,7 @@ import numpy
 
 from collection import check
 from fit import ABLATIONS, SETTINGS, save
-from retrieve import checksum, model_files
+from retrieve import checksum, model_files, verify_sources
 
 
 def artifacts(work):
@@ -55,10 +55,7 @@ def validate(path, work, panels):
     frozen = json.loads(path.read_text())
     check(frozen["predictors"] == artifacts(work), "predictors changed after freeze")
     check(frozen["splits"] == json.loads((panels/"splits.json").read_text()), "split change")
-    for p, expected in frozen["evidence"].items():
-        check(checksum(panels / p) == expected, f"source evidence changed {p}")
-    for p, expected in frozen["files"].items():
-        check(checksum(Path(p)) == expected, f"code/input change since freeze {p}")
+    verify_sources(frozen, panels)
     return frozen
 
 
