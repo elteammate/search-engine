@@ -182,27 +182,87 @@ def evidence(gate, val, chosen, fired, raw, minima, adaptive):
     return out
 
 
-def run(root, binary, out):
+def check_rejections(gate, val, cases, adaptive):
+    """Separate gate exclusion from top-50 truncation at the same lexical scores.
+
+    The matched-count control uses hindsight about a particular target.
+    It is a diagnostic, never a candidate admission policy.
+    """
+    probes = set()
+    for r in cases:
+        i, m, k = r["row"], r["matched"], r["minimum"]
+        require(0 < m < k, "expected a rejection with positive overlap")
+        probes.update((i, n) for n in (1, m, k-1, k))
+    requests = [dict(query=val.tasks[i]["query"], minimum_match=n, ranking="early", limit=50)
+                for i, n in sorted(probes)]
+    payload = "".join(json.dumps(req)+"\n" for req in requests)
+    output = subprocess.check_output([gate.binary, "search", gate.root/"articles-v2"],
+                                     text=True, input=payload)
+    pools = {}
+    for (i, n), line in zip(sorted(probes), output.splitlines(), strict=True):
+        resp = json.loads(line)
+        stats, hits = resp["stats"], resp["hits"]
+        work = int(val.hist[i, n:].sum())
+        require(stats["minimum_match"] == n and stats["scored"] == work
+                and len(hits) == min(work, 50), "unexpected fixed-minimum work or pool size")
+        order = [h["id"] for h in hits]
+        if n == 1:
+            require(order == val.ids[i, val.valid[i]].tolist(), "original any-word pool changed")
+        if n == adaptive[i][1]["stats"]["minimum_match"]:
+            def signature(rows):
+                return [(h["id"], h["score"].hex()) for h in rows]
+            require(signature(hits) == signature(adaptive[i][1]["hits"]),
+                    "fixed and adaptive runs differ at the same minimum")
+        pools[i, n] = {h["id"]: j for j, h in enumerate(hits, 1)}
+    results = []
+    for r in sorted(cases, key=lambda r: (r["row"], r["doc"])):
+        i, doc, m, k = r["row"], r["doc"], r["matched"], r["minimum"]
+        entry = {key: r[key] for key in ("uid", "group", "task", "query", "doc", "wiki", "page",
+                                         "revision", "title", "words", "matched_terms", "matched",
+                                         "raw", "before_rounding", "minimum", "or_rank")}
+        require(doc not in pools[i, k] and pools[i, 1].get(doc) == r["or_rank"],
+                "unexpected target rank")
+        results.append(dict(entry, one_less_rank=pools[i, k-1].get(doc),
+                            at_overlap_rank=pools[i, m].get(doc)))
+    return dict(probes=len(probes), targets=len(results), cases=results)
+
+
+def run(root, binary, out, all_rejections=False):
     gate = Gate.load(root, binary)
     val = gate.pool("validation")
     fired, raw, k, adaptive = inspect(gate, val)
     items = list(states(val, adaptive, k))
     rows, terms = support(gate, val, fired, raw, k)
     chosen, gaps = examples(val, items, k, raw, gate.offset)
-    checked = evidence(gate, val, chosen, fired, raw, k, adaptive)
+    if all_rejections:
+        selected = {(r["row"], r["doc"]) for r in chosen}
+        extra = [r for r in items if r["category"] == "quorum_reject"
+                 and (r["row"], r["doc"]) not in selected]
+    else:
+        extra = []
+    checked = evidence(gate, val, chosen+extra, fired, raw, k, adaptive)
     report = dict(parity=gate.parity, terms=terms, counts=breakdown(val, items, k),
                   boundaries=dict(closest=min(gaps), within_01=sum(1 for g in gaps if g < .01),
-                                  multiword=len(gaps)), examples=checked)
+                                  multiword=len(gaps)), examples=checked[:len(chosen)])
+    if all_rejections:
+        cases = [r for r in checked if r["category"] == "quorum_reject"]
+        require(len(cases) == report["counts"]["all"]["classes"].get("quorum_reject", 0),
+                "incomplete rejection coverage")
+        verified = check_rejections(gate, val, cases, adaptive)
     out.mkdir(parents=True, exist_ok=True)
     save(out/"polynomial.json", serialize(gate.coefficients, gate.export["schema"]))
     save(out/"support.json", rows)
     save(out/"validation.json", report)
+    if all_rejections:
+        save(out/"rejections.json", verified)
     print(json.dumps(dict(parity=gate.parity, counts=report["counts"]["all"],
-                          examples=len(checked), boundaries=report["boundaries"])))
+                          examples=len(chosen), boundaries=report["boundaries"])))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("root", "binary", "out"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--all-rejections", action="store_true",
+                        help="also replay every known positive with nonzero overlap below quorum")
     run(**vars(parser.parse_args()))

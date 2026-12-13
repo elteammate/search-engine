@@ -172,6 +172,30 @@ boundary or failure cases. Ranks are one-based.
 | Canterbury's → EN 3988621, Canterbury cricket team | .600190 | 0 / 1 | No overlap even with any-word search |
 | Euro espoirs → FR 567201, Championnat d'Europe de football espoirs | 1.281379 | 1 / 1 | Admitted, outside 50 |
 
+### Would easing the gate recover a rejected page?
+
+The [rejection replay](../experiments/quorum/rejections.json) checks
+all 15 nonzero-overlap losses, from 15 distinct validation groups.
+The published binary retrieved and analyzed each target revision and
+replayed each adaptive query. We then issued 41 distinct fixed-minimum
+requests across those queries, keeping the early-position scoring and
+top 50 fixed. We tested the predicted integer, one less, the target's
+actual overlap and one. Some settings coincide. The predicted integer
+reproduced every adaptive pool and score. Every admission count matched
+the stored histogram.
+
+Reducing the minimum by one returned **seven** targets. These were the
+same seven present under any-word admission. For example, on
+“Quelle entreprise George Soros possède-t-il?” the French article
+*Soros Fund Management* matches three words. At four it was ineligible,
+at three it ranked 11th, and at one it ranked 14th. The other eight
+missed the top 50 even with the minimum set to their exact overlap.
+For “Coupe du Sultan Qaboos”, the page *Coupe d'Oman de football*
+matched only one word. Both three and two excluded it. At one, the
+lexical cap removed it. The query-specific overlap control uses
+hindsight about a known target. It is useful for attributing loss and
+is unavailable for a new query.
+
 ### A decision with a small margin
 
 For **Version large du SXGA+** the French target contains `large` and
@@ -210,13 +234,17 @@ df -h "$H" /tmp .
 D=$(mktemp -d "$H/diagnostics-XXXXXXXX")
 python3 scripts/test_quorum.py
 python3 scripts/article/measure.py --memory-mib 3800 --cpu-seconds 900 \
-  "$PY" scripts/quorum/explain.py "$H" "$B" "$D/verified"
+  "$PY" scripts/quorum/explain.py "$H" "$B" "$D/verified" --all-rejections
 cmp "$D/verified/validation.json" experiments/quorum/validation.json
+cmp "$D/verified/rejections.json" experiments/quorum/rejections.json
 sha256sum "$D"/verified/*.json
 ```
 
-The local run is `$H/followup-81PP5W1h/verified`. It took 16.48 s at
-1.92 GiB peak RSS. The complete coefficient file `polynomial.json` has
+The local run is `$H/followup-81PP5W1h/reject-proof`. It took 31.27 s
+and reached 2,004,360 KiB peak RSS. The earlier representative run in
+`$H/followup-81PP5W1h/verified` took 16.48 s. The two runs produced
+byte-identical coefficient, support and validation files. The complete
+coefficient file `polynomial.json` has
 SHA-256 `9187e18dd8b3bfb684c4c79f1063cc0ab226905b32062341c06fddc23a9b0f5b`.
 The per-term report `support.json` has
 `667fba094ce7727b31a0e3eee9ddcb38d8e6017ac643b63c8d4be46b18411247`.
