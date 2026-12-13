@@ -76,6 +76,14 @@ pub(super) struct Required {
 }
 
 impl Predicate {
+    pub fn active(&self) -> bool {
+        self.wiki.is_some()
+            || !self.undated
+            || self.from != 1
+            || self.to != u32::MAX
+            || self.exact()
+    }
+
     pub fn meta(&self, p: &Page) -> bool {
         self.wiki.is_none_or(|w| w == p.wiki)
             && if p.day == 0 {

@@ -359,6 +359,7 @@ impl ArticleIndex {
             }
         })?;
         let mut checks = filter.cursors(&required);
+        let filtered = filter.active();
         let mut cursors: Vec<_> = q.words.iter().map(|w| w.list.cursor()).collect();
         // Accumulate one small range at a time. Each list advances linearly.
         // The mask avoids probing all the words for every matching article,
@@ -428,11 +429,12 @@ impl ArticleIndex {
                         .get(row as usize - 1)
                         .ok_or_else(|| invalid("row beyond page count"))?;
                     if (matched as usize) < request.minimum_match
-                        || !filter.meta(p)
-                        || veto.is_some_and(|i| {
-                            mask & (1 << i) != 0 && filter.veto(coords[offset * n + i])
-                        })
-                        || !filter.possible(row, &mut checks)?
+                        || (filtered
+                            && (!filter.meta(p)
+                                || veto.is_some_and(|i| {
+                                    mask & (1 << i) != 0 && filter.veto(coords[offset * n + i])
+                                })
+                                || !filter.possible(row, &mut checks)?))
                     {
                         continue;
                     }
