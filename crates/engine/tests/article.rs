@@ -436,7 +436,11 @@ fn ranked_blocks_match_independent_token_scan_over_sparse_rows_and_repeats() {
             u64::from(i),
             &title.join(" "),
             &text.join(" "),
-            None,
+            match i % 4 {
+                0 => Some("2024-03-01T00:00:00Z"),
+                1 | 2 => Some("2024-02-29T23:59:59Z"),
+                _ => None,
+            },
         );
         expected.push([title, text]);
         d
@@ -511,6 +515,44 @@ fn ranked_blocks_match_independent_token_scan_over_sparse_rows_and_repeats() {
                 oracle.push(((i as u32 + 1) * 5, score));
             }
             oracle.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+            if minimum == 1 {
+                // Filter the complete ordering directly on the input words.
+                // A word missing from this row may have occupied the same
+                // scratch slot in an earlier block.
+                for (field, fields) in [
+                    ("body", &[1][..]),
+                    ("title", &[0][..]),
+                    ("either", &[0, 1][..]),
+                ] {
+                    let mut filtered = req.clone();
+                    filtered.limit = 12;
+                    let missing = field == "either";
+                    filtered.filters = serde_json::from_value(json!({
+                        "wiki":"frwiki", "edited_from":"2024-02-29","edited_to":"2024-02-29",
+                        "include_missing_dates":missing, "phrase":"unused GREEN",
+                        "exclude_phrase":"blue", "field":field
+                    }))
+                    .unwrap();
+                    let ids: Vec<_> = oracle
+                        .iter()
+                        .filter_map(|&(id, _)| {
+                            let i = id / 5;
+                            let d = &expected[(i - 1) as usize];
+                            (i % 3 != 1
+                                && (matches!(i % 4, 1 | 2) || (missing && i % 4 == 3))
+                                && fields
+                                    .iter()
+                                    .any(|&f| d[f].windows(2).any(|x| x == ["unused", "green"]))
+                                && fields.iter().all(|&f| !d[f].contains(&"blue")))
+                            .then_some(id)
+                        })
+                        .take(filtered.limit)
+                        .collect();
+                    assert!(!ids.is_empty());
+                    let response = idx.search(&filtered).unwrap();
+                    assert_eq!(response.hits.iter().map(|h| h.id).collect::<Vec<_>>(), ids);
+                }
+            }
             let actual = idx.search(&req).unwrap().hits;
             assert_eq!(actual.len(), 79.min(oracle.len()));
             for (hit, (id, score)) in actual.iter().zip(oracle) {
