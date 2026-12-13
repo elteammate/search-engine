@@ -43,6 +43,14 @@ pub struct FeatureRow {
     pub features: [f32; RERANK_FEATURES.len()],
 }
 
+impl FeatureRow {
+    pub(super) fn relative(&self) -> f32 {
+        const RELATIVE: usize = 2;
+        debug_assert_eq!(RERANK_FEATURES[RELATIVE], "l1_relative");
+        self.features[RELATIVE]
+    }
+}
+
 #[derive(Debug, Serialize, PartialEq)]
 pub struct RerankedHit {
     pub id: u32,
@@ -74,13 +82,11 @@ impl Reranker {
     }
 
     fn order(&self, rows: &[FeatureRow], weight: Option<f64>) -> Vec<RerankedHit> {
-        const RELATIVE: usize = 2;
-        debug_assert_eq!(RERANK_FEATURES[RELATIVE], "l1_relative");
         let mut hits: Vec<_> = rows
             .iter()
             .map(|r| {
                 let margin = self.0.margin(&r.features);
-                let score = weight.map_or(margin, |w| f64::from(r.features[RELATIVE]) + w * margin);
+                let score = weight.map_or(margin, |w| f64::from(r.relative()) + w * margin);
                 RerankedHit {
                     id: r.id,
                     margin,

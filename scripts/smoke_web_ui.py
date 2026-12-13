@@ -15,11 +15,11 @@ import time
 
 
 @contextmanager
-def serve(binary, source, **settings):
+def serve(binary, source, *args, **settings):
     """Bind a fresh loopback port and stop only the child we started."""
     env = {k: v for k, v in os.environ.items() if not k.startswith("SEARCH_AUX_")}
     env.update(SEARCH_ADDR="127.0.0.1:0", TOKIO_WORKER_THREADS="2", **settings)
-    with subprocess.Popen([binary, source], env=env, stderr=subprocess.PIPE) as child:
+    with subprocess.Popen([binary, source, *args], env=env, stderr=subprocess.PIPE) as child:
         try:
             log = b""
             deadline = time.monotonic() + 300

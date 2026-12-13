@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Passage · Wikipedia search lab</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/ranked.css">
+  <script src="/ranked.js" defer></script>
+</head>
+<body>
+  <header>
+    <div class="wrap mast">
+      <a class="brand" href="/" aria-label="Passage home">
+        <svg viewBox="0 0 40 40" width="38" height="38" fill="none" aria-hidden="true">
+          <rect x="1" y="1" width="38" height="38" rx="10" fill="#075950"/>
+          <path d="M9 11h22M9 17h11m-11 6h8m-8 6h8" stroke="#fffef8" stroke-width="2.5"/>
+          <circle cx="26.2" cy="23" r="5.3" stroke="#ffd88c" stroke-width="2.5"/>
+          <path d="m30 27 4 4" stroke="#ffd88c" stroke-width="2.5"/>
+        </svg>
+        Passage
+      </a>
+      <span class="subtitle">Wikipedia search lab</span>
+      <button class="quiet" id="about" aria-haspopup="dialog">
+        <svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+          <circle cx="10" cy="10" r="8"/><path d="M10 8.5v6M10 5.5V7"/>
+        </svg> About the data
+      </button>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <form class="finder" id="search" role="search">
+      <div class="finder-top">
+        <h1>Search Wikipedia passages</h1>
+        <div class="switch" role="group" aria-label="Collection language">
+          <button type="button" data-lang="en" aria-pressed="true">English</button>
+          <button type="button" data-lang="fr" aria-pressed="false" lang="fr">Français</button>
+        </div>
+      </div>
+      <div class="bar">
+        <svg viewBox="0 0 24 24" width="24" height="24" stroke="currentColor" stroke-width="2" fill="none" aria-hidden="true">
+          <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
+        </svg>
+        <input id="q" type="search" required maxlength="4096" autocomplete="off" aria-label="Search query" placeholder="Ask a question or enter keywords">
+        <button type="submit" class="go">Search</button>
+      </div>
+      <div class="examples"><span>Try</span><div id="suggestions"></div></div>
+    </form>
+
+    <div class="layout">
+      <button id="options" aria-expanded="false" aria-controls="options-panel">
+        <span>Ranking options</span><span id="quick-time"></span>
+      </button>
+      <aside id="options-panel" aria-label="Search settings and performance">
+        <section class="controls">
+          <div class="section-top"><h2>Ranking</h2><button id="reset" class="quiet">Reset</button></div>
+          <label for="source">Retrieval</label>
+          <select id="source">
+            <option value="body">BM25 · body only</option>
+            <option value="lexical" selected>Lexical · fields + proximity</option>
+            <option value="dense">Dense · latent semantics</option>
+            <option value="hybrid">Hybrid · rank fusion</option>
+          </select>
+          <label for="admission">Lexical quorum</label>
+          <select id="admission">
+            <option value="or">Any word</option>
+            <option value="half">At least half</option>
+            <option value="boosted">Learned · threshold</option>
+            <option value="equal_count">Learned · same count as half</option>
+          </select>
+          <label for="rescore">Reranking</label>
+          <select id="rescore">
+            <option value="none">Off</option>
+            <option value="l2">Pairwise model</option>
+            <option value="blend" selected>Lexical + model</option>
+          </select>
+          <p id="description"></p>
+        </section>
+        <section id="measure" hidden>
+          <div class="section-top"><h2>Query time</h2><strong id="time"></strong></div>
+          <div id="stages"></div>
+          <dl id="counts"></dl>
+        </section>
+      </aside>
+      <div class="results" id="results" aria-busy="false">
+        <div class="section-top status">
+          <h2 id="summary" role="status" tabindex="-1">Opening the collection…</h2>
+          <span id="collection"></span>
+        </div>
+        <p id="notice" role="alert" hidden></p>
+        <ol id="list"></ol>
+        <nav id="pages" aria-label="Result pages" hidden>
+          <button type="button" id="prev">← Previous</button>
+          <span id="page"></span>
+          <button type="button" id="next">Next →</button>
+        </nav>
+      </div>
+    </div>
+  </main>
+  <footer class="wrap">MIRACL training passages · Experimental scores · Wikipedia contributors</footer>
+  <dialog id="data">
+    <form method="dialog"><button class="quiet" aria-label="Close">×</button></form>
+    <h2>About this collection</h2>
+    <p id="totals"></p>
+    <p>These are passages from Wikipedia judged for the <a href="https://aclanthology.org/2023.tacl-1.63/" rel="noreferrer">MIRACL project</a>.
+      The two collections contain only passages in the English and French training pools.
+      Many articles are missing, and the text can differ from today’s Wikipedia.</p>
+    <p>The model learned from a subset of the questions and their human passage judgments.
+      Examples come from that training subset. Ranks apply to individual passages, so a title may appear several times.</p>
+    <p>Scores are specific to each method. Open a result’s score details to see its source ranks
+      and how reranking moved it. Highlighting marks matching words for reading.</p>
+    <p>Text by Wikipedia contributors. Article links lead to the current source and revision history.
+      <a href="https://en.wikipedia.org/wiki/Wikipedia:Copyrights" rel="noreferrer">Wikipedia reuse terms</a> ·
+      <a href="https://huggingface.co/datasets/miracl/miracl" rel="noreferrer">Dataset card</a></p>
+  </dialog>
+</body>
+</html>

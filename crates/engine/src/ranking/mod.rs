@@ -2,6 +2,7 @@
 //! This module does not reinterpret Boolean postings as term frequencies.
 mod dense;
 mod fusion;
+mod pipeline;
 mod quorum;
 mod rerank;
 mod storage;
@@ -10,6 +11,10 @@ mod trees;
 use crate::{Term, tokenizer};
 pub use dense::{DenseHit, DenseIndex};
 pub use fusion::{FusedHit, Fusion, FusionBudget, fuse};
+pub use pipeline::{
+    Admission, Language, PassageScore, Plan, Rescore, SearchBundle, SearchOutput, Settings, Source,
+    Stages,
+};
 pub use quorum::{GATE_FEATURES, Quorum};
 pub use rerank::{FeatureRow, RERANK_FEATURES, RerankedHit, Reranker};
 use serde::{Deserialize, Serialize};

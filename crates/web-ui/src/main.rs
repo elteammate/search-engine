@@ -1,4 +1,5 @@
 mod playground;
+mod ranked;
 
 use axum::{
     Json, Router,
@@ -200,6 +201,17 @@ async fn run_export(
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("--rank-demo") {
+        let [_, _, dir] = args.as_slice() else {
+            return Err("usage: web-ui --rank-demo BUNDLE_DIRECTORY".into());
+        };
+        let addr = std::env::var("SEARCH_ADDR").unwrap_or_else(|_| "127.0.0.1:3000".into());
+        let addr: std::net::SocketAddr = addr.parse()?;
+        if !addr.ip().is_loopback() {
+            return Err("the ranked demo requires a loopback address".into());
+        }
+        return serve(ranked::router(dir)?, &addr.to_string()).await;
+    }
     if args.get(1).map(String::as_str) == Some("--resume-index") {
         let directory = std::path::PathBuf::from(
             args.get(2)
@@ -281,7 +293,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             sessions: Arc::new(Mutex::new(Default::default())),
         });
     let address = std::env::var("SEARCH_ADDR").unwrap_or_else(|_| "127.0.0.1:3000".into());
-    let listener = tokio::net::TcpListener::bind(&address).await?;
+    serve(app, &address).await
+}
+
+async fn serve(app: Router, address: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let listener = tokio::net::TcpListener::bind(address).await?;
     eprintln!("Search UI: http://{}", listener.local_addr()?);
     axum::serve(listener, app)
         .with_graceful_shutdown(async {
