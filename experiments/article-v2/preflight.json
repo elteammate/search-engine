@@ -1,0 +1,68 @@
+{
+  "baseline": "b7da20a",
+  "input_documents": 10031579,
+  "input_bytes": 98681829537,
+  "original_index_bytes": 59903442328,
+  "sample_per_decile": 6000,
+  "pilot": {
+    "build": {
+      "documents": 60000,
+      "input_bytes": 547434266,
+      "published": true,
+      "run_bytes": 181354729,
+      "runs": 3,
+      "runs_total": 3,
+      "seconds": 15.264877884,
+      "segments": 3,
+      "serving_bytes": 161828994
+    },
+    "usage": {
+      "wall_s": 15.279311042977497,
+      "user_s": 26.919078,
+      "sys_s": 1.134251,
+      "max_rss_kib": 1095256,
+      "exit": 0
+    },
+    "check": {
+      "coordinates_checked": 192,
+      "deep": true,
+      "info": {
+        "analyzer": "uax29-17-nfkc-18-casefold-16-v1",
+        "data_bytes": 141015385,
+        "dictionary_bytes": 17887171,
+        "documents": 60000,
+        "enwiki": 42000,
+        "frwiki": 18000,
+        "input_bytes": 547434266,
+        "missing_dates": 0,
+        "page_bytes": 2926438,
+        "position_cap": 3,
+        "postings": 23273739,
+        "sampled": true,
+        "terms": 2023167,
+        "tokens": [
+          173048,
+          71027151
+        ],
+        "version": 2
+      },
+      "open_seconds": 0.299496411,
+      "total_seconds": 1.073827553
+    },
+    "resumed_byte_identical": true
+  },
+  "estimated": {
+    "cpu_seconds": 5057,
+    "wall_seconds_unadjusted": 2755,
+    "disk_bytes_including_runs": 61863130894
+  },
+  "limits": {
+    "workers": 3,
+    "vm_mib": 4608,
+    "run_mib": 192,
+    "cpu_seconds": 18000,
+    "budget_gib": 160,
+    "reserve_gib": 1024
+  },
+  "hdd_free_before_full": 3306043527168
+}

@@ -1,0 +1,168 @@
+use super::{Coordinates, coordinate, format::*, invalid};
+use std::{
+    fs::File,
+    io::{self, Read},
+    os::unix::fs::FileExt,
+};
+
+pub(super) struct Part {
+    pub meta: Segment,
+    pub file: File,
+    pub lexicon: fst::Map<Vec<u8>>,
+}
+
+/// One immutable, combined list. The run boundary table on frequent terms
+/// permits skipping to a row without decoding the intervening coordinates.
+#[derive(Default)]
+pub(super) struct PostingList {
+    pub df: u32,
+    ends: Vec<[u32; 3]>,
+    payload: Vec<u8>,
+}
+
+fn word(bytes: &[u8], offset: usize) -> u32 {
+    u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
+}
+
+impl PostingList {
+    fn header(&mut self, header: &[u8], rows: u32) -> io::Result<usize> {
+        let size = word(header, 0) as usize;
+        self.df = word(header, 4);
+        let count = word(header, 8) as usize;
+        if self.df == 0
+            || self.df > rows
+            || count > 2048
+            || count > self.df as usize
+            || !(2 * self.df as usize + 12 * count..=45 * self.df as usize + 12 * count)
+                .contains(&size)
+        {
+            return Err(invalid("invalid posting header"));
+        }
+        self.ends.resize(count, [0; 3]);
+        self.payload.resize(size - 12 * count, 0);
+        Ok(size)
+    }
+
+    fn load(&mut self, src: &mut impl Read, rows: u32) -> io::Result<()> {
+        let mut prior = [0; 3];
+        for end in &mut self.ends {
+            *end = [u32_in(src)?, u32_in(src)?, u32_in(src)?];
+            if end[0] > rows
+                || end[1] > self.df
+                || end[2] as usize > self.payload.len()
+                || (0..3).any(|i| end[i] <= prior[i])
+            {
+                return Err(invalid("invalid posting skip table"));
+            }
+            prior = *end;
+        }
+        if !self.ends.is_empty() && (prior[1] != self.df || prior[2] as usize != self.payload.len())
+        {
+            return Err(invalid("incomplete posting skip table"));
+        }
+        src.read_exact(&mut self.payload)
+    }
+
+    pub fn read(&mut self, input: &mut impl Read, rows: u32) -> io::Result<u64> {
+        let mut header = [0; 12];
+        input.read_exact(&mut header)?;
+        let size = self.header(&header, rows)?;
+        self.load(input, rows)?;
+        Ok(size as u64 + 12)
+    }
+
+    pub fn at(part: &Part, offset: u64, rows: u32) -> io::Result<Self> {
+        // Read small lists in a single I/O. A positional read leaves the
+        // other searchers' file cursors alone.
+        let mut first = [0; 4096];
+        let n = part.file.read_at(&mut first, offset)?;
+        if n < 12 {
+            return Err(invalid("short posting header"));
+        }
+        let mut list = Self::default();
+        let size = list.header(&first, rows)?;
+        if offset < 8 || size as u64 + 12 > part.meta.data_bytes.saturating_sub(offset) {
+            return Err(invalid("posting outside segment"));
+        }
+        if size + 12 <= n {
+            list.load(&mut &first[12..12 + size], rows)?;
+        } else {
+            let mut tail = vec![0; size + 12 - n];
+            part.file.read_exact_at(&mut tail, offset + n as u64)?;
+            list.load(&mut first[12..n].chain(&tail[..]), rows)?;
+        }
+        Ok(list)
+    }
+
+    pub fn cursor(&self) -> Cursor<'_> {
+        Cursor {
+            list: self,
+            row: 0,
+            count: 0,
+            data: &self.payload,
+            hit: Coordinates::default(),
+        }
+    }
+}
+
+pub(super) struct Cursor<'a> {
+    list: &'a PostingList,
+    pub row: u32,
+    count: u32,
+    data: &'a [u8],
+    pub hit: Coordinates,
+}
+
+impl Cursor<'_> {
+    pub fn next(&mut self) -> io::Result<bool> {
+        if self.count == self.list.df {
+            if !self.data.is_empty() {
+                return Err(invalid("trailing posting data"));
+            }
+            return Ok(false);
+        }
+        let delta = coordinate::take(&mut self.data)?;
+        if delta == 0 {
+            return Err(invalid("zero row delta"));
+        }
+        self.row = self
+            .row
+            .checked_add(delta)
+            .ok_or_else(|| invalid("row overflow"))?;
+        self.hit = Coordinates::decode(&mut self.data)?;
+        self.count += 1;
+        Ok(true)
+    }
+
+    pub fn seek(&mut self, target: u32) -> io::Result<bool> {
+        if self.row >= target {
+            return Ok(true);
+        }
+        let ends = &self.list.ends;
+        let i = ends.partition_point(|e| e[0] < target);
+        if i > 0 && ends[i - 1][1] > self.count {
+            let [row, count, end] = ends[i - 1];
+            self.row = row;
+            self.count = count;
+            self.data = &self.list.payload[end as usize..];
+        }
+        while self.row < target {
+            if !self.next()? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// Check the seek accelerator against the actual decoded stream.
+    pub fn check_skip(&self) -> io::Result<()> {
+        let ends = &self.list.ends;
+        if let Ok(i) = ends.binary_search_by_key(&self.count, |e| e[1])
+            && (ends[i][0] != self.row
+                || ends[i][2] as usize + self.data.len() != self.list.payload.len())
+        {
+            return Err(invalid("skip entry does not match stream"));
+        }
+        Ok(())
+    }
+}

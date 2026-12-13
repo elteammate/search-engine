@@ -201,7 +201,15 @@ impl Documents {
         Ok(ids)
     }
 
-    pub(super) fn open(directory: &Path, count: usize) -> io::Result<Self> {
+    /// Plan bounded article runs without decompressing or copying all the bodies.
+    pub(crate) fn disk_records(&self) -> io::Result<impl Iterator<Item = (u32, u32)> + '_> {
+        let Store::Disk(docs) = &self.0 else {
+            return Err(invalid("article construction requires a disk store"));
+        };
+        Ok(docs.entries.iter().map(|entry| (entry.id, entry.len)))
+    }
+
+    pub(crate) fn open(directory: &Path, count: usize) -> io::Result<Self> {
         let mut file = File::open(directory.join("documents.zst"))?;
         let length = file.metadata()?.len();
         let mut magic = [0; 8];

@@ -1,0 +1,115 @@
+# Shared article snapshot v2
+
+Builds and queries use the original v5 `documents.idx` and `documents.zst` in
+read-only mode. They contain complete JSON records grouped into seekable zstd
+frames. The Boolean posting files and v1 passage demo are separate. Keep the
+original store at its recorded path. The sidecar binds the path, v5 format,
+analyzer, count, file sizes and modification times of the manifest and document
+pair. This is a local identity check, not a cryptographic integrity guarantee.
+
+## Pilot and resource decision
+
+The input has 10,031,579 records totaling 98,681,829,537 uncompressed bytes
+(sum of the final little-endian u32 in each 28-byte v5 directory entry after
+the 16-byte header). Sampling a centered 6,000-document window from each ID
+decile covers early and late articles independently of any query judgments.
+The pilot has 42,000 English and 18,000 French articles. It includes raw
+wikitext, templates, references and markup.
+
+[Preflight measurements](../experiments/article-v2/preflight.json) show
+23,273,739 verified postings in 15.28 seconds of construction, 28.05 CPU
+seconds and a 1,095,256 KiB high-water mark. The deep reader checked every
+posting and compared 192 sampled term/field pairs of records to the source
+analyzer. A second build paused after one dictionary partition. Resuming
+produced byte-identical files. Scaling by raw bytes gives about 62 GB
+including spills, 84 CPU-minutes and 46 minutes elapsed. The pilot has only
+three inputs to merge. Budget 1–3 hours wall time for extra HDD seeks and
+the larger vocabulary. Cap the process at 4.5 GiB virtual memory and 18,000
+CPU seconds. Reserve 1 TiB of free HDD space in addition to a 160 GiB sidecar
+budget. No v5 rebuild, full dump download or global configuration is needed.
+
+## Reproduction and recovery
+
+Use Linux, the locked Rust workspace and Python 3.11+ for measurement.
+Keep binaries in a private temporary target, and all large outputs under `H`.
+The offline build assumes the Linux crates in Cargo.lock are cached.
+
+```bash
+set -euo pipefail
+export H=/hdd/search-engine/ranking-scale-20261213
+export ORIG=/hdd/search-engine/wikipedia-en-fr-unicode-v1
+export IDX="$ORIG/index" SNAP="$H/articles-v2" PILOT="$H/pilot-60k"
+export CARGO_TARGET_DIR="$(mktemp -d)/target" CARGO_BUILD_JOBS=3 CARGO_INCREMENTAL=0
+df -h . "$H" /tmp
+python3 scripts/article/inventory.py "$ORIG" > "$H/source-before.json"
+(cd data/ranking-demo-v1 && sha256sum --quiet -c SHA256SUMS)
+cargo test -p engine --offline --locked --lib article::
+cargo test -p engine --offline --locked --test article
+cargo build -p engine --release --bin article --locked --offline
+A="$CARGO_TARGET_DIR/release/article"
+pilot=(python3 scripts/article/measure.py --memory-mib 4608 --cpu-seconds 1200 "$A")
+opts=(--pilot 6000 --workers 3 --run-mib 192 --budget-gib 32 --reserve-gib 1024)
+"${pilot[@]}" build "$IDX" "$PILOT" "${opts[@]}" 2>&1 | tee "$H/pilot-build.log"
+"${pilot[@]}" check "$PILOT" --deep --samples 64 2>&1 | tee "$H/pilot-check.log"
+"${pilot[@]}" build "$IDX" "$H/resume-60k" "${opts[@]}" --stop-segments 1
+"${pilot[@]}" build "$IDX" "$H/resume-60k" "${opts[@]}"
+diff -qr "$PILOT" "$H/resume-60k"
+```
+
+Use a new destination and new log names when replaying a pilot. For the full
+build, run the same command below on initial construction and on restart.
+Only a published snapshot with a passing completion check is ready to use.
+
+```bash
+df -h "$H"
+python3 scripts/article/measure.py --memory-mib 4608 --cpu-seconds 18000 \
+  "$A" build "$IDX" "$SNAP" --workers 3 --run-mib 192 --budget-gib 160 --reserve-gib 1024 \
+  2>&1 | tee -a "$H/full-build.log"
+python3 scripts/article/measure.py --memory-mib 4608 --cpu-seconds 3600 \
+  "$A" check "$SNAP" --deep --samples 256 2>&1 | tee -a "$H/full-check.log"
+python3 scripts/article/inventory.py "$ORIG" | cmp - "$H/source-before.json"
+```
+
+`--stop-after N` limits new sorted runs. `--runs-only` pauses before the
+merge. `--stop-segments N` limits new merge partitions. Check `published` in
+the report. An exclusive file lock protects the destination. Checkpoints
+sync payloads and rename a JSON marker last. Restart verifies the plan and
+completed lengths, reuses the runs and seeks each merge input to its first
+unconsumed term. An unfinished range or partition is rewritten. The sidecar
+never serves unpublished data. For an invalid completed file, investigate
+the underlying storage and use a fresh sidecar. Do not edit the original.
+
+## Disk layout and validation
+
+* `plan.json` fixes the source, sampling, cap and range size. Each worker
+  analyzes at most one input batch, with at most one oversized record in a
+  batch of its own. The v5 row directory and selected ID array are resident.
+  The builder rejects plans with over 2,048 runs. The merge shares 1 GiB of
+  read-ahead across runs and buffers one term at a time. Checkpoints and the
+  Linux process limit protect against unexpectedly large inputs.
+* `pages/*.bin` starts with `ARTDOC02`. Row order stores original u32 document
+  ID, u64 source page ID, u8 wiki (0 EN, 1 FR), u32 UTC edit day YYYYMMDD
+  (zero missing), u32 lengths for both fields, u32 title byte length and UTF-8
+  title. Counts and fixed-width fields use little endian. Rows are one-based
+  across all languages. Duplicate (wiki, page ID) pairs are rejected on open. The same
+  number in two wikis denotes two valid articles.
+* `runs/*.bin` contains sorted term fragments and is restart workspace.
+  Each `segments/*.fst` maps a term to its absolute offset in the matching
+  `ARTPST02` file. Each list starts with three u32s giving payload bytes,
+  document frequency and number of skip triples. Triples contain cumulative
+  last row, posting count and encoded byte end at a run boundary. Frequent
+  lists include these checkpoints for seeking.
+* The remaining bytes are unsigned base-128 little-endian varints with
+  continuation in bit 7. Each posting holds a positive row delta, twice the
+  full body term frequency plus a title-present bit, then, when present,
+  full title frequency and title positions, then body positions. Each field
+  stores the first min(frequency, 3) zero-based Unicode token offsets, first
+  absolute then positive gaps. Title and body never share coordinates.
+  These are early position features only. A later phrase can be absent from
+  this payload even when the exact source contains it.
+* `check` validates version, analyzer, original identity, range/partition
+  coverage, FST checksums, page identities and totals. `--deep` decodes the
+  complete stream, validates the acceleration table and totals frequencies
+  separately for every field of every page. `--samples` checks actual tokens
+  against independently read forward records. This samples source agreement
+  rather than reanalyzing ten million pages.

@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead};
 
+pub mod article;
 pub mod core;
 pub mod corpus;
 pub mod index;
