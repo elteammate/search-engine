@@ -1,0 +1,785 @@
+{
+  "bm25": {
+    "counts": {
+      "en": {
+        "alternate1": 0,
+        "alternate10": 0,
+        "alternate50": 0,
+        "both1": 0,
+        "both10": 0,
+        "both50": 0,
+        "either1": 0,
+        "either10": 1,
+        "either50": 4,
+        "own1": 0,
+        "own10": 1,
+        "own50": 4,
+        "queries": 8
+      },
+      "fr": {
+        "alternate1": 0,
+        "alternate10": 0,
+        "alternate50": 1,
+        "both1": 0,
+        "both10": 0,
+        "both50": 0,
+        "either1": 0,
+        "either10": 2,
+        "either50": 5,
+        "own1": 0,
+        "own10": 2,
+        "own50": 4,
+        "queries": 8
+      },
+      "shared": {
+        "both1": 0,
+        "both10": 0,
+        "both50": 1,
+        "either1": 0,
+        "either10": 1,
+        "either50": 3,
+        "queries": 8
+      }
+    },
+    "rows": [
+      {
+        "kind": "shared",
+        "pair": 0,
+        "query": "Marie Curie",
+        "ranks": {
+          "en": 10,
+          "fr": 15
+        }
+      },
+      {
+        "kind": "shared",
+        "pair": 1,
+        "query": "Albert Einstein",
+        "ranks": {
+          "en": null,
+          "fr": 35
+        }
+      },
+      {
+        "kind": "shared",
+        "pair": 2,
+        "query": "Paris",
+        "ranks": {
+          "en": null,
+          "fr": null
+        }
+      },
+      {
+        "kind": "shared",
+        "pair": 3,
+        "query": "Apollo 11",
+        "ranks": {
+          "en": 45,
+          "fr": null
+        }
+      },
+      {
+        "kind": "shared",
+        "pair": 4,
+        "query": "Charles Darwin",
+        "ranks": {
+          "en": null,
+          "fr": null
+        }
+      },
+      {
+        "kind": "shared",
+        "pair": 5,
+        "query": "Nelson Mandela",
+        "ranks": {
+          "en": null,
+          "fr": null
+        }
+      },
+      {
+        "kind": "shared",
+        "pair": 6,
+        "query": "William Shakespeare",
+        "ranks": {
+          "en": null,
+          "fr": null
+        }
+      },
+      {
+        "kind": "shared",
+        "pair": 7,
+        "query": "Canada",
+        "ranks": {
+          "en": null,
+          "fr": null
+        }
+      },
+      {
+        "kind": "en",
+        "pair": 8,
+        "query": "Eiffel Tower",
+        "ranks": {
+          "en": 6,
+          "fr": null
+        }
+      },
+      {
+        "kind": "fr",
+        "pair": 8,
+        "query": "Tour Eiffel",
+        "ranks": {
+          "en": null,
+          "fr": 4
+        }
+      },
+      {
+        "kind": "en",
+        "pair": 9,
+        "query": "Solar System",
+        "ranks": {
+          "en": null,
+          "fr": null
+        }
+      },
+      {
+        "kind": "fr",
+        "pair": 9,
+        "query": "Système solaire",
+        "ranks": {
+          "en": null,
+          "fr": 38
+        }
+      },
+      {
+        "kind": "en",
+        "pair": 10,
+        "query": "Earth",
+        "ranks": {
+          "en": null,
+          "fr": null
+        }
+      },
+      {
+        "kind": "fr",
+        "pair": 10,
+        "query": "Terre",
+        "ranks": {
+          "en": null,
+          "fr": null
+        }
+      },
+      {
+        "kind": "en",
+        "pair": 11,
+        "query": "Moon",
+        "ranks": {
+          "en": null,
+          "fr": null
+        }
+      },
+      {
+        "kind": "fr",
+        "pair": 11,
+        "query": "Lune",
+        "ranks": {
+          "en": null,
+          "fr": null
+        }
+      },
+      {
+        "kind": "en",
+        "pair": 12,
+        "query": "Mount Everest",
+        "ranks": {
+          "en": 48,
+          "fr": null
+        }
+      },
+      {
+        "kind": "fr",
+        "pair": 12,
+        "query": "Everest",
+        "ranks": {
+          "en": 49,
+          "fr": null
+        }
+      },
+      {
+        "kind": "en",
+        "pair": 13,
+        "query": "Leonardo da Vinci",
+        "ranks": {
+          "en": null,
+          "fr": null
+        }
+      },
+      {
+        "kind": "fr",
+        "pair": 13,
+        "query": "Léonard de Vinci",
+        "ranks": {
+          "en": null,
+          "fr": null
+        }
+      },
+      {
+        "kind": "en",
+        "pair": 14,
+        "query": "Nile",
+        "ranks": {
+          "en": 28,
+          "fr": null
+        }
+      },
+      {
+        "kind": "fr",
+        "pair": 14,
+        "query": "Nil",
+        "ranks": {
+          "en": null,
+          "fr": 12
+        }
+      },
+      {
+        "kind": "en",
+        "pair": 15,
+        "query": "Black hole",
+        "ranks": {
+          "en": 42,
+          "fr": null
+        }
+      },
+      {
+        "kind": "fr",
+        "pair": 15,
+        "query": "Trou noir",
+        "ranks": {
+          "en": null,
+          "fr": 7
+        }
+      }
+    ]
+  },
+  "early": {
+    "counts": {
+      "en": {
+        "alternate1": 0,
+        "alternate10": 0,
+        "alternate50": 1,
+        "both1": 0,
+        "both10": 0,
+        "both50": 1,
+        "either1": 4,
+        "either10": 8,
+        "either50": 8,
+        "own1": 4,
+        "own10": 8,
+        "own50": 8,
+        "queries": 8
+      },
+      "fr": {
+        "alternate1": 0,
+        "alternate10": 1,
+        "alternate50": 1,
+        "both1": 0,
+        "both10": 1,
+        "both50": 1,
+        "either1": 4,
+        "either10": 8,
+        "either50": 8,
+        "own1": 4,
+        "own10": 8,
+        "own50": 8,
+        "queries": 8
+      },
+      "shared": {
+        "both1": 0,
+        "both10": 7,
+        "both50": 8,
+        "either1": 6,
+        "either10": 7,
+        "either50": 8,
+        "queries": 8
+      }
+    },
+    "rows": [
+      {
+        "kind": "shared",
+        "pair": 0,
+        "query": "Marie Curie",
+        "ranks": {
+          "en": 1,
+          "fr": 2
+        }
+      },
+      {
+        "kind": "shared",
+        "pair": 1,
+        "query": "Albert Einstein",
+        "ranks": {
+          "en": 2,
+          "fr": 1
+        }
+      },
+      {
+        "kind": "shared",
+        "pair": 2,
+        "query": "Paris",
+        "ranks": {
+          "en": 34,
+          "fr": 33
+        }
+      },
+      {
+        "kind": "shared",
+        "pair": 3,
+        "query": "Apollo 11",
+        "ranks": {
+          "en": 1,
+          "fr": 2
+        }
+      },
+      {
+        "kind": "shared",
+        "pair": 4,
+        "query": "Charles Darwin",
+        "ranks": {
+          "en": 2,
+          "fr": 1
+        }
+      },
+      {
+        "kind": "shared",
+        "pair": 5,
+        "query": "Nelson Mandela",
+        "ranks": {
+          "en": 2,
+          "fr": 1
+        }
+      },
+      {
+        "kind": "shared",
+        "pair": 6,
+        "query": "William Shakespeare",
+        "ranks": {
+          "en": 1,
+          "fr": 2
+        }
+      },
+      {
+        "kind": "shared",
+        "pair": 7,
+        "query": "Canada",
+        "ranks": {
+          "en": 2,
+          "fr": 4
+        }
+      },
+      {
+        "kind": "en",
+        "pair": 8,
+        "query": "Eiffel Tower",
+        "ranks": {
+          "en": 1,
+          "fr": 29
+        }
+      },
+      {
+        "kind": "fr",
+        "pair": 8,
+        "query": "Tour Eiffel",
+        "ranks": {
+          "en": null,
+          "fr": 1
+        }
+      },
+      {
+        "kind": "en",
+        "pair": 9,
+        "query": "Solar System",
+        "ranks": {
+          "en": 1,
+          "fr": null
+        }
+      },
+      {
+        "kind": "fr",
+        "pair": 9,
+        "query": "Système solaire",
+        "ranks": {
+          "en": null,
+          "fr": 1
+        }
+      },
+      {
+        "kind": "en",
+        "pair": 10,
+        "query": "Earth",
+        "ranks": {
+          "en": 9,
+          "fr": null
+        }
+      },
+      {
+        "kind": "fr",
+        "pair": 10,
+        "query": "Terre",
+        "ranks": {
+          "en": null,
+          "fr": 6
+        }
+      },
+      {
+        "kind": "en",
+        "pair": 11,
+        "query": "Moon",
+        "ranks": {
+          "en": 6,
+          "fr": null
+        }
+      },
+      {
+        "kind": "fr",
+        "pair": 11,
+        "query": "Lune",
+        "ranks": {
+          "en": null,
+          "fr": 2
+        }
+      },
+      {
+        "kind": "en",
+        "pair": 12,
+        "query": "Mount Everest",
+        "ranks": {
+          "en": 1,
+          "fr": null
+        }
+      },
+      {
+        "kind": "fr",
+        "pair": 12,
+        "query": "Everest",
+        "ranks": {
+          "en": 9,
+          "fr": 1
+        }
+      },
+      {
+        "kind": "en",
+        "pair": 13,
+        "query": "Leonardo da Vinci",
+        "ranks": {
+          "en": 1,
+          "fr": null
+        }
+      },
+      {
+        "kind": "fr",
+        "pair": 13,
+        "query": "Léonard de Vinci",
+        "ranks": {
+          "en": null,
+          "fr": 2
+        }
+      },
+      {
+        "kind": "en",
+        "pair": 14,
+        "query": "Nile",
+        "ranks": {
+          "en": 2,
+          "fr": null
+        }
+      },
+      {
+        "kind": "fr",
+        "pair": 14,
+        "query": "Nil",
+        "ranks": {
+          "en": null,
+          "fr": 2
+        }
+      },
+      {
+        "kind": "en",
+        "pair": 15,
+        "query": "Black hole",
+        "ranks": {
+          "en": 2,
+          "fr": null
+        }
+      },
+      {
+        "kind": "fr",
+        "pair": 15,
+        "query": "Trou noir",
+        "ranks": {
+          "en": null,
+          "fr": 1
+        }
+      }
+    ]
+  },
+  "learned": {
+    "counts": {
+      "en": {
+        "alternate1": 0,
+        "alternate10": 1,
+        "alternate50": 1,
+        "both1": 0,
+        "both10": 1,
+        "both50": 1,
+        "either1": 5,
+        "either10": 8,
+        "either50": 8,
+        "own1": 5,
+        "own10": 8,
+        "own50": 8,
+        "queries": 8
+      },
+      "fr": {
+        "alternate1": 1,
+        "alternate10": 1,
+        "alternate50": 1,
+        "both1": 0,
+        "both10": 1,
+        "both50": 1,
+        "either1": 6,
+        "either10": 8,
+        "either50": 8,
+        "own1": 5,
+        "own10": 8,
+        "own50": 8,
+        "queries": 8
+      },
+      "shared": {
+        "both1": 0,
+        "both10": 7,
+        "both50": 8,
+        "either1": 3,
+        "either10": 8,
+        "either50": 8,
+        "queries": 8
+      }
+    },
+    "rows": [
+      {
+        "kind": "shared",
+        "pair": 0,
+        "query": "Marie Curie",
+        "ranks": {
+          "en": 8,
+          "fr": 1
+        }
+      },
+      {
+        "kind": "shared",
+        "pair": 1,
+        "query": "Albert Einstein",
+        "ranks": {
+          "en": 4,
+          "fr": 2
+        }
+      },
+      {
+        "kind": "shared",
+        "pair": 2,
+        "query": "Paris",
+        "ranks": {
+          "en": 20,
+          "fr": 9
+        }
+      },
+      {
+        "kind": "shared",
+        "pair": 3,
+        "query": "Apollo 11",
+        "ranks": {
+          "en": 5,
+          "fr": 3
+        }
+      },
+      {
+        "kind": "shared",
+        "pair": 4,
+        "query": "Charles Darwin",
+        "ranks": {
+          "en": 3,
+          "fr": 2
+        }
+      },
+      {
+        "kind": "shared",
+        "pair": 5,
+        "query": "Nelson Mandela",
+        "ranks": {
+          "en": 1,
+          "fr": 2
+        }
+      },
+      {
+        "kind": "shared",
+        "pair": 6,
+        "query": "William Shakespeare",
+        "ranks": {
+          "en": 3,
+          "fr": 4
+        }
+      },
+      {
+        "kind": "shared",
+        "pair": 7,
+        "query": "Canada",
+        "ranks": {
+          "en": 2,
+          "fr": 1
+        }
+      },
+      {
+        "kind": "en",
+        "pair": 8,
+        "query": "Eiffel Tower",
+        "ranks": {
+          "en": 2,
+          "fr": 9
+        }
+      },
+      {
+        "kind": "fr",
+        "pair": 8,
+        "query": "Tour Eiffel",
+        "ranks": {
+          "en": null,
+          "fr": 1
+        }
+      },
+      {
+        "kind": "en",
+        "pair": 9,
+        "query": "Solar System",
+        "ranks": {
+          "en": 1,
+          "fr": null
+        }
+      },
+      {
+        "kind": "fr",
+        "pair": 9,
+        "query": "Système solaire",
+        "ranks": {
+          "en": null,
+          "fr": 1
+        }
+      },
+      {
+        "kind": "en",
+        "pair": 10,
+        "query": "Earth",
+        "ranks": {
+          "en": 1,
+          "fr": null
+        }
+      },
+      {
+        "kind": "fr",
+        "pair": 10,
+        "query": "Terre",
+        "ranks": {
+          "en": null,
+          "fr": 2
+        }
+      },
+      {
+        "kind": "en",
+        "pair": 11,
+        "query": "Moon",
+        "ranks": {
+          "en": 1,
+          "fr": null
+        }
+      },
+      {
+        "kind": "fr",
+        "pair": 11,
+        "query": "Lune",
+        "ranks": {
+          "en": null,
+          "fr": 1
+        }
+      },
+      {
+        "kind": "en",
+        "pair": 12,
+        "query": "Mount Everest",
+        "ranks": {
+          "en": 1,
+          "fr": null
+        }
+      },
+      {
+        "kind": "fr",
+        "pair": 12,
+        "query": "Everest",
+        "ranks": {
+          "en": 1,
+          "fr": 5
+        }
+      },
+      {
+        "kind": "en",
+        "pair": 13,
+        "query": "Leonardo da Vinci",
+        "ranks": {
+          "en": 1,
+          "fr": null
+        }
+      },
+      {
+        "kind": "fr",
+        "pair": 13,
+        "query": "Léonard de Vinci",
+        "ranks": {
+          "en": null,
+          "fr": 2
+        }
+      },
+      {
+        "kind": "en",
+        "pair": 14,
+        "query": "Nile",
+        "ranks": {
+          "en": 2,
+          "fr": null
+        }
+      },
+      {
+        "kind": "fr",
+        "pair": 14,
+        "query": "Nil",
+        "ranks": {
+          "en": null,
+          "fr": 1
+        }
+      },
+      {
+        "kind": "en",
+        "pair": 15,
+        "query": "Black hole",
+        "ranks": {
+          "en": 2,
+          "fr": null
+        }
+      },
+      {
+        "kind": "fr",
+        "pair": 15,
+        "query": "Trou noir",
+        "ranks": {
+          "en": null,
+          "fr": 1
+        }
+      }
+    ]
+  }
+}

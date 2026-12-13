@@ -1,0 +1,18 @@
+{
+  "test": {
+    "cell_means": 180,
+    "distinct_pages": 242770,
+    "primary_means": 30,
+    "queries": 3433,
+    "result_rows": 1019498,
+    "systems": 6
+  },
+  "validation": {
+    "cell_means": 180,
+    "distinct_pages": 225775,
+    "primary_means": 30,
+    "queries": 3222,
+    "result_rows": 951047,
+    "systems": 6
+  }
+}
