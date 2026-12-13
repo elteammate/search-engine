@@ -1,17 +1,43 @@
 """Local article evaluation tests. No network, dump or numerical stack needed."""
 from collections import Counter
+import json
 from pathlib import Path
 import sys
+from tempfile import TemporaryDirectory
 import unittest
 
 sys.path.insert(0, str(Path(__file__).parent / "article"))
 from collection import canonical, digest
-from evidence import clean_wikitext, locate
+from evidence import audit, clean_wikitext, locate
 from links import links, words
 from panel import allocate, components
 
 
 class Evidence(unittest.TestCase):
+    def test_passage_credit_is_positive_only_and_collapses_by_article(self):
+        # Page 7 has two surviving positives and a negative. Page 8 drifted,
+        # and page 10 only has a negative. Neither negative labels a page.
+        topics = [dict(lang="en", origin="dev", qid="x", query="book",
+                       positives=["7#1", "7#2", "8#3", "9#4"],
+                       negative_passages=["7#0", "10#3"])]
+        evidence = {
+            ("en", "7#1"): dict(id=17, status="raw"),
+            ("en", "7#2"): dict(id=17, status="markup"),
+            ("en", "8#3"): dict(id=18, status="passage_changed"),
+            ("en", "9#4"): dict(unconfirmed_id=19, status="title_changed"),
+        }
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            audit(topics, evidence, root)
+            topic = json.loads((root/"topics.jsonl").read_text())
+            counts = json.loads((root/"alignment.json").read_text())["en-dev"]
+        self.assertEqual(topic["gold"], [17])
+        self.assertEqual(topic["avoid"], [18, 19])
+        self.assertEqual(counts["mixed_parents"], 1)
+        self.assertEqual(counts["positive_parents"], 3)
+        self.assertEqual(counts["verified_pages"], 1)
+        self.assertEqual(counts["negatives_projected"], 0)
+
     def test_text_survival_is_stricter_than_a_title_or_fragment_match(self):
         sentence = "The café near the river has been home to seven geese since 2009."
         markup = "<!-- old --> The [[coffeehouse|café]] near the river <ref>x</ref> has {{cite|other}} been home to seven geese since 2009."
