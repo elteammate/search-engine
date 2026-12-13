@@ -19,7 +19,7 @@ wikitext, templates, references and markup.
 [Preflight measurements](../experiments/article-v2/preflight.json) show
 23,273,739 verified postings in 15.28 seconds of construction, 28.05 CPU
 seconds and a 1,095,256 KiB high-water mark. The deep reader checked every
-posting and compared 192 sampled term/field pairs of records to the source
+posting and compared both fields of 192 sampled term records to the source
 analyzer. A second build paused after one dictionary partition. Resuming
 produced byte-identical files. Scaling by raw bytes gives about 62 GB
 including spills, 84 CPU-minutes and 46 minutes elapsed. The pilot has only
@@ -28,15 +28,51 @@ the larger vocabulary. Cap the process at 4.5 GiB virtual memory and 18,000
 CPU seconds. Reserve 1 TiB of free HDD space in addition to a 160 GiB sidecar
 budget. No v5 rebuild, full dump download or global configuration is needed.
 
+## Completed side-by-side build
+
+The [full build record](../experiments/article-v2/full-build.json) covers
+7,249,099 English and 2,782,480 French pages, all with timestamps. With
+three workers and 192 MiB input ranges, publication took 2,600.91 s wall
+and 4,999.79 s CPU, or 3,857 articles/s and 37.94 MB/s of uncompressed
+input. Process high water was 1,415,792 KiB. The result contains 491 page
+ranges, 101 dictionary partitions, 95,224,178 distinct terms and
+4,116,471,962 term/article postings.
+
+| Component | Logical bytes |
+| --- | ---: |
+| Original v5 index, unchanged | 59,903,442,328 |
+| Of which shared forward store | 31,178,531,205 |
+| New coordinate data and skip tables | 22,378,476,655 |
+| New FST dictionaries | 863,461,765 |
+| New page directory | 491,128,390 |
+| New serving manifest | 222,239 |
+| **Increment for serving** | **23,733,289,049** |
+| Increment including retained sorted runs and checkpoints | 56,033,437,818 |
+
+These are additive sizes. The new index shares the original document
+store and cannot replace or move it. The 340.46 s completion check walked
+all postings and skip tables and reconciled 29,359,922 title tokens and
+12,873,384,315 body tokens with the per-page lengths. The source audit
+re-analyzed 256 evenly spaced original records and checked 768 term
+records, including both frequencies and their capped coordinates.
+The source inventory agreed before and after. This compares inode, byte
+size and nanosecond mtime, plus SHA-256 for files up to 1 MiB. It does
+not hash every byte of the original dump or inverted files.
+
 ## Reproduction and recovery
 
 Use Linux, the locked Rust workspace and Python 3.11+ for measurement.
 Keep binaries in a private temporary target, and all large outputs under `H`.
 The offline build assumes the Linux crates in Cargo.lock are cached.
+The completed run lives in `/hdd/search-engine/ranking-scale-20261213`.
+Reuse that published snapshot for searches. For a fresh build, first
+choose a different, dedicated HDD directory on a volume with sufficient
+space. These commands refuse to replace the initial inventory.
 
 ```bash
 set -euo pipefail
-export H=/hdd/search-engine/ranking-scale-20261213
+: "${H:?Set H to a fresh dedicated HDD directory}"
+test -d "$H" && test ! -e "$H/source-before.json" || exit 1
 export ORIG=/hdd/search-engine/wikipedia-en-fr-unicode-v1
 export IDX="$ORIG/index" SNAP="$H/articles-v2" PILOT="$H/pilot-60k"
 export CARGO_TARGET_DIR="$(mktemp -d)/target" CARGO_BUILD_JOBS=3 CARGO_INCREMENTAL=0
@@ -56,8 +92,8 @@ opts=(--pilot 6000 --workers 3 --run-mib 192 --budget-gib 32 --reserve-gib 1024)
 diff -qr "$PILOT" "$H/resume-60k"
 ```
 
-Use a new destination and new log names when replaying a pilot. For the full
-build, run the same command below on initial construction and on restart.
+For the full build, run the same command below on initial construction
+and on restart.
 Only a published snapshot with a passing completion check is ready to use.
 
 ```bash

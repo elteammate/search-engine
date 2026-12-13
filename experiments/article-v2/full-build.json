@@ -1,0 +1,72 @@
+{
+  "builder_commit": "c3cdc19",
+  "builder_sha256": "4484a8d1d4693b63cf369dff205b64f47e6b1e1971bb2dc7e8519aeea7611697",
+  "manifest_sha256": "24576a94e61f620303dffa7512fed7f31c6928ad2049f0612640674b9e59d4f7",
+  "original_inventory_sha256": "72b6a2e70efec90ea11bff6cf405746803d99f5360567d20f15ab736c1c8cd2e",
+  "unchanged_inventory": true,
+  "original_index_bytes": 59903442328,
+  "original_forward_bytes": 31178531205,
+  "serving_increment_with_manifest": 23733289049,
+  "total_sidecar_including_checkpoints": 56033437818,
+  "build": {
+    "documents": 10031579,
+    "input_bytes": 98681829537,
+    "published": true,
+    "run_bytes": 32299291429,
+    "runs": 491,
+    "runs_total": 491,
+    "seconds": 2600.779696079,
+    "segments": 101,
+    "serving_bytes": 23733066810
+  },
+  "build_usage": {
+    "wall_s": 2600.9142966690124,
+    "user_s": 4877.409146,
+    "sys_s": 122.381895,
+    "max_rss_kib": 1415792,
+    "exit": 0,
+    "start": "2026-12-13T11:10:38.561759+00:00",
+    "memory_mib": 4608,
+    "cpu_seconds_limit": 18000
+  },
+  "throughput": {
+    "pages_s": 3856.943311376092,
+    "logical_bytes_s": 37941207.698916376
+  },
+  "check": {
+    "coordinates_checked": 768,
+    "deep": true,
+    "info": {
+      "analyzer": "uax29-17-nfkc-18-casefold-16-v1",
+      "data_bytes": 22378476655,
+      "dictionary_bytes": 863461765,
+      "documents": 10031579,
+      "enwiki": 7249099,
+      "frwiki": 2782480,
+      "input_bytes": 98681829537,
+      "missing_dates": 0,
+      "page_bytes": 491128390,
+      "position_cap": 3,
+      "postings": 4116471962,
+      "sampled": false,
+      "terms": 95224178,
+      "tokens": [
+        29359922,
+        12873384315
+      ],
+      "version": 2
+    },
+    "open_seconds": 12.410301812,
+    "total_seconds": 340.247670601
+  },
+  "check_usage": {
+    "wall_s": 340.45879470498767,
+    "user_s": 272.786251,
+    "sys_s": 14.560839,
+    "max_rss_kib": 2061864,
+    "exit": 0,
+    "start": "2026-12-13T11:53:59.565636+00:00",
+    "memory_mib": 4608,
+    "cpu_seconds_limit": 3600
+  }
+}
