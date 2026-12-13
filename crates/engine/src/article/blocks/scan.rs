@@ -404,13 +404,13 @@ impl ArticleIndex {
                         }
                         continue;
                     }
-                    let start = pos * batch.n;
                     let doc = Match {
                         row: (base + pos + 1) as u32,
                         mask: batch.masks[pos],
                         in_title: lane.titles & (1 << i) != 0,
                         page: &self.pages[base + pos],
-                        hits: &batch.hits[start..start + batch.n],
+                        batch: &batch.hits,
+                        slot: pos,
                     };
                     scorer.admit(doc, pool, stats);
                 }

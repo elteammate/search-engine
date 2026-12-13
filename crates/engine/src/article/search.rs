@@ -394,7 +394,8 @@ pub(super) struct Match<'a> {
     pub mask: u32,
     pub in_title: bool,
     pub page: &'a Page,
-    pub hits: &'a [Coordinates],
+    pub batch: &'a [Coordinates],
+    pub slot: usize,
 }
 
 pub(super) struct Scorer<'a> {
@@ -461,7 +462,8 @@ impl<'a> Scorer<'a> {
             mask,
             in_title,
             page: p,
-            hits,
+            batch,
+            slot,
         } = doc;
         let q = self.q;
         let matched = mask.count_ones();
@@ -478,6 +480,10 @@ impl<'a> Scorer<'a> {
             stats.pruned += 1;
             return;
         }
+        // Most full-list admissions lose above. Do the coordinate
+        // address calculation and bounds check only for survivors.
+        let n = q.words.len();
+        let hits = &batch[slot * n..(slot + 1) * n];
         let mut value = 0.;
         let mut remaining = mask;
         while remaining != 0 {
@@ -603,7 +609,8 @@ impl ArticleIndex {
                             mask,
                             in_title,
                             page: p,
-                            hits: &coords[offset * n..(offset + 1) * n],
+                            batch: &coords,
+                            slot: offset,
                         },
                         results,
                         stats,
