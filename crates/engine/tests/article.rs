@@ -370,3 +370,116 @@ fn bm25_uses_combined_df_and_proximity_only_uses_stored_offsets() {
         .unwrap();
     assert_eq!(fr.hits[0].score, bm.hits[0].score);
 }
+
+#[test]
+fn ranked_blocks_match_independent_token_scan_over_sparse_rows_and_repeats() {
+    let root = Fixture::new("rank-oracle");
+    let terms = ["red", "blue", "green", "café"];
+    let mut expected = Vec::new();
+    let v5 = root.index((1..=1049).map(|i: u32| {
+        let field = |n: u32, salt: u32| {
+            (0..n)
+                .map(|j| {
+                    let z = (i * 71 + salt + j * (i % 43 + 1)) % 101;
+                    match z {
+                        0..=2 => "red",
+                        3..=17 => "blue",
+                        18..=36 => "green",
+                        37..=42 => "café",
+                        _ => "unused",
+                    }
+                })
+                .collect::<Vec<_>>()
+        };
+        let title = field((i + 1) % 6, 51);
+        let text = field(i % 19 + 1, 23);
+        let d = record(
+            i * 5,
+            if i % 3 == 1 { "enwiki" } else { "frwiki" },
+            u64::from(i),
+            &title.join(" "),
+            &text.join(" "),
+            None,
+        );
+        expected.push([title, text]);
+        d
+    }));
+    let dest = root.0.join("articles");
+    build(&v5, &dest, &options()).unwrap();
+    let idx = ArticleIndex::open(&dest).unwrap();
+    let n = expected.len() as f64;
+    let avg = |f: usize| expected.iter().map(|d| d[f].len()).sum::<usize>() as f64 / n;
+    let idfs = terms.map(|term| {
+        let df = expected
+            .iter()
+            .filter(|d| d[0].contains(&term) || d[1].contains(&term))
+            .count();
+        ((n + 1.) / (df as f64 + 0.5)).ln()
+    });
+    let sat = |tf: f64, len: f64, average: f64, b: f64| {
+        tf * 2.2 / (tf + 1.2 * (1. - b + b * len / average))
+    };
+    for mode in ["bm25", "fields", "early"] {
+        for minimum in [1, 2, 3] {
+            let req = query(
+                json!({"query":"red blue blue green CAFÉ","ranking":mode,"minimum_match":minimum,"limit":79}),
+            );
+            let mut oracle = Vec::new();
+            for (i, d) in expected.iter().enumerate() {
+                let mut matches = 0;
+                let mut score = 0.;
+                for (j, term) in terms.iter().enumerate() {
+                    let tf = |f: usize| d[f].iter().filter(|w| w == &term).count() as f64;
+                    let len = |f: usize| d[f].len() as f64;
+                    if tf(0) + tf(1) == 0. {
+                        continue;
+                    }
+                    matches += 1;
+                    score += idfs[j]
+                        * if mode == "bm25" {
+                            sat(tf(0) + tf(1), len(0) + len(1), avg(0) + avg(1), 0.75)
+                        } else {
+                            2. * sat(tf(0), len(0), avg(0), 0.35) + sat(tf(1), len(1), avg(1), 0.75)
+                        };
+                }
+                if matches < minimum {
+                    continue;
+                }
+                if mode == "early" {
+                    let pair_sum = |words: &[&str]| {
+                        let positions = |t: usize| {
+                            words
+                                .iter()
+                                .enumerate()
+                                .filter_map(move |(i, &word)| (word == terms[t]).then_some(i))
+                                .take(3)
+                                .collect::<Vec<_>>()
+                        };
+                        let mut sum = 0.;
+                        for (a, b) in [(0, 1), (1, 1), (1, 2), (2, 3)] {
+                            let mut best = 0.0_f64;
+                            for left in positions(a) {
+                                for right in positions(b) {
+                                    if right > left {
+                                        best = best.max(1. / (right - left) as f64);
+                                    }
+                                }
+                            }
+                            sum += idfs[a].min(idfs[b]) * best;
+                        }
+                        sum
+                    };
+                    score += 0.5 * (2. * pair_sum(&d[0]) + pair_sum(&d[1]));
+                }
+                oracle.push(((i as u32 + 1) * 5, score));
+            }
+            oracle.sort_by(|a, b| b.1.total_cmp(&a.1).then(a.0.cmp(&b.0)));
+            let actual = idx.search(&req).unwrap().hits;
+            assert_eq!(actual.len(), 79.min(oracle.len()));
+            for (hit, (id, score)) in actual.iter().zip(oracle) {
+                assert_eq!(hit.id, id, "{mode} {minimum}");
+                assert!((hit.score - score).abs() < 1e-10);
+            }
+        }
+    }
+}

@@ -159,38 +159,15 @@ pub(super) fn early(a: Field, b: Field) -> f64 {
     }
 }
 
-pub(super) fn early_pairs(q: &Query, coords: &[Coordinates]) -> [f64; 2] {
-    let mut result = [0., 0.];
-    for pair in q.sequence.windows(2) {
-        let (l, r) = (pair[0], pair[1]);
-        let (a, b) = (coords[l], coords[r]);
-        let w = q.words[l].idf.min(q.words[r].idf);
-        result[0] += w * early(a.title, b.title);
-        result[1] += w * early(a.body, b.body);
-    }
-    result
-}
-
-pub(super) fn score(q: &Query, p: &Page, coords: &[Coordinates], ranking: Ranking) -> f64 {
+#[inline]
+fn contribution(avg: [f64; 2], p: &Page, c: Coordinates, ranking: Ranking) -> f64 {
     let [t, b] = p.lengths;
-    let [at, ab] = q.avg;
-    let mut sum = 0.;
-    for (word, c) in q.words.iter().zip(coords) {
-        let (title, body) = (c.title.tf, c.body.tf);
-        if title + body == 0 {
-            continue;
-        }
-        sum += word.idf
-            * match ranking {
-                Ranking::Bm25 => bm25(title + body, t + b, at + ab, 1.2, 0.75),
-                _ => 2. * bm25(title, t, at, 1.2, 0.35) + bm25(body, b, ab, 1.2, 0.75),
-            };
+    let [at, ab] = avg;
+    let (title, body) = (c.title.tf, c.body.tf);
+    match ranking {
+        Ranking::Bm25 => bm25(title + body, t + b, at + ab, 1.2, 0.75),
+        _ => 2. * bm25(title, t, at, 1.2, 0.35) + bm25(body, b, ab, 1.2, 0.75),
     }
-    if ranking == Ranking::Early {
-        let [title, body] = early_pairs(q, coords);
-        sum += 0.5 * (2. * title + body);
-    }
-    sum
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -291,43 +268,100 @@ impl ArticleIndex {
         })?;
         let mut checks = filter.cursors(&required);
         let mut cursors: Vec<_> = q.words.iter().map(|w| w.list.cursor()).collect();
-        let mut heads = [0; MAX_WORDS];
-        for (i, c) in cursors.iter_mut().enumerate() {
-            if c.next()? {
-                heads[i] = c.row;
-            }
-        }
         let mut results = Pool::new(limit, filter.exact());
-        let mut coords = [Coordinates::default(); MAX_WORDS];
+        // Accumulate one small range at a time. Each list advances linearly.
+        // The mask avoids probing all the words for every matching article,
+        // while visiting touched rows in order keeps the filter cursors monotone.
+        const ROWS: usize = 256;
         let n = q.words.len();
-        while let Some(row) = heads[..n].iter().copied().filter(|&r| r != 0).min() {
-            let page = self
-                .pages
-                .get(row as usize - 1)
-                .ok_or_else(|| invalid("row beyond page count"))?;
-            let mut matched = 0;
+        let mut heads: Vec<_> = cursors
+            .iter_mut()
+            .map(|c| {
+                c.next()
+                    .map(|yes| if yes { u64::from(c.row) } else { u64::MAX })
+            })
+            .collect::<io::Result<_>>()?;
+        let pairs: Vec<_> = if request.ranking == Ranking::Early {
+            q.sequence
+                .windows(2)
+                .map(|pair| {
+                    let (i, j) = (pair[0], pair[1]);
+                    (
+                        (1u32 << i) | (1u32 << j),
+                        i,
+                        j,
+                        q.words[i].idf.min(q.words[j].idf),
+                    )
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let mut coords = vec![Coordinates::default(); n * ROWS];
+        let mut scores = [0.; ROWS];
+        let mut masks = [0u32; ROWS];
+        loop {
+            let start = *heads.iter().min().unwrap();
+            if start == u64::MAX {
+                break;
+            }
+            let end = start + ROWS as u64;
+            let mut touched = [0u64; ROWS / 64];
             for (i, c) in cursors.iter_mut().enumerate() {
-                if heads[i] == row {
-                    matched += 1;
-                    coords[i] = c.hit;
-                    heads[i] = if c.next()? { c.row } else { 0 };
-                } else {
-                    coords[i] = Coordinates::default();
+                let word = &q.words[i];
+                let mut row = heads[i];
+                while row < end {
+                    let p = self
+                        .pages
+                        .get(row as usize - 1)
+                        .ok_or_else(|| invalid("row beyond page count"))?;
+                    let offset = (row - start) as usize;
+                    touched[offset / 64] |= 1 << (offset % 64);
+                    masks[offset] |= 1 << i;
+                    scores[offset] += word.idf * contribution(q.avg, p, c.hit, request.ranking);
+                    if !pairs.is_empty() {
+                        coords[offset * n + i] = c.hit;
+                    }
+                    row = if c.next()? {
+                        u64::from(c.row)
+                    } else {
+                        u64::MAX
+                    };
+                }
+                heads[i] = row;
+            }
+            for (group, mut touched) in touched.into_iter().enumerate() {
+                while touched != 0 {
+                    let offset = group * 64 + touched.trailing_zeros() as usize;
+                    touched &= touched - 1;
+                    let row = (start as usize + offset) as u32;
+                    let mask = std::mem::take(&mut masks[offset]);
+                    let matched = mask.count_ones();
+                    let mut value = std::mem::take(&mut scores[offset]);
+                    if (matched as usize) < request.minimum_match
+                        || !filter.meta(&self.pages[row as usize - 1])
+                        || !filter.possible(row, &mut checks)?
+                    {
+                        continue;
+                    }
+                    stats.scored += 1;
+                    let mut title = 0.;
+                    let mut body = 0.;
+                    for &(need, i, j, weight) in &pairs {
+                        if mask & need == need {
+                            let (l, r) = (coords[offset * n + i], coords[offset * n + j]);
+                            title += weight * early(l.title, r.title);
+                            body += weight * early(l.body, r.body);
+                        }
+                    }
+                    value += 0.5 * (2. * title + body);
+                    results.push(Scored {
+                        row,
+                        matched,
+                        value,
+                    });
                 }
             }
-            if matched < request.minimum_match
-                || !filter.meta(page)
-                || !filter.possible(row, &mut checks)?
-            {
-                continue;
-            }
-            stats.scored += 1;
-            let value = score(q, page, &coords[..n], request.ranking);
-            results.push(Scored {
-                row,
-                matched: matched as u32,
-                value,
-            });
         }
         let before = Instant::now();
         let rows = results.finish(self, filter, stats)?;
