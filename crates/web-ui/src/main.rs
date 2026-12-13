@@ -1,3 +1,4 @@
+mod articles;
 mod playground;
 mod ranked;
 
@@ -201,6 +202,20 @@ async fn run_export(
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let args: Vec<_> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some("--articles") {
+        let (snapshot, model) = match args.as_slice() {
+            [_, _, dir] => (dir, None),
+            [_, _, dir, flag, path] if flag == "--model" => (dir, Some(path.as_str())),
+            _ => return Err("usage: web-ui --articles SNAPSHOT [--model DIR]".into()),
+        };
+        let addr: std::net::SocketAddr = std::env::var("SEARCH_ADDR")
+            .unwrap_or_else(|_| "127.0.0.1:3000".into())
+            .parse()?;
+        if !addr.ip().is_loopback() {
+            return Err("article search requires a loopback address".into());
+        }
+        return serve(articles::router(snapshot, model)?, &addr.to_string()).await;
+    }
     if args.get(1).map(String::as_str) == Some("--rank-demo") {
         let [_, _, dir] = args.as_slice() else {
             return Err("usage: web-ui --rank-demo BUNDLE_DIRECTORY".into());
