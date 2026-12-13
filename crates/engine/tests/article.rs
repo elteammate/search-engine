@@ -862,3 +862,39 @@ fn skipping_preserves_every_pool_position_score_and_counter_with_retuned_bm25() 
     assert_eq!(pa.probe_counts, pb.probe_counts);
     assert_eq!(pa.query_features, pb.query_features);
 }
+
+#[test]
+fn a_later_heap_change_still_counts_a_locally_skipped_body_row() {
+    let root = Fixture::new("recount");
+    let source = root.index((1..=8192).map(|i| {
+        let (title, body) = match i {
+            1 => ("other", "common common"),
+            4097 => ("rare", "other"),
+            _ => ("other", "common"),
+        };
+        record(i, "enwiki", i.into(), title, body, None)
+    }));
+    let dest = root.0.join("snapshot");
+    build(&source, &dest, &options()).unwrap();
+    let stock = ArticleIndex::open(&dest).unwrap();
+    let mut fast = ArticleIndex::open(&dest).unwrap();
+    let path = root.0.join("blocks");
+    stock.build_blocks(&path).unwrap();
+    fast.enable_blocks(&path).unwrap();
+    // tf=2 establishes a cutoff above tf=1 but below the saturation
+    // bound. All second-batch common hits lose by local TF. Only in the
+    // second query does the rare title raise the cutoff above saturation.
+    for (text, winner, pruned) in [("common", 1, 0), ("common rare", 4097, 4095)] {
+        let req = query(json!({"query":text,"ranking":"fields","limit":1}));
+        let params = Some([1.2, 0., 0.]);
+        let (a, original) = stock.audit_rank(&req, None, params).unwrap();
+        let (b, actual) = fast.audit_rank(&req, None, params).unwrap();
+        assert_eq!(b.hits[0].id, winner);
+        assert_eq!(a.stats.pruned, pruned);
+        assert_eq!(b.stats.pruned, pruned);
+        assert_eq!(a.stats.scored, b.stats.scored);
+        assert_eq!(original.lexical, actual.lexical);
+        assert_eq!(actual.blocks.available, 128);
+        assert_eq!(actual.blocks.read, 64);
+    }
+}

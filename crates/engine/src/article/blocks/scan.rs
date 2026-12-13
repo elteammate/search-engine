@@ -3,7 +3,7 @@
 //! pass reads just those spans and feeds the shared scorer in row order.
 use super::{Block, BlockWork, List, WIDTH};
 use crate::article::{
-    ArticleIndex, Coordinates, Ranking, Stats, coordinate,
+    ArticleIndex, Coordinates, Page, Ranking, Stats, coordinate,
     filters::Predicate,
     invalid,
     search::{MAX_WORDS, Match, Pool, Scored, Scorer, Source, bm25},
@@ -20,6 +20,7 @@ struct Lane {
     in_title: [u64; MAX_WORDS],
     titles: u64,
     selected: u64,
+    recount: u64,
 }
 
 impl Lane {
@@ -45,7 +46,15 @@ impl Lane {
     // For any row, consider the *last* of its matched terms in this
     // permutation. Its score is bounded by the prefix through that term.
     // Retain all hits of every term whose prefix may reach the cutoff.
-    fn screen(&mut self, plan: &Plan<'_>, lane: usize, cutoff: f64, stats: &mut Stats) {
+    fn screen(
+        &mut self,
+        plan: &Plan<'_>,
+        lane: usize,
+        cutoff: f64,
+        stats: &mut Stats,
+        known: &[Coordinates],
+        masks: &mut [u32],
+    ) {
         if self.selected == 0 || cutoff <= 0. {
             return;
         }
@@ -90,19 +99,38 @@ impl Lane {
                 }
                 m
             };
-            let mut limit = plan.scorer.upper(mask(&self.hits[..n]));
-            if bit & self.titles != 0 && plan.scorer.ranking != Ranking::Bm25 {
-                limit += 2. * plan.scorer.upper(mask(&self.in_title[..n]));
+            let present = mask(&self.hits[..n]);
+            let title = if bit & self.titles != 0 {
+                mask(&self.in_title[..n])
+            } else {
+                0
+            };
+            let mut limit = plan.scorer.upper(present);
+            if title != 0 && plan.scorer.ranking != Ranking::Bm25 {
+                limit += 2. * plan.scorer.upper(title);
             }
             if limit < cutoff {
                 candidates &= !bit;
+            } else if present & plan.indexed != 0 {
+                let row = bit.trailing_zeros() as usize;
+                let slice = &known[row * n..(row + 1) * n];
+                if plan.local(lane, row, present, title, slice) < cutoff {
+                    candidates &= !bit;
+                    if title == 0 {
+                        // Tighter than the published row bound. That bound
+                        // might lose later in this batch, so recheck only
+                        // its count at this row's original heap position.
+                        self.recount |= bit;
+                        masks[row] = present;
+                    }
+                }
             }
         }
         let lost = self.selected & !candidates;
         // The original row predicate counts only title-free rows. Its
         // upper(mask) is monotone and the heap cutoff can only rise.
         stats.scored += lost.count_ones();
-        stats.pruned += (lost & !self.titles).count_ones();
+        stats.pruned += (lost & !self.titles & !self.recount).count_ones();
         self.selected = candidates;
     }
 }
@@ -111,29 +139,75 @@ impl Lane {
 // permitted parameters. Length zero and a saturated tf sentinel are
 // conservative. Each stored ordered-pair gap is worth at most one. The
 // scorer charges every pair (including repetitions) to one endpoint.
-fn impact(s: &Scorer<'_>, i: usize, [title, body]: [u16; 2]) -> f64 {
+fn lexical(s: &Scorer<'_>, i: usize, [title, body]: [u32; 2], [lt, lb]: [u32; 2]) -> f64 {
     let t = s.q.tuning;
-    let bound = |tf, b| {
+    let bound = |tf, len, avg, b| {
         if tf >= u32::from(u16::MAX) {
             t.k + 1.
         } else {
-            bm25(tf, 0, 1., t.k, b)
+            bm25(tf, len, avg, t.k, b)
         }
     };
-    let title = u32::from(title);
-    let body = u32::from(body);
+    let [at, ab] = s.q.avg;
     let lexical = if s.ranking == Ranking::Bm25 {
-        bound(title + body, t.body)
+        bound(title.saturating_add(body), lt + lb, at + ab, t.body)
     } else {
-        2. * bound(title, t.title) + bound(body, t.body)
+        2. * bound(title, lt, at, t.title) + bound(body, lb, ab, t.body)
     };
+    s.q.words[i].idf * lexical
+}
+
+fn impact(s: &Scorer<'_>, i: usize, [title, body]: [u16; 2]) -> f64 {
     let fields = 2. * f64::from(title != 0) + f64::from(body != 0);
-    s.q.words[i].idf * lexical + fields * s.pair_caps[i]
+    lexical(s, i, [title.into(), body.into()], [0, 0]) + fields * s.pair_caps[i]
 }
 
 struct Plan<'a> {
     scorer: &'a Scorer<'a>,
     order: Vec<usize>,
+    pages: &'a [Page],
+    indexed: u32,
+}
+
+impl Plan<'_> {
+    /// Use actual lengths, already decoded sparse TFs and local TF maxima
+    /// for the missing fields. A title-only hit need not have a body hit.
+    fn local(
+        &self,
+        lane: usize,
+        row: usize,
+        present: u32,
+        title: u32,
+        known: &[Coordinates],
+    ) -> f64 {
+        let lengths = self.pages[lane * WIDTH + row].lengths;
+        let mut rest = present;
+        let mut body = 0;
+        let mut bound = 0.;
+        while rest != 0 {
+            let i = rest.trailing_zeros() as usize;
+            rest &= rest - 1;
+            let tf = match &self.scorer.q.words[i].source {
+                Source::Full(_) => [known[i].title.tf, known[i].body.tf],
+                Source::Blocks(list) => {
+                    let [t, b] = list.blocks[lane].max_tf;
+                    [
+                        if title & (1 << i) == 0 {
+                            0
+                        } else {
+                            u32::from(t)
+                        },
+                        u32::from(b),
+                    ]
+                }
+            };
+            if tf[1] != 0 {
+                body |= 1 << i;
+            }
+            bound += lexical(self.scorer, i, tf, lengths);
+        }
+        (bound + self.scorer.pair_ceiling(body, title)) * (1. + 1e-10)
+    }
 }
 
 struct Batch {
@@ -228,6 +302,8 @@ impl ArticleIndex {
         let mut plan = Plan {
             scorer,
             order: (0..words.len()).collect(),
+            pages: &self.pages,
+            indexed: 0,
         };
         plan.order.sort_unstable_by(|&i, &j| {
             scorer
@@ -245,6 +321,7 @@ impl ArticleIndex {
                     sparse.push((i, cursor, more));
                 }
                 Source::Blocks(list) => {
+                    plan.indexed |= 1 << i;
                     work.available += u64::from(list.nonempty);
                     work.postings += u64::from(list.df);
                     work.bytes += u64::from(list.bytes());
@@ -299,7 +376,14 @@ impl ArticleIndex {
                     }
                 }
                 let before = lane.selected.count_ones();
-                lane.screen(&plan, base / WIDTH + j, cutoff, stats);
+                lane.screen(
+                    &plan,
+                    base / WIDTH + j,
+                    cutoff,
+                    stats,
+                    &batch.hits[j * WIDTH * batch.n..],
+                    &mut batch.masks[j * WIDTH..],
+                );
                 work.rows_bypassed += before - lane.selected.count_ones();
                 any |= lane.selected != 0;
             }
@@ -312,11 +396,17 @@ impl ArticleIndex {
             // The cutoff may have risen within the batch. The shared row
             // predicate tests again, keeping all original counters exact.
             for (j, lane) in batch.lanes[..count].iter().enumerate() {
-                let mut bits = lane.selected;
+                let mut bits = lane.selected | lane.recount;
                 while bits != 0 {
                     let i = bits.trailing_zeros() as usize;
                     bits &= bits - 1;
                     let pos = j * WIDTH + i;
+                    if lane.recount & (1 << i) != 0 {
+                        if scorer.upper(batch.masks[pos]) < pool.cutoff().unwrap_or(0.) {
+                            stats.pruned += 1;
+                        }
+                        continue;
+                    }
                     let start = pos * batch.n;
                     let doc = Match {
                         row: (base + pos + 1) as u32,
@@ -390,6 +480,8 @@ mod tests {
         let plan = Plan {
             scorer: &s,
             order: vec![0],
+            pages: &[],
+            indexed: 0,
         };
         let mut lane = Lane {
             selected: u64::MAX,
@@ -397,9 +489,9 @@ mod tests {
         };
         lane.hits[0] = u64::MAX;
         let mut stats = Stats::default();
-        lane.screen(&plan, 0, s.upper(1), &mut stats);
+        lane.screen(&plan, 0, s.upper(1), &mut stats, &[], &mut []);
         assert_eq!(lane.selected, u64::MAX);
-        lane.screen(&plan, 0, s.upper(1).next_up(), &mut stats);
+        lane.screen(&plan, 0, s.upper(1).next_up(), &mut stats, &[], &mut []);
         assert_eq!(lane.selected, 0);
         assert_eq!(stats.scored, 64);
         assert_eq!(stats.pruned, 64);

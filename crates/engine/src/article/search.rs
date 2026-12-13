@@ -437,6 +437,19 @@ impl<'a> Scorer<'a> {
         self.bounds.upper(mask)
     }
 
+    pub fn pair_ceiling(&self, body: u32, title: u32) -> f64 {
+        let mut value = 0.;
+        for &(need, _, _, weight) in &self.pairs {
+            if body & need == need {
+                value += 0.5 * weight;
+            }
+            if title & need == need {
+                value += weight;
+            }
+        }
+        value
+    }
+
     /// The same admission counter, row bound, floating addition order and
     /// tie-breaking heap for the exhaustive and block-at-a-time traversals.
     #[inline]
