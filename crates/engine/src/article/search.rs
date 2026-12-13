@@ -98,6 +98,7 @@ pub struct Stats {
     /// Admitted rows whose score upper bound lost to the current Kth.
     pub pruned: u32,
     pub forward_checked: u32,
+    pub forward_reads: u32,
     pub lookup_ms: f64,
     pub scoring_ms: f64,
     pub forward_ms: f64,
@@ -281,7 +282,11 @@ impl Pool {
         let mut result = Vec::with_capacity(self.limit);
         while let Some(s) = heap.pop() {
             stats.forward_checked += 1;
-            if filter.accepts(index, &index.pages[s.row as usize - 1])? {
+            if filter.accepts(
+                index,
+                &index.pages[s.row as usize - 1],
+                &mut stats.forward_reads,
+            )? {
                 result.push(s);
                 if result.len() == self.limit {
                     break;

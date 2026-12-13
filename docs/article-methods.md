@@ -124,7 +124,12 @@ template and reference words, participates just as in the original store.
 The engine applies wiki and date predicates at the row and prechecks all
 required word counts in the same field. These checks can only disqualify
 impossible matches. With exact clauses, a heap retains the possible articles
-in score order. Only a full forward-record token check can admit a page.
+in score order. Only a full forward-field token check can admit a page.
+The page directory stores complete original titles. A title-only filter
+checks the tokens there, avoiding a second read of the compressed body.
+For `either`, a title match still needs a body check if the body can veto
+it. The `forward_checked` counter counts pages tested for phrases and
+`forward_reads` counts original body fetches.
 Continue past failures until there are K eligible articles (50 for L2) or
 the heap is empty. No overfetch multiplier or early page cap can hide a
 qualifying article. This path can hold one 16-byte candidate per possible

@@ -292,7 +292,20 @@ fn unified_top_k_inclusive_dates_and_uncapped_exact_backfill() {
         [20, 45]
     );
     assert_eq!(filtered.stats.forward_checked, 4);
+    assert_eq!(filtered.stats.forward_reads, 4);
     assert_eq!(ids(10, json!({"phrase":"red blue","field":"title"})), [99]);
+    let title = run(10, json!({"phrase":"red blue","field":"title"}));
+    assert!(title.stats.forward_checked > 0);
+    assert_eq!(title.stats.forward_reads, 0);
+    // The title includes the desired phrase but the body vetoes it.
+    assert!(ids(10, json!({"phrase":"red blue","exclude_phrase":"rocket"})).is_empty());
+    assert_eq!(
+        ids(
+            10,
+            json!({"phrase":"red blue","exclude_phrase":"rocket","field":"title"})
+        ),
+        [99]
+    );
     let both = ids(10, json!({"phrase":"red blue","exclude_phrase":"blue red"}));
     assert_eq!(both, [99]); // doc 50 must not match across the title/body boundary
     assert_eq!(ids(10, json!({"phrase":"red red"})), Vec::<u32>::new());

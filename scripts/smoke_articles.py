@@ -30,8 +30,21 @@ def exercise(binary, article, snapshot, requests, model=None):
             response = api("/api/articles", req)
             assert response["hits"] == row["hits"]
             assert response["terms"] == row["terms"]
-            for k in ("scored", "minimum_match", "forward_checked"):
+            for k in ("scored", "minimum_match", "pruned", "forward_checked", "forward_reads"):
                 assert response["stats"][k] == row["stats"][k]
+            filters = req.get("filters", {})
+            if filters.get("phrase") or filters.get("exclude_phrase"):
+                assert row["stats"]["pruned"] == 0
+                assert row["stats"]["forward_checked"] >= len(response["hits"])
+                if filters.get("field") == "title":
+                    assert row["stats"]["forward_reads"] == 0
+            for hit in response["hits"]:
+                if "wiki" in filters:
+                    assert hit["wiki"] == filters["wiki"]
+                if ("edited_from" in filters or "edited_to" in filters) and not hit["edited_on"]:
+                    assert filters.get("include_missing_dates")
+                elif hit["edited_on"]:
+                    assert filters.get("edited_from", "") <= hit["edited_on"] <= filters.get("edited_to", "9999-12-31")
             assert len({(r["wiki"], r["source_page_id"]) for r in response["hits"]}) == len(response["hits"])
         assert "error" in api("/api/articles", {"query": "", "limit": 10}, status=400)
         assert "error" in api("/api/articles", {"query": "hi", "unknown": 42}, status=422)
@@ -74,11 +87,16 @@ def fixture(web, article):
             dict(query="comet", limit=2, filters=dict(phrase="ice star", field="body")),
             dict(query="comet", filters=dict(edited_to="2025-06-15", include_missing_dates=True, wiki="frwiki")),
             dict(query="comet", filters=dict(exclude_phrase="ice cold")),
+            dict(query="comet", filters=dict(phrase="comet comet", field="title")),
+            dict(query="comet", filters=dict(phrase="comet comet", exclude_phrase="ice cold")),
         ]
         info, rows = exercise(web, article, snapshot, queries)
         assert info["index"]["missing_dates"] == 1
-        assert [[h["id"] for h in r["hits"]] for r in rows] == [[10, 20], [10, 20], [40, 30], [20, 30], [40, 30]]
+        assert [[h["id"] for h in r["hits"]] for r in rows] == [
+            [10, 20], [10, 20], [40, 30], [20, 30], [40, 30], [10, 20], []]
         assert rows[2]["stats"]["forward_checked"] == 4
+        assert rows[2]["stats"]["forward_reads"] == 4
+        assert rows[6]["stats"]["forward_reads"] == 2
         assert before == {p.name: p.read_bytes() for p in original.iterdir()}
         # Refusal happens before binding, including for a missing directory.
         reject = subprocess.run([web, "--articles", root / "does-not-exist"],

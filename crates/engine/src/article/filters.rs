@@ -131,28 +131,29 @@ impl Predicate {
         Ok(true)
     }
 
-    pub fn accepts(&self, index: &ArticleIndex, p: &Page) -> io::Result<bool> {
-        let doc = index.document(p.id)?;
-        let mut found = self.include.is_empty();
-        for (scope, text) in [(Scope::Title, &doc.title), (Scope::Body, &doc.text)] {
-            if matches!(
-                (scope, self.field),
-                (Scope::Title, Scope::Body) | (Scope::Body, Scope::Title)
-            ) {
-                continue;
-            }
+    pub fn accepts(&self, index: &ArticleIndex, p: &Page, reads: &mut u32) -> io::Result<bool> {
+        let matches = |text: &str| {
             let words: Vec<_> = tokenizer::tokenize(text).collect();
             let present = |phrase: &[Term]| {
                 !phrase.is_empty() && words.windows(phrase.len()).any(|w| w == phrase)
             };
-            if present(&self.exclude) {
+            (present(&self.include), present(&self.exclude))
+        };
+        let mut found = self.include.is_empty();
+        // The forward page directory already has the entire original title.
+        // An exclusion in the body can still veto a title match in Either.
+        if !matches!(self.field, Scope::Body) {
+            let (included, excluded) = matches(&p.title);
+            if excluded {
                 return Ok(false);
             }
-            found |= present(&self.include);
-            if found && self.exclude.is_empty() {
-                return Ok(true);
+            found |= included;
+            if matches!(self.field, Scope::Title) || (found && self.exclude.is_empty()) {
+                return Ok(found);
             }
         }
-        Ok(found)
+        *reads += 1;
+        let (included, excluded) = matches(&index.document(p.id)?.text);
+        Ok(!excluded && (found || included))
     }
 }
