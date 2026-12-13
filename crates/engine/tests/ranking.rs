@@ -481,3 +481,56 @@ fn dense_projection_is_bound_to_document_contents_and_row_order() {
     fs::write(&file, bytes).unwrap();
     assert!(DenseIndex::open(&index, &file).is_err());
 }
+
+#[test]
+fn cached_gate_matches_independent_predictions_for_both_fields_and_slot_63() {
+    use engine::ranking::{GATE_FEATURES, Quorum};
+    let temp = Temp(std::env::temp_dir().join(format!("gate-cache-{}", std::process::id())));
+    fs::create_dir(&temp.0).unwrap();
+    let file = temp.0.join("model.json");
+    let model = serde_json::json!({
+        "schema": GATE_FEATURES, "scale": 1., "bias": 0.,
+        "trees":[{"splits":[[8,0.5],[9,1.5],[1,1.5]], "leaves":[0.,1.,2.,3.,4.,5.,6.,7.]}]
+    });
+    fs::write(&file, model.to_string()).unwrap();
+    let gate = Quorum::open(&file).unwrap();
+    let index = RankIndex::build(vec![
+        doc(1, "", "w0"),
+        doc(2, "w63", "w0"),
+        doc(3, "", "w0 w63"),
+        doc(4, "w63 w63", "w0 w63"),
+        doc(5, "w63", "w63 w0 w0"),
+        doc(6, "", "w0 w0"),
+    ])
+    .unwrap();
+    let text = (0..64)
+        .map(|i| format!("w{i}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let query = index.prepare(&text).unwrap();
+    assert_eq!(query.distinct_terms(), 64);
+    let margins: Vec<_> = (1..=6)
+        .map(|id| gate.margin(&query.gate_input(id).unwrap()))
+        .collect();
+    assert_eq!(margins, [0., 5., 6., 7., 7., 0.]);
+    let cuts = [0., 1., 5., 6., 7., 8.];
+    let (_, counts) = query.calibration(&gate, &cuts).unwrap();
+    for (cut, n) in cuts.into_iter().zip(counts) {
+        let mut ids = Vec::new();
+        query
+            .rank_observing(
+                &Config {
+                    quorum_margin: Some(cut),
+                    ..Default::default()
+                },
+                Some(&gate),
+                |id| ids.push(id),
+            )
+            .unwrap();
+        let expected: Vec<_> = (1..=6)
+            .filter(|&id| margins[id as usize - 1] >= cut)
+            .collect();
+        assert_eq!(ids, expected);
+        assert_eq!(ids.len(), n);
+    }
+}

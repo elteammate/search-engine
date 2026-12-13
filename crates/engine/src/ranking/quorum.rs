@@ -1,6 +1,26 @@
 //! L0 admission before BM25 or position reads. Scores never affect ordering.
 use super::{Match, Query, trees::Ensemble};
-use std::{io, path::Path};
+use std::{collections::HashMap, io, path::Path};
+
+// A coverage vector depends only on the two sets of matched query words.
+// The same query and model must own the cache for its entire lifetime.
+#[derive(Default)]
+pub(super) struct MarginCache(HashMap<[u64; 2], f64>);
+
+impl MarginCache {
+    pub(super) fn predict(&mut self, query: &Query<'_>, model: &Quorum, matches: &[Match]) -> f64 {
+        let mut key = [0u64; 2];
+        for m in matches {
+            for (mask, tf) in key.iter_mut().zip(m.posting.tf) {
+                *mask |= u64::from(tf > 0) << m.word;
+            }
+        }
+        *self
+            .0
+            .entry(key)
+            .or_insert_with(|| model.margin(&query.coverage(matches)))
+    }
+}
 
 pub const GATE_FEATURES: [&str; 11] = [
     "distinct_words",
@@ -84,12 +104,13 @@ impl Query<'_> {
         }
         let mut counts = vec![0; self.words.len() + 1];
         let mut bins = vec![0; cuts.len() + 1];
+        let mut margins = MarginCache::default();
         for matches in &self.rows {
             if matches.is_empty() {
                 continue;
             }
             counts[matches.len()] += 1;
-            let margin = model.margin(&self.coverage(matches));
+            let margin = margins.predict(self, model, matches);
             bins[cuts.partition_point(|&cut| cut <= margin)] += 1;
         }
         for i in (1..cuts.len()).rev() {

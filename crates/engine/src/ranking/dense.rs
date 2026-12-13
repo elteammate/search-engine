@@ -155,7 +155,7 @@ impl DenseIndex {
         // Sorted accumulation makes scores reproducible even near ties.
         let mut counts = std::collections::BTreeMap::<Term, u32>::new();
         for (i, word) in tokenizer::tokenize(text).enumerate() {
-            if i >= 64 {
+            if i >= super::MAX_WORDS {
                 return Err("query exceeds 64 tokens");
             }
             *counts.entry(word).or_default() += 1;

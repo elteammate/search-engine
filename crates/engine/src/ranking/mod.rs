@@ -22,6 +22,9 @@ use std::collections::HashMap;
 pub use storage::{IndexStats, RankIndex};
 use storage::{List, Posting};
 
+// Each matched query term occupies one bit per field in the L0 prediction cache.
+const MAX_WORDS: usize = u64::BITS as usize;
+
 #[derive(Debug, Default, Clone, Copy, Deserialize, Serialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum Order {
@@ -149,7 +152,7 @@ impl RankIndex {
         let mut words = Vec::new();
         let mut rows = vec![Vec::new(); self.docs.len()];
         for term in tokenizer::tokenize(text) {
-            if sequence.len() >= 64 {
+            if sequence.len() >= MAX_WORDS {
                 return Err("query exceeds 64 tokens");
             }
             let slot = *slots.entry(term).or_insert_with_key(|key| {
@@ -341,6 +344,7 @@ impl Query<'_> {
             .max((config.min_fraction * self.words.len() as f64).ceil() as usize);
         let mut hits = Vec::new();
         let mut matched = 0;
+        let mut margins = quorum::MarginCache::default();
         let mut admit = |row: usize| {
             observe(self.index.docs[row].doc.id);
             hits.push(self.score(row, &self.rows[row], config));
@@ -354,7 +358,7 @@ impl Query<'_> {
                     continue;
                 }
                 budget += usize::from(matches.len() >= minimum);
-                candidates.push((row, model.margin(&self.coverage(matches))));
+                candidates.push((row, margins.predict(self, model, matches)));
             }
             matched = candidates.len();
             candidates.sort_unstable_by(|&(i, a), &(j, b)| b.total_cmp(&a).then(i.cmp(&j)));
@@ -369,7 +373,7 @@ impl Query<'_> {
                 matched += 1;
                 if matches.len() >= minimum
                     && cutoff.is_none_or(|(model, margin)| {
-                        model.margin(&self.coverage(matches)) >= margin
+                        margins.predict(self, model, matches) >= margin
                     })
                 {
                     admit(row);
