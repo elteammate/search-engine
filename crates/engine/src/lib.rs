@@ -1,15 +1,16 @@
-//! Small in-memory inverted index for experimenting with Wikipedia articles.
+//! Wikipedia corpus, Boolean retrieval and classic in-memory search.
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead};
 
 pub mod core;
+pub mod corpus;
 pub mod index;
 pub mod query;
 pub mod tokenizer;
 pub mod tracing;
 
-#[derive(Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Document {
     pub id: u32,
     pub title: String,

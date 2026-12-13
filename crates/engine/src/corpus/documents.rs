@@ -1,7 +1,7 @@
-//! UI document hydration, independent of posting execution and query sessions.
-use engine::{Document, core::DocId};
-use serde::{Deserialize, Serialize};
+//! Synchronous document access, independent of runtime-local posting cursors.
+use crate::{Document, Index, core::DocId};
 use std::{
+    borrow::Cow,
     collections::HashMap,
     fs::File,
     io::{self, BufReader, Read, Seek, SeekFrom},
@@ -11,17 +11,18 @@ use std::{
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
-#[derive(Deserialize, Serialize)]
-pub struct ResultRow {
-    pub id: String,
-    pub title: String,
-    pub url: String,
-    pub snippet: String,
-}
-pub enum Documents {
-    Memory(HashMap<DocId, Document>),
+
+/// Share this handle with readers outside the Monoio worker. Disk reads block.
+pub struct Documents(Store);
+
+enum Store {
+    Memory {
+        index: Index,
+        positions: HashMap<DocId, usize>,
+    },
     Disk(DiskDocuments),
 }
+
 const DATA_MAGIC: &[u8; 8] = b"DOCZST01";
 const INDEX_MAGIC: &[u8; 8] = b"DOCIDX01";
 const BLOCK_TARGET: usize = 256 * 1024;
@@ -36,7 +37,7 @@ struct Entry {
     start: u32,
     len: u32,
 }
-pub struct DiskDocuments {
+struct DiskDocuments {
     reader: Mutex<Reader>,
     entries: Vec<Entry>,
 }
@@ -133,11 +134,49 @@ impl DocumentWriter {
     }
 }
 impl Documents {
+    pub(super) fn memory(index: Index, positions: HashMap<DocId, usize>) -> Self {
+        Self(Store::Memory { index, positions })
+    }
+
+    /// The classic ranked index exists only for an in-memory corpus.
+    pub fn classic_index(&self) -> Option<&Index> {
+        match &self.0 {
+            Store::Memory { index, .. } => Some(index),
+            Store::Disk(_) => None,
+        }
+    }
+
+    /// Borrow a RAM document or decode its complete record from a zstd frame.
+    pub fn get(&self, id: DocId) -> io::Result<Cow<'_, Document>> {
+        match &self.0 {
+            Store::Memory { index, positions } => positions
+                .get(&id)
+                .map(|&position| Cow::Borrowed(&index.documents[position]))
+                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Document not found")),
+            Store::Disk(docs) => {
+                let doc: Document =
+                    serde_json::from_slice(&docs.raw(id.get())?).map_err(io::Error::other)?;
+                if doc.id != id.get() {
+                    return Err(invalid("document ID differs from directory entry"));
+                }
+                Ok(Cow::Owned(doc))
+            }
+        }
+    }
+
+    /// Read the original article text without applying display truncation.
+    pub fn text(&self, id: DocId) -> io::Result<String> {
+        Ok(match self.get(id)? {
+            Cow::Borrowed(doc) => doc.text.clone(),
+            Cow::Owned(doc) => doc.text,
+        })
+    }
+
     /// Actual live IDs from the already loaded directory, without reading bodies.
     pub(super) fn live_ids(&self, max_bytes: usize) -> io::Result<Vec<DocId>> {
-        let count = match self {
-            Self::Memory(docs) => docs.len(),
-            Self::Disk(docs) => docs.entries.len(),
+        let count = match &self.0 {
+            Store::Memory { positions, .. } => positions.len(),
+            Store::Disk(docs) => docs.entries.len(),
         };
         if count
             .checked_mul(size_of::<DocId>())
@@ -148,12 +187,12 @@ impl Documents {
             ));
         }
         let mut ids = Vec::with_capacity(count);
-        match self {
-            Self::Memory(docs) => {
-                ids.extend(docs.keys().copied());
+        match &self.0 {
+            Store::Memory { positions, .. } => {
+                ids.extend(positions.keys().copied());
                 ids.sort_unstable();
             }
-            Self::Disk(docs) => ids.extend(
+            Store::Disk(docs) => ids.extend(
                 docs.entries
                     .iter()
                     .map(|entry| DocId::new(entry.id).unwrap()),
@@ -171,7 +210,9 @@ impl Documents {
             return Err(invalid("unsupported document store"));
         }
         let mut index = BufReader::new(File::open(directory.join("documents.idx"))?);
-        if index.get_ref().metadata()?.len() != 16 + count as u64 * ENTRY_BYTES {
+        if count > u32::MAX as usize
+            || index.get_ref().metadata()?.len() != 16 + count as u64 * ENTRY_BYTES
+        {
             return Err(invalid("document directory size mismatch"));
         }
         index.read_exact(&mut magic)?;
@@ -211,7 +252,7 @@ impl Documents {
             previous = e.id;
             entries.push(e);
         }
-        Ok(Self::Disk(DiskDocuments {
+        Ok(Self(Store::Disk(DiskDocuments {
             reader: Mutex::new(Reader {
                 file,
                 compressed: Vec::new(),
@@ -219,38 +260,7 @@ impl Documents {
                 cached: None,
             }),
             entries,
-        }))
-    }
-    pub fn text(&self, id: DocId) -> io::Result<String> {
-        match self {
-            Self::Memory(docs) => docs
-                .get(&id)
-                .map(|doc| doc.text.clone())
-                .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Document not found")),
-            Self::Disk(docs) => {
-                let doc: Document =
-                    serde_json::from_slice(&docs.raw(id.get())?).map_err(io::Error::other)?;
-                Ok(doc.text)
-            }
-        }
-    }
-
-    pub fn row(&self, id: DocId) -> io::Result<ResultRow> {
-        match self {
-            Self::Memory(docs) => {
-                let doc = docs.get(&id).ok_or_else(|| invalid("missing document"))?;
-                Ok(ResultRow {
-                    id: id.to_string(),
-                    title: doc.title.clone(),
-                    url: doc.url.clone(),
-                    snippet: doc.text.chars().take(260).collect(),
-                })
-            }
-            Self::Disk(docs) => docs.read(id.get()),
-        }
-    }
-    pub fn rows(&self, ids: &[DocId]) -> io::Result<Vec<ResultRow>> {
-        ids.iter().map(|id| self.row(*id)).collect()
+        })))
     }
 }
 impl DiskDocuments {
@@ -278,16 +288,12 @@ impl DiskDocuments {
             *decoded = zstd::bulk::decompress(compressed, e.decoded as usize)?;
             *cached = Some(e.block);
         }
+        // Entries are bounds-checked against the declared frame size on open.
+        // Check that size against the actual frame, including on cache hits.
+        if decoded.len() != e.decoded as usize {
+            return Err(invalid("document frame size mismatch"));
+        }
         Ok(decoded[e.start as usize..(e.start + e.len) as usize].to_vec())
-    }
-    fn read(&self, id: u32) -> io::Result<ResultRow> {
-        let doc: Document = serde_json::from_slice(&self.raw(id)?).map_err(io::Error::other)?;
-        Ok(ResultRow {
-            id: doc.id.to_string(),
-            title: doc.title,
-            url: doc.url,
-            snippet: doc.text.chars().take(260).collect(),
-        })
     }
 }
 
@@ -307,14 +313,14 @@ mod tests {
         }
         writer.finish(&root).unwrap();
         let docs = Documents::open(&root, 4).unwrap();
-        let Documents::Disk(ref disk) = docs else {
+        let Store::Disk(ref disk) = docs.0 else {
             unreachable!()
         };
         for (id, raw) in expected.iter().rev().chain(expected.iter()) {
             assert_eq!(disk.raw(*id).unwrap(), *raw);
             let original: Document = serde_json::from_slice(raw).unwrap();
             assert_eq!(docs.text(DocId::new(*id).unwrap()).unwrap(), original.text);
-            assert_eq!(docs.row(DocId::new(*id).unwrap()).unwrap().title, "Café");
+            assert_eq!(docs.get(DocId::new(*id).unwrap()).unwrap().title, "Café");
         }
         assert!(
             std::fs::metadata(root.join("documents.zst")).unwrap().len()
@@ -322,7 +328,23 @@ mod tests {
         );
         assert!(disk.raw(2).is_err());
         drop(docs);
+        assert!(Documents::open(&root, usize::MAX).is_err());
         let mut index = std::fs::read(root.join("documents.idx")).unwrap();
+        // A sorted but incorrect directory key must not return another article.
+        index[16..20].copy_from_slice(&2_u32.to_le_bytes());
+        std::fs::write(root.join("documents.idx"), &index).unwrap();
+        let docs = Documents::open(&root, 4).unwrap();
+        let error = docs.get(DocId::new(2).unwrap()).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        drop(docs);
+        index[16..20].copy_from_slice(&1_u32.to_le_bytes());
+        let decoded = u32::from_le_bytes(index[32..36].try_into().unwrap());
+        index[32..36].copy_from_slice(&(decoded + 1).to_le_bytes());
+        std::fs::write(root.join("documents.idx"), &index).unwrap();
+        let docs = Documents::open(&root, 4).unwrap();
+        let error = docs.get(DocId::new(1).unwrap()).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        drop(docs);
         index[16..20].fill(0);
         std::fs::write(root.join("documents.idx"), index).unwrap();
         assert!(Documents::open(&root, 4).is_err());

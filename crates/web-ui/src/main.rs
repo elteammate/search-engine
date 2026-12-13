@@ -7,13 +7,12 @@ use axum::{
     response::{Html, IntoResponse, Response},
     routing::{get, post},
 };
-use engine::{DocumentMetadata, Index};
-use serde::{Deserialize, Serialize};
-use std::{
-    fs::File,
-    io::BufReader,
-    sync::{Arc, Mutex},
+use engine::{
+    DocumentMetadata,
+    corpus::{self, QueryRequest},
 };
+use serde::{Deserialize, Serialize};
+use std::sync::{Arc, Mutex};
 
 #[derive(Deserialize)]
 struct SearchQuery {
@@ -41,7 +40,7 @@ async fn search(
     State(state): State<AppState>,
     Query(query): Query<SearchQuery>,
 ) -> Result<Json<SearchResponse>, ApiError> {
-    let index = state.index.as_ref().ok_or_else(|| {
+    let index = state.queries.documents.classic_index().ok_or_else(|| {
         api_error(
             StatusCode::NOT_IMPLEMENTED,
             "Classic ranked search is unavailable in disk mode; use the query workbench",
@@ -67,7 +66,6 @@ async fn search(
 
 #[derive(Clone)]
 struct AppState {
-    index: Option<Arc<Index>>,
     queries: playground::QueryService,
     sessions: Arc<Mutex<playground::sessions::Sessions>>,
 }
@@ -79,12 +77,11 @@ async fn run_query(
     Json(request): Json<playground::RunRequest>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
     let error = |status, message: String| (status, Json(serde_json::json!({"error": message})));
-    request
-        .validate()
-        .map_err(|message| error(StatusCode::BAD_REQUEST, message))?;
+    let query = QueryRequest::new(request.script, request.result_limit, request.batch_size)
+        .map_err(|message| api_error(StatusCode::BAD_REQUEST, message))?;
     let response = state
         .queries
-        .submit(request)
+        .submit(query, request.level)
         .map_err(|message| error(StatusCode::TOO_MANY_REQUESTS, message.into()))?;
     let run = response.await.map_err(|_| {
         error(
@@ -215,7 +212,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::thread::spawn(move || -> std::io::Result<()> {
             monoio::RuntimeBuilder::<monoio::FusionDriver>::new()
                 .build()?
-                .block_on(playground::disk::resume(&directory, &plan))
+                .block_on(corpus::resume_index(&directory, &plan))
         })
         .join()
         .map_err(|_| "index recovery panicked")??;
@@ -234,7 +231,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         std::thread::spawn(move || {
             monoio::RuntimeBuilder::<monoio::FusionDriver>::new()
                 .build()?
-                .block_on(playground::disk::build(&source, &destination))
+                .block_on(corpus::build_index(&source, &destination))
         })
         .join()
         .map_err(|_| "index builder panicked")??;
@@ -244,15 +241,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .nth(1)
         .unwrap_or_else(|| "/hdd/search-engine/index-unicode-v1".into());
     eprintln!("Loading {path} (run python3 scripts/download_wikipedia.py if missing)…");
-    let index = if std::path::Path::new(&path).is_dir() {
-        None
-    } else {
-        Some(Arc::new(Index::from_jsonl(BufReader::new(File::open(
-            &path,
-        )?))?))
-    };
-    let queries =
-        playground::QueryService::start(&path, playground::auxiliary::AuxConfig::from_env()?)?;
+    let queries = playground::QueryService::start(&path, playground::auxiliary::from_env()?)?;
     let app = Router::new()
         .route(
             "/",
@@ -288,7 +277,6 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .route("/api/runs/{id}/record/{sequence}", get(run_record))
         .route("/api/runs/{id}/{view}", get(run_page))
         .with_state(AppState {
-            index,
             queries,
             sessions: Arc::new(Mutex::new(Default::default())),
         });

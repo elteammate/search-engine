@@ -220,6 +220,7 @@ dependencies = [
  "smol_str",
  "unicode-normalization",
  "unicode-segmentation",
+ "zstd",
 ]
 
 [[package]]
@@ -1041,7 +1042,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
- "zstd",
 ]
 
 [[package]]

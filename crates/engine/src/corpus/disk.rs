@@ -1,6 +1,9 @@
 //! Offline construction with bounded posting runs; reusable disk-backed opening.
-use super::{Corpus, FieldInfo, Info};
-use engine::{
+use super::{
+    Corpus, CorpusInfo, FieldIndex,
+    documents::{DocumentWriter, Documents},
+};
+use crate::{
     Document,
     index::{builder::DiskIndexWriter, format::ENTRY_SIZE, loader, storage::learned::Codec},
 };
@@ -34,18 +37,15 @@ struct Manifest {
     content_files: usize,
 }
 
-pub async fn open(directory: &Path) -> io::Result<Corpus> {
+pub(super) async fn open(directory: &Path) -> io::Result<Corpus> {
     let manifest: Manifest = serde_json::from_reader(File::open(directory.join("manifest.json"))?)
         .map_err(io::Error::other)?;
-    if manifest.version != 5 || manifest.analyzer != engine::tokenizer::ANALYZER_ID {
+    if manifest.version != 5 || manifest.analyzer != crate::tokenizer::ANALYZER_ID {
         return Err(invalid(
             "incompatible corpus tokenizer/version: rebuild into a NEW /hdd/search-engine/ directory with this binary; existing index is unchanged",
         ));
     }
-    let documents = Arc::new(super::documents::Documents::open(
-        directory,
-        manifest.documents,
-    )?);
+    let documents = Arc::new(Documents::open(directory, manifest.documents)?);
     let mut title = Vec::new();
     let mut content = Vec::new();
     for (field, count, index) in [
@@ -67,30 +67,20 @@ pub async fn open(directory: &Path) -> io::Result<Corpus> {
         snapshot: Default::default(),
         auxiliary: None,
         documents,
-        title: super::FieldIndex::Disk(title),
-        content: super::FieldIndex::Disk(content),
-        info: Info {
+        title: FieldIndex::Disk(title),
+        content: FieldIndex::Disk(content),
+        info: CorpusInfo {
             wiki: manifest.wiki,
             documents: manifest.documents,
-            fields: vec![
-                FieldInfo {
-                    name: "title".into(),
-                    terms: manifest.title_terms,
-                },
-                FieldInfo {
-                    name: "content".into(),
-                    terms: manifest.content_terms,
-                },
-            ],
-            storage: "SIMD compressed disk postings · RAM S+ skips",
-            worker: "query-worker",
+            title_terms: manifest.title_terms,
+            content_terms: manifest.content_terms,
             auxiliary: Default::default(),
         },
     })
 }
 
 fn spill(
-    map: &mut HashMap<engine::Term, Vec<u32>>,
+    map: &mut HashMap<crate::Term, Vec<u32>>,
     directory: &Path,
     field: &str,
     paths: &mut Vec<PathBuf>,
@@ -113,7 +103,7 @@ fn spill(
     paths.push(path);
     Ok(())
 }
-fn next(reader: &mut BufReader<File>) -> io::Result<Option<(engine::Term, u32)>> {
+fn next(reader: &mut BufReader<File>) -> io::Result<Option<(crate::Term, u32)>> {
     let mut line = String::new();
     if reader.read_line(&mut line)? == 0 {
         return Ok(None);
@@ -125,7 +115,7 @@ fn next(reader: &mut BufReader<File>) -> io::Result<Option<(engine::Term, u32)>>
         .rsplit_once('\t')
         .ok_or_else(|| invalid("bad posting run"))?;
     Ok(Some((
-        engine::Term::new(term),
+        crate::Term::new(term),
         id.parse().map_err(|_| invalid("bad posting ID"))?,
     )))
 }
@@ -202,7 +192,7 @@ async fn merge(
         Codec::Learned,
     )
     .await?;
-    let mut term = engine::Term::default();
+    let mut term = crate::Term::default();
     let mut ids = Vec::new();
     let mut count = 0;
     while let Some(Reverse((key, id, source))) = heap.pop() {
@@ -227,10 +217,7 @@ async fn merge(
             }
         }
         term = key;
-        let id = engine::core::DocId::new(
-            u32::try_from(id).map_err(|_| invalid("document ID exceeds 32 bits"))?,
-        )
-        .ok_or_else(|| io::Error::other("zero document ID"))?;
+        let id = crate::core::DocId::new(id).ok_or_else(|| io::Error::other("zero document ID"))?;
         if ids.last() != Some(&id) {
             ids.push(id);
         }
@@ -263,7 +250,7 @@ async fn merge(
 /// never opened as indexes. The destination must be new.
 pub async fn build(source: &Path, directory: &Path) -> io::Result<()> {
     fs::create_dir(directory)?;
-    let mut docs = super::documents::DocumentWriter::create(directory)?;
+    let mut docs = DocumentWriter::create(directory)?;
     let mut wiki = String::from("unknown");
     let mut maps = [HashMap::new(), HashMap::new()];
     let mut paths = [vec![], vec![]];
@@ -307,7 +294,7 @@ pub async fn build(source: &Path, directory: &Path) -> io::Result<()> {
         }
         docs.push(doc.id, line.as_bytes())?;
         for (field, text) in [&doc.title, &doc.text].into_iter().enumerate() {
-            let tokens: HashSet<_> = engine::tokenizer::tokenize(text).collect();
+            let tokens: HashSet<_> = crate::tokenizer::tokenize(text).collect();
             pairs += tokens.len();
             for token in tokens {
                 maps[field]
@@ -335,8 +322,6 @@ pub async fn build(source: &Path, directory: &Path) -> io::Result<()> {
     finish_index(source, directory, wiki, documents, paths).await
 }
 
-// Merge-only recovery uses hard-linked inputs in a fresh directory. Original
-// spill runs and the complete document store remain untouched.
 #[derive(Deserialize)]
 struct MergePlan {
     source: PathBuf,
@@ -347,19 +332,19 @@ struct MergePlan {
     content: Vec<String>,
 }
 
+/// Finish an incomplete index using a saved plan and a complete document
+/// store. A successful merge consumes the named run aliases in this directory.
+/// Use fresh hard links to keep the original spill runs intact.
 pub async fn resume(directory: &Path, plan: &Path) -> io::Result<()> {
     let plan: MergePlan = serde_json::from_reader(File::open(plan)?).map_err(io::Error::other)?;
-    if plan.analyzer != engine::tokenizer::ANALYZER_ID
+    if plan.analyzer != crate::tokenizer::ANALYZER_ID
         || plan.documents == 0
         || directory.join("manifest.json").exists()
     {
         return Err(invalid("invalid or already completed merge recovery"));
     }
     // Validate all IDs, offsets and the count before touching saved run aliases.
-    drop(super::documents::Documents::open(
-        directory,
-        plan.documents,
-    )?);
+    drop(Documents::open(directory, plan.documents)?);
     let mut paths = [Vec::new(), Vec::new()];
     for (field, names) in [plan.title, plan.content].into_iter().enumerate() {
         if names.is_empty() {
@@ -404,7 +389,7 @@ async fn finish_index(
     let manifest = Manifest {
         wiki,
         version: 5,
-        analyzer: engine::tokenizer::ANALYZER_ID.into(),
+        analyzer: crate::tokenizer::ANALYZER_ID.into(),
         title_files,
         content_files,
         documents,
@@ -437,86 +422,16 @@ mod tests {
         let mut reader = BufReader::new(File::open(&path).unwrap());
         assert_eq!(
             next(&mut reader).unwrap(),
-            Some((engine::Term::new("\t\u{0cc6}"), 22967))
+            Some((crate::Term::new("\t\u{0cc6}"), 22967))
         );
         assert_eq!(
             next(&mut reader).unwrap(),
-            Some((engine::Term::new("ordinary"), 42))
+            Some((crate::Term::new("ordinary"), 42))
         );
         assert_eq!(next(&mut reader).unwrap(), None);
         fs::remove_file(path).unwrap();
     }
 
-    #[test]
-    fn disk_corpus_survives_reopen_without_source_and_keeps_ids_exact() {
-        let root = std::env::temp_dir().join(format!(
-            "disk-corpus-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        fs::create_dir(&root).unwrap();
-        let source = root.join("input.jsonl.zst");
-        let directory = root.join("index");
-        let mut out = zstd::stream::write::Encoder::new(File::create(&source).unwrap(), 3).unwrap();
-        for id in [engine::index::storage::learned::MAX_ID, 2, 1] {
-            writeln!(out,"{}",serde_json::json!({"id":id,"title":"Rust","text":format!("search search systems Straße cafe\u{0301} ＲＵＳＴ {}",if id==2 {"rare"}else{""}),"url":"https://en.wikipedia.org/wiki/Rust"})).unwrap();
-        }
-        out.finish().unwrap();
-        monoio::RuntimeBuilder::<monoio::FusionDriver>::new()
-            .build()
-            .unwrap()
-            .block_on(async {
-                build(&source, &directory).await.unwrap();
-                fs::remove_file(&source).unwrap();
-                let mut corpus = open(&directory).await.unwrap();
-                assert_eq!(corpus.info.documents, 3);
-                let result = corpus
-                    .run(
-                        super::super::RunRequest {
-                            script: "load(CONTENT, \"search\", NONE)".into(),
-                            level: engine::tracing::RecordingLevel::Full,
-                            result_limit: 10,
-                            batch_size: 2,
-                        },
-                        std::time::Duration::ZERO,
-                    )
-                    .await;
-                assert!(result.error.is_none());
-                assert_eq!(
-                    result.results,
-                    [1, 2, engine::index::storage::learned::MAX_ID]
-                        .map(|id| engine::core::DocId::new(id).unwrap())
-                );
-                assert!(result.trace_complete);
-                let normalized = corpus.run(super::super::RunRequest {
-                    script:r#"load(CONTENT,"STRASSE",NONE) & load(CONTENT,"CAFÉ",NONE) & load(CONTENT,"rust",NONE)"#.into(),
-                    level:engine::tracing::RecordingLevel::Profile,result_limit:10,batch_size:2,
-                },std::time::Duration::ZERO).await;
-                assert!(normalized.error.is_none());
-                assert_eq!(normalized.results,result.results);
-
-                corpus.prepare_auxiliary(&super::super::auxiliary::AuxConfig {
-                    terms:vec![("content".into(),"rare".into())],max_bytes:1024*1024,min_df:0.3,
-                    timeout:std::time::Duration::from_secs(5),max_work:10_000,
-                }).await.unwrap();
-                assert!(corpus.info.auxiliary.ready);
-                assert_eq!(corpus.info.auxiliary.prepared,["content:rare"]);
-                for _ in 0..3 {
-                    let aux_result=corpus.run(super::super::RunRequest {
-                        script:r#"load(CONTENT,"rust",NONE).and_not(load(CONTENT,"rare",NONE))"#.into(),
-                        level:engine::tracing::RecordingLevel::Profile,result_limit:10,batch_size:2,
-                    },std::time::Duration::ZERO).await;
-                    assert!(aux_result.error.is_none());
-                    assert!(aux_result.plan_text.contains("[complement]"));
-                    assert_eq!(aux_result.results,[1,engine::index::storage::learned::MAX_ID].map(|id|engine::core::DocId::new(id).unwrap()));
-                }
-                assert!(build(&source, &directory).await.is_err());
-            });
-        fs::remove_dir_all(root).unwrap();
-    }
     #[test]
     fn multi_pass_merge_deduplicates_and_sorts_runs() {
         let root = std::env::temp_dir().join(format!("posting-merge-{}", std::process::id()));

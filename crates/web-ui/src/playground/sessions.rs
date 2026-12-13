@@ -1,5 +1,6 @@
 //! Completed runs stay on the server. Page requests never execute a query again.
 use super::RunResponse;
+use engine::corpus::Documents;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -260,13 +261,13 @@ impl Session {
     }
     fn weight(&self) -> usize {
         self.run.trace_json.len().saturating_mul(8)
-            + self.run.results.capacity() * std::mem::size_of::<u64>()
+            + self.run.query.results.capacity() * std::mem::size_of::<u64>()
     }
     fn records(&self) -> &[Value] {
         self.recording["records"].as_array().unwrap()
     }
     fn execution_plan(&self) -> Value {
-        let Some(plan) = &self.run.plan else {
+        let Some(plan) = &self.run.query.plan else {
             return Value::Null;
         };
         let original = serde_json::to_value(plan).unwrap();
@@ -324,8 +325,36 @@ impl Session {
         json!({"root":root,"nodes":nodes})
     }
     pub fn summary(&self, id: &str) -> Value {
-        json!({"id":id,"result_count":self.run.results.len(),"plan":self.run.plan,"execution_plan":self.execution_plan(),"plan_text":self.run.plan_text,"timings":self.run.timings,"error":self.run.error,"truncated":self.run.truncated,"trace_complete":self.run.trace_complete,"replayable":self.run.replayable,
-            "recording":{"level":self.recording["level"],"count":self.records().len(),"last_sequence":self.records().last().map(|r| &r["sequence"]),"dropped_records":self.recording["dropped_records"],"open_contexts":self.recording["open_contexts"],"serialization_failures":self.recording["serialization_failures"]},"stats":self.stats,"expires_in_seconds":TTL.as_secs()})
+        let query = &self.run.query;
+        let ms = |duration: Duration| duration.as_secs_f64() * 1000.0;
+        json!({
+            "id": id,
+            "result_count": query.results.len(),
+            "plan": query.plan,
+            "execution_plan": self.execution_plan(),
+            "plan_text": query.plan_text,
+            "timings": {
+                "queue_ms": ms(self.run.queued),
+                "build_ms": ms(query.timings.build),
+                "plan_ms": ms(query.timings.plan),
+                "execute_ms": ms(query.timings.execute),
+                "total_ms": ms(self.run.elapsed),
+            },
+            "error": query.error,
+            "truncated": query.truncated,
+            "trace_complete": self.run.trace_complete,
+            "replayable": self.run.replayable,
+            "recording": {
+                "level": self.recording["level"],
+                "count": self.records().len(),
+                "last_sequence": self.records().last().map(|r| &r["sequence"]),
+                "dropped_records": self.recording["dropped_records"],
+                "open_contexts": self.recording["open_contexts"],
+                "serialization_failures": self.recording["serialization_failures"],
+            },
+            "stats": self.stats,
+            "expires_in_seconds": TTL.as_secs(),
+        })
     }
     pub fn record(&self, sequence: u64) -> Option<&Value> {
         self.by_sequence.get(&sequence).map(|i| &self.records()[*i])
@@ -335,25 +364,22 @@ impl Session {
     }
     /// Hydrate only the selected result page, outside the query worker. Title
     /// filtering is an explicit UI operation and may inspect all result rows.
-    pub fn results_page(
-        &self,
-        documents: &super::documents::Documents,
-        req: &PageRequest,
-    ) -> Result<Value, String> {
+    pub fn results_page(&self, documents: &Documents, req: &PageRequest) -> Result<Value, String> {
         let size = req.size(50, 200)?;
         let filter = req.q.to_lowercase();
         let filtered;
         let ids = if filter.is_empty() {
-            self.run.results.as_slice()
+            self.run.query.results.as_slice()
         } else {
             filtered = self
                 .run
+                .query
                 .results
                 .iter()
                 .copied()
                 .try_fold(Vec::new(), |mut matches, id| {
                     if id.to_string().contains(&filter)
-                        || documents.row(id)?.title.to_lowercase().contains(&filter)
+                        || documents.get(id)?.title.to_lowercase().contains(&filter)
                     {
                         matches.push(id);
                     }
@@ -363,8 +389,18 @@ impl Session {
             &filtered
         };
         let (page, start, end) = bounds(ids.len(), req.page, size);
-        let rows = documents
-            .rows(&ids[start..end])
+        let rows = ids[start..end]
+            .iter()
+            .map(|&id| {
+                let doc = documents.get(id)?;
+                Ok(json!({
+                    "id": id.to_string(),
+                    "title": doc.title,
+                    "url": doc.url,
+                    "snippet": doc.text.chars().take(260).collect::<String>(),
+                }))
+            })
+            .collect::<std::io::Result<Vec<_>>>()
             .map_err(|e| e.to_string())?;
         Ok(json!({"items":rows,"total":ids.len(),"page":page,"size":size}))
     }
@@ -596,6 +632,7 @@ impl Session {
         let physical = req.physical.ok_or("Select a Load node")?;
         let node = self
             .run
+            .query
             .plan
             .as_ref()
             .and_then(|p| p.nodes.get(physical))
@@ -692,8 +729,15 @@ mod tests {
             r["thread_id"] = json!("worker");
         }
         RunResponse {
-            results:(1..106).map(|id| engine::core::DocId::new(id).unwrap()).collect(),
-            plan:Some(serde_json::from_value(json!({"root":0,"nodes":[{"operation":{"operator":"load","field":"title","term":"x"},"estimated_docs":3}]})).unwrap()),plan_text:String::new(),timings:Default::default(),error:None,truncated:false,trace_complete:true,replayable:true,
+            query: engine::corpus::QueryResult {
+                results: (1..106).map(|id| engine::core::DocId::new(id).unwrap()).collect(),
+                plan: Some(serde_json::from_value(json!({"root":0,"nodes":[{"operation":{"operator":"load","field":"title","term":"x"},"estimated_docs":3}]})).unwrap()),
+                ..Default::default()
+            },
+            queued: Duration::ZERO,
+            elapsed: Duration::ZERO,
+            trace_complete: true,
+            replayable: true,
             trace_json:json!({"level":"full","records":records,"dropped_records":0,"open_contexts":[],"serialization_failures":0}).to_string(),
         }
     }
@@ -758,7 +802,7 @@ mod tests {
     #[test]
     fn execution_tree_duplicates_shared_nodes_in_cursor_creation_order() {
         let mut response = run();
-        response.plan=Some(serde_json::from_value(json!({"root":3,"nodes":[
+        response.query.plan=Some(serde_json::from_value(json!({"root":3,"nodes":[
             {"operation":{"operator":"load","field":"title","term":"x"},"estimated_docs":3},
             {"operation":{"operator":"load","field":"title","term":"y"},"estimated_docs":3},
             {"operation":{"operator":"and","lhs":0,"rhs":1,"strategy":"LeftFirst"},"estimated_docs":3},
@@ -811,23 +855,20 @@ mod tests {
         };
         assert_eq!(session.page("storage", &present).unwrap()["observed"], 2);
     }
-    fn documents() -> super::super::documents::Documents {
-        super::super::documents::Documents::Memory(
-            (1..106)
-                .map(|id| {
-                    (
-                        engine::core::DocId::new(id).unwrap(),
-                        engine::Document {
-                            id,
-                            title: format!("Document {id}"),
-                            url: String::new(),
-                            text: String::new(),
-                            metadata: Default::default(),
-                        },
-                    )
-                })
-                .collect(),
-        )
+    fn documents(first: u32) -> Arc<Documents> {
+        let mut index = engine::Index::default();
+        for id in first..106 {
+            index.insert(engine::Document {
+                id,
+                title: format!("Document {id}"),
+                url: String::new(),
+                text: String::new(),
+                metadata: Default::default(),
+            });
+        }
+        engine::corpus::Corpus::from_index(index)
+            .unwrap()
+            .documents()
     }
     #[test]
     fn summary_is_small_and_pages_are_stable_filtered_and_bounded() {
@@ -838,7 +879,7 @@ mod tests {
         assert!(summary["recording"].get("records").is_none());
         let page = session
             .results_page(
-                &documents(),
+                &documents(1),
                 &PageRequest {
                     page: usize::MAX,
                     ..Default::default()
@@ -850,7 +891,7 @@ mod tests {
         assert_eq!(page["items"][0]["id"], "101");
         let filtered = session
             .results_page(
-                &documents(),
+                &documents(1),
                 &PageRequest {
                     q: "104".into(),
                     page: 9,
@@ -863,7 +904,7 @@ mod tests {
         assert!(
             session
                 .results_page(
-                    &documents(),
+                    &documents(1),
                     &PageRequest {
                         size: Some(1000),
                         ..Default::default()
@@ -874,7 +915,7 @@ mod tests {
         assert!(
             session
                 .results_page(
-                    &documents(),
+                    &documents(1),
                     &PageRequest {
                         size: Some(0),
                         ..Default::default()
@@ -893,11 +934,7 @@ mod tests {
     #[test]
     fn result_pages_do_not_read_documents_outside_the_requested_page() {
         let session = Session::new(run()).unwrap();
-        let super::super::documents::Documents::Memory(mut docs) = documents() else {
-            unreachable!()
-        };
-        docs.retain(|id, _| id.get() >= 101);
-        let docs = super::super::documents::Documents::Memory(docs);
+        let docs = documents(101);
         let page = session
             .results_page(
                 &docs,
