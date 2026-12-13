@@ -50,7 +50,13 @@ struct Span {
 
 // The directory supplies only a proposed byte cut. Recreate the absolute
 // row from deltas across cuts and require every posting to belong here.
-fn decode(mut bytes: &[u8], row: &mut u32, base: u32, documents: u32) -> Span {
+fn decode(
+    mut bytes: &[u8],
+    row: &mut u32,
+    base: u32,
+    documents: u32,
+    totals: &mut [u64; 2],
+) -> Span {
     let mut span = Span::default();
     while !bytes.is_empty() {
         let delta = varint(&mut bytes);
@@ -67,7 +73,8 @@ fn decode(mut bytes: &[u8], row: &mut u32, base: u32, documents: u32) -> Span {
             tf[0] = varint(&mut bytes);
             assert_ne!(tf[0], 0);
         }
-        for (m, freq) in span.maxima.iter_mut().zip(tf) {
+        for ((m, sum), freq) in span.maxima.iter_mut().zip(&mut *totals).zip(tf) {
+            *sum += u64::from(freq);
             *m = (*m).max(freq.min(65535) as u16);
             for j in 0..freq.min(3) {
                 let gap = varint(&mut bytes);
@@ -79,10 +86,14 @@ fn decode(mut bytes: &[u8], row: &mut u32, base: u32, documents: u32) -> Span {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let [_, root, path]: [_; 3] = env::args_os()
-        .collect::<Vec<_>>()
+    let mut args = env::args_os().collect::<Vec<_>>();
+    let frequencies = args.len() == 4 && args[3] == "--frequencies";
+    if frequencies {
+        args.pop();
+    }
+    let [_, root, path]: [_; 3] = args
         .try_into()
-        .expect("usage: block_audit V2_SNAPSHOT ARTBLK01_FILE");
+        .expect("usage: block_audit V2_SNAPSHOT ARTBLK01_FILE [--frequencies]");
     let root = Path::new(&root);
     let manifest: Value = serde_json::from_slice(&read(root.join("manifest.json"))?)?;
     let plan = &manifest["plan"];
@@ -104,6 +115,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     assert!(!h.entries.is_empty() && h.entries.len() <= 256);
     let mut part = None;
     let mut payload = Vec::new();
+    let mut terms = Vec::new();
     let (mut postings, mut bytes, mut nonempty, mut saturated) = (0u64, 0u64, 0u64, 0u64);
     for e in &h.entries {
         if part.as_ref().map(|(i, _, _)| *i) != Some(e.part) {
@@ -124,6 +136,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         payload.resize(e.length as usize, 0);
         file.read_exact_at(&mut payload, e.start)?;
         let (mut row, mut from, mut hits) = (0, 0, 0);
+        let mut totals = [0; 2];
         for base in (0..docs).step_by(64) {
             let mut b = [0; 24];
             input.read_exact(&mut b)?;
@@ -136,7 +149,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     u16::from_le_bytes(b[22..].try_into()?),
                 ],
             };
-            let actual = decode(&payload[from..end], &mut row, base, docs);
+            let actual = decode(&payload[from..end], &mut row, base, docs, &mut totals);
             assert_eq!(stored, actual, "term {:?}, base {base}", e.word);
             hits += actual.present.count_ones();
             nonempty += u64::from(actual.present != 0);
@@ -145,16 +158,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         assert_eq!(hits, e.df);
         assert_eq!(from, payload.len());
+        if frequencies {
+            terms.push(
+                json!({"word":e.word, "df":hits, "title":totals[0], "body":totals[1],
+                              "bytes":e.length}),
+            );
+        }
         postings += u64::from(hits);
         bytes += u64::from(e.length);
     }
     assert_eq!(input.read(&mut [0])?, 0, "trailing directory data");
-    println!(
-        "{}",
-        json!({"terms":h.entries.len(), "documents":docs, "postings":postings,
+    let mut report = json!({"terms":h.entries.len(), "documents":docs, "postings":postings,
         "payload_bytes":bytes, "nonempty":nonempty, "saturated_blocks":saturated,
-        "entries":h.entries.len() * docs.div_ceil(64) as usize})
-    );
+        "entries":h.entries.len() * docs.div_ceil(64) as usize});
+    if frequencies {
+        report["frequencies"] = Value::Array(terms);
+    }
+    println!("{report}");
     Ok(())
 }
 
@@ -165,17 +185,22 @@ mod tests {
     #[test]
     fn carries_row_over_empty_range_and_checks_both_fields() {
         let mut row = 0;
+        let mut totals = [0; 2];
         // Row 64, one body position at zero. Row 129 has a title and body.
-        assert_eq!(decode(&[64, 2, 0], &mut row, 0, 129).present, 1 << 63);
-        assert_eq!(decode(&[], &mut row, 64, 129), Span::default());
         assert_eq!(
-            decode(&[65, 5, 1, 0, 130, 1, 5], &mut row, 128, 129),
+            decode(&[64, 2, 0], &mut row, 0, 129, &mut totals).present,
+            1 << 63
+        );
+        assert_eq!(decode(&[], &mut row, 64, 129, &mut totals), Span::default());
+        assert_eq!(
+            decode(&[65, 5, 1, 0, 130, 1, 5], &mut row, 128, 129, &mut totals),
             Span {
                 present: 1,
                 titles: 1,
                 maxima: [1, 2]
             }
         );
+        assert_eq!(totals, [1, 3]);
     }
 
     #[test]
@@ -183,7 +208,9 @@ mod tests {
         let mut row = 0;
         // Body TF 65,536 followed by a separate single title hit.
         let data = [1, 128, 128, 8, 0, 1, 1, 1, 1, 1, 0];
-        let found = decode(&data, &mut row, 0, 2);
+        let mut totals = [0; 2];
+        let found = decode(&data, &mut row, 0, 2, &mut totals);
+        assert_eq!(totals, [1, 65536]);
         assert_eq!(found.maxima, [1, u16::MAX]);
         assert_eq!(found.present, 3);
         assert_eq!(found.titles, 2);
@@ -192,6 +219,6 @@ mod tests {
     #[test]
     #[should_panic(expected = "block cuts through a posting")]
     fn rejects_partial_term_at_the_boundary() {
-        decode(&[1, 4, 1], &mut 0, 0, 1);
+        decode(&[1, 4, 1], &mut 0, 0, 1, &mut [0; 2]);
     }
 }
