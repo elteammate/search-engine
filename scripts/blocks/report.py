@@ -7,7 +7,7 @@ import sys
 
 import numpy as np
 
-from bench import check, digest
+from bench import check, digest, traffic
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from paired_latency import paired
 
@@ -56,12 +56,35 @@ def measures(rows, events):
     return out
 
 
+def single_words(path, rows, events, n):
+    """Measure occurrences per matching article independently of document frequency."""
+    audit = json.loads(path.read_bytes())
+    source = sorted(audit["frequencies"], key=lambda w: (-w["df"], w["word"]))
+    check(audit["documents"] == n and len(source) == audit["terms"] == 256
+          and sum(w["df"] for w in source) == audit["postings"], "wrong frequency audit")
+    cases = []
+    for row, (_, rank, _, req) in zip(rows, traffic("single", None, None), strict=True):
+        word = source[int(rank)-1]
+        check(rank == row["qid"] and req["query"] == word["word"] and row["df"] == [word["df"]]
+              and row["payload_bytes"] == word["bytes"] and row["blocks"]["available"],
+              "single-word control differs from directory")
+        row["mean_tf"] = (word["title"] + word["body"])/word["df"]
+        warm = events[identity(row)][1:]
+        times = [float(np.median([t[a]["total_ms"] for t in warm])) for a in ARMS]
+        cases.append(dict(word, df_rank=int(rank), mean_tf=row["mean_tf"],
+                          old_ms=times[0], new_ms=times[1], blocks=row["blocks"]))
+    return cases
+
+
 def slices(panel, rows, n):
     yield "all", rows
-    if panel in ("questions", "adaptive", "aliases", "half"):
+    if panel == "validation":
+        for kind in ("alias", "topical", "title"):
+            yield kind, [r for r in rows if r["qid"].startswith(kind+"-")]
+    if panel in ("questions", "adaptive", "aliases", "half", "validation"):
         for lang in ("en","fr"):
             yield lang, [r for r in rows if r["lang"] == lang]
-    if panel in ("questions", "adaptive", "aliases", "half", "single"):
+    if panel in ("questions", "adaptive", "aliases", "half", "single", "validation"):
         # The maximum DF of a distinct query term. Include empty results.
         for label, lo, hi in (("under_1pct",0,.01), ("1_to_20pct",.01,.20),
                               ("20_to_50pct",.20,.50), ("50pct_plus",.50,1.01)):
@@ -72,9 +95,15 @@ def slices(panel, rows, n):
             part = [r for r in rows if bool(r["blocks"]["available"]) == enabled]
             if part:
                 yield "accelerated" if enabled else "ordinary", part
+    if panel == "single" and "mean_tf" in rows[0]:
+        for label, lo, hi in (("tf_under_2", 1, 2), ("tf_2_to_5", 2, 5),
+                              ("tf_5_to_10", 5, 10), ("tf_10_plus", 10, float("inf"))):
+            part = [r for r in rows if lo <= r["mean_tf"] < hi]
+            if part:
+                yield label, part
 
 
-def summarize(snapshot, proof, warm):
+def summarize(snapshot, proof, warm, frequencies=None):
     ref, trace = read(proof)
     stamp, samples = read(warm)
     check(ref["mode"] == "proof" and not ref["tuning"] and stamp["mode"] in ("warm", "loopback"),
@@ -109,11 +138,17 @@ def summarize(snapshot, proof, warm):
         check(r["repeat"] == len(events[key]), "missing or duplicate pass")
         events[key].append(r)
     panels = {}
+    if frequencies:
+        check("single" in stamp["panels"], "expected single-word control")
     for name in stamp["panels"]:
         rows = [r for r in trace if r["panel"] == name]
         check(rows and all(len(events[identity(r)]) == stamp["repeats"]+1 for r in rows),
               f"incomplete warm sample {name}")
-        parts = {k: measures(part, events) for k, part in slices(name, rows, n)}
+        parts = {}
+        if name == "single" and frequencies:
+            parts["frequency_audit"] = checksum(frequencies)
+            parts["terms"] = single_words(frequencies, rows, events, n)
+        parts.update((k, measures(part, events)) for k, part in slices(name, rows, n))
         parts["pre_l2"] = digest([r["pre_hash"] for r in rows])
         parts["reranked_and_counts"] = digest([r["result_hash"] for r in rows])
         panels[name] = parts
@@ -127,7 +162,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("snapshot", "proof", "warm", "out"):
         parser.add_argument(name, type=Path)
+    parser.add_argument("--frequencies", type=Path, help="full block_audit --frequencies JSON")
     args = parser.parse_args()
-    result = summarize(args.snapshot, args.proof, args.warm)
+    result = summarize(args.snapshot, args.proof, args.warm, args.frequencies)
     with args.out.open("x") as f:
         print(json.dumps(result, allow_nan=False, sort_keys=True, indent=2), file=f)

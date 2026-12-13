@@ -1,4 +1,4 @@
-"""Paired f5d8f2d vs optional shallow directory. Only training and fixed traffic controls."""
+"""Paired f5d8f2d vs optional shallow directory. No test queries or relevance comparisons."""
 import argparse
 from contextlib import contextmanager
 import hashlib
@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "article"))
 from collection import check
 from filter_replay import requests
 from replay import digest, panel
-from retrieve import checksum, model_files
+from retrieve import checksum, load_panel, model_files
 
 TOPICS = ("questions", "adaptive", "filtered", "half")
 FILTERS = ("date", "title", "body")
@@ -24,8 +24,18 @@ news caption status 24 control september 28 were 29 2012 2018 not no au age
 2009 university titre 05 nom c us left lien""".split()
 
 
+def validation_row(task):
+    return (task["lang"], task["kind"]+"-"+task["uid"], task["group"], dict(query=task["query"]))
+
+
 def traffic(name, v1, panels):
-    """Use the fixed paper pilots. Do not use relevance labels for selection."""
+    """Use fixed panels. Do not use relevance labels for selection."""
+    if name == "validation":
+        freeze = json.loads(Path("experiments/article-v2/freeze.json").read_bytes())
+        check(checksum(panels/"validation.jsonl") == freeze["splits"]["validation"]["sha256"],
+              "wrong validation panel")
+        yield from map(validation_row, load_panel(panels, "validation"))
+        return
     if name == "single":
         for rank, word in zip([1, 2, 3, 4, *range(8, 257, 8)], SINGLES, strict=True):
             yield "both", str(rank), f"df-{rank}", dict(query=word)
@@ -225,7 +235,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("reference", "candidate", "snapshot", "model", "directory", "v1", "training", "out"):
         parser.add_argument(name, type=Path)
-    parser.add_argument("--panels", choices=(*PANELS, "single"), nargs="+", default=PANELS)
+    parser.add_argument("--panels", choices=(*PANELS, "single", "validation"), nargs="+", default=PANELS)
     parser.add_argument("--repeats", type=int, default=0,
                         help="0 for exact audit, otherwise N warm passes after one warmup")
     parser.add_argument("--bm25", type=float, nargs=3, metavar=("K1", "TITLE_B", "BODY_B"))

@@ -13,13 +13,13 @@ from paired_latency import paired
 
 
 SIZES = dict(questions=96, adaptive=96, aliases=96, half=96, filtered=24,
-             date=32, title=24, body=24, single=36)
+             date=32, title=24, body=24, single=36, validation=3222)
 
 
 def proofs(paths):
     # Recover the ordered-ID/score and result fingerprints independently
     # of the timing process, and compare successive implementations.
-    seen, out = {}, {}
+    seen, defaults, out = {}, {}, {}
     for path in paths:
         stamp, rows = read(path)
         check(stamp["mode"] == "proof" and not stamp["repeats"], "expected proof")
@@ -28,16 +28,28 @@ def proofs(paths):
         check(len({identity(r) for r in rows}) == len(rows), "duplicate request")
         for row in rows:
             validate_work(row, row)
-        arm = "full_lists" if stamp["tuning"] else "published"
+        arm = "full_lists" if stamp["tuning"] else stamp.get("reference_source", "published")
         order = digest([(identity(r), r["pre_hash"]) for r in rows])
         final = digest([(identity(r), r["result_hash"]) for r in rows])
         key = stamp["manifest"], stamp["requests"], tuple(stamp["tuning"] or ())
         check(seen.setdefault(key, (order, final)) == (order, final),
               f"disagreement between traces at {path}")
+        # A retuned pair agreeing with itself would be a weak test if both
+        # commands accidentally ignored the override. Compare the ordered
+        # lexical scores with the corresponding published default requests.
+        control = defaults.setdefault(stamp["manifest"], {})
+        if not stamp["tuning"]:
+            control.update((identity(r), r) for r in rows)
         out[path.name] = dict(plan=stamp, oracle=arm, counts=panels, pre_l2=order,
                               reranked_and_counts=final, hits=sum(r["size"] for r in rows),
                               queries_skipping=sum(r["blocks"]["read"] < r["blocks"]["available"]
                                                    for r in rows))
+        if stamp["tuning"] and all(identity(r) in control for r in rows):
+            diff = {k: sum(r[k] != control[identity(r)][k] for r in rows)
+                    for k in ("pre_hash", "result_hash", "minimum_match", "scored", "pruned")}
+            check(diff["pre_hash"] and not diff["minimum_match"] and not diff["scored"],
+                  "retuning did not change scores or changed admission")
+            out[path.name]["different_from_default"] = diff
     return out
 
 

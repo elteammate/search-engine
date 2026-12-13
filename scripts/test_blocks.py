@@ -1,12 +1,17 @@
 """Exercise the paired comparison's failure cases without opening an article index."""
 import copy
+from io import StringIO
+import json
 import math
 from pathlib import Path
 import sys
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).parent/"blocks"))
 from bench import fixed, verify
+from validation import check_runs
 
 
 class Reply:
@@ -57,6 +62,34 @@ class BlockAudit(unittest.TestCase):
             sample["audit"]["blocks"][key] = bad
             with self.assertRaisesRegex(ValueError, "inconsistent"):
                 self.replay(sample)
+
+    def test_validation_checks_the_archived_lexical_and_reranked_rows(self):
+        final = self.data["result"]
+        for hit in final["hits"]:
+            hit.update(wiki="frwiki", source_page_id=hit["id"]+1)
+        earlier = copy.deepcopy(final)
+        pool = dict(candidates=self.control.request(dict(ranking="early"))[0]["hits"],
+                    stats=dict(earlier["stats"], match_counts=[0, 58, 12]))
+        task = dict(uid="x", lang="fr", group="a", kind="alias", query="a b")
+
+        def source(root, variant, tasks, freeze):
+            return iter([(task, pool if variant == "pool" else earlier)])
+
+        def run():
+            out = StringIO()
+            with patch("validation.source", source):
+                check_runs(Reply(learned=self.data), SimpleNamespace(root=None),
+                           "learned", [task], None, out)
+            return json.loads(out.getvalue())
+
+        self.assertEqual(run()["result_hash"], fixed(final))
+        pool["candidates"].reverse()
+        with self.assertRaisesRegex(ValueError, "ordered lexical pool"):
+            run()
+        pool["candidates"].reverse()
+        earlier["hits"][1]["wiki"] = "enwiki"
+        with self.assertRaisesRegex(ValueError, "IDs/order/score bits"):
+            run()
 
 
 if __name__ == "__main__":
