@@ -551,3 +551,102 @@ fn top_k_partition_keeps_the_lowest_ids_at_the_cut() {
         assert!(hits.hits.iter().map(|h| h.id).eq(1..=limit as u32));
     }
 }
+
+#[test]
+fn bilingual_bundle_runs_the_complete_pipeline_without_http_or_python() {
+    use engine::ranking::{
+        Admission, GATE_FEATURES, Language, Plan, RERANK_FEATURES, Rescore, SearchBundle, Source,
+    };
+    let temp = Temp(std::env::temp_dir().join(format!("bundle-{}", std::process::id())));
+    fs::create_dir(&temp.0).unwrap();
+    let dir = &temp.0;
+    for (lang, term) in [("en", "red"), ("fr", "rouge")] {
+        let mut docs = vec![
+            doc(1, "blue", term),
+            doc(2, term, term),
+            doc(3, "", &format!("blue {term}")),
+            doc(4, "unrelated", ""),
+            doc(5, term, ""),
+        ];
+        docs.extend((6..=11).map(|id| doc(id, "other", "")));
+        let index = RankIndex::build(docs).unwrap();
+        index.write_new(dir.join(format!("{lang}.rank"))).unwrap();
+        let mut matrix = vec![];
+        index.write_term_matrix(&mut matrix).unwrap();
+        let header: serde_json::Value =
+            serde_json::from_slice(matrix.split(|&b| b == b'\n').next().unwrap()).unwrap();
+        let mut bytes = b"SERDENS1".to_vec();
+        bytes.extend(header["identity"].as_u64().unwrap().to_le_bytes());
+        for n in [1u32, 11, 1, term.len() as u32] {
+            bytes.extend(n.to_le_bytes());
+        }
+        bytes.extend(term.as_bytes());
+        // One word, IDF and projection both one. Row 5 has no projection.
+        // The remaining ten vectors span one full tile and a partial tile.
+        for v in [
+            1f32, 1., -1., -1., -1., 1., 0., -1., -1., -1., -1., -1., -1.,
+        ] {
+            bytes.extend(v.to_le_bytes());
+        }
+        fs::write(dir.join(format!("{lang}.dense")), bytes).unwrap();
+    }
+    for (file, schema, column) in [
+        ("quorum.json", GATE_FEATURES.as_slice(), "title_words"),
+        ("l2-full.json", RERANK_FEATURES.as_slice(), "body_hits"),
+    ] {
+        let feature = schema.iter().position(|&x| x == column).unwrap();
+        let model = serde_json::json!({
+            "schema":schema,"scale":1.,"bias":0.,
+            "trees":[{"splits":[[feature,0.5]],"leaves":[-1.,1.]}]
+        });
+        fs::write(dir.join(file), model.to_string()).unwrap();
+    }
+    let config = dir.join("config.json");
+    let mut settings =
+        serde_json::json!({"lexical":{},"quorum_margin":0.,"recall_margin":-1.,"blend":0.2});
+    fs::write(&config, settings.to_string()).unwrap();
+    let bundle = SearchBundle::open(dir).unwrap();
+    for (lang, term, other) in [
+        (Language::En, "red", "rouge"),
+        (Language::Fr, "rouge", "red"),
+    ] {
+        let mut plan = Plan {
+            lang,
+            source: Source::Lexical,
+            admission: Admission::Half,
+            rescore: Rescore::None,
+        };
+        let query = format!("{term} blue missing");
+        assert_eq!(bundle.document_count(lang), 11);
+        assert_eq!(bundle.document(lang, 2).unwrap().title, term);
+        assert_eq!(bundle.dimensions(lang), 1);
+        let half = bundle.search(&query, plan).unwrap();
+        assert_eq!((half.matched, half.admitted), (Some(4), Some(2)));
+        plan.admission = Admission::EqualCount;
+        let exact = bundle.search(&query, plan).unwrap();
+        assert_eq!(half.admitted, exact.admitted);
+        plan.admission = Admission::Recall;
+        assert_eq!(bundle.search(&query, plan).unwrap().admitted, Some(4));
+        plan.admission = Admission::Boosted;
+        plan.source = Source::Dense;
+        assert!(bundle.search(&query, plan).is_err());
+        plan.source = Source::Hybrid;
+        plan.rescore = Rescore::Blend;
+        let output = bundle.search(&query, plan).unwrap();
+        assert_eq!(output.admitted, Some(3));
+        assert_eq!(output.consumed, [3, 10]);
+        assert_eq!(output.hits.len(), 11);
+        let get = |id| output.hits.iter().find(|h| h.id == id).unwrap();
+        assert_eq!(get(4).source_ranks, [None, Some(1)]);
+        assert_eq!(get(4).relative, Some(0.));
+        close(get(4).score, -0.2);
+        assert!(get(5).cosine.is_none());
+        assert_eq!(get(11).source_ranks, [None, Some(10)]);
+        assert_eq!(get(3).margin, Some(1.));
+        assert!(get(3).lexical.is_none());
+        assert!(bundle.search(other, plan).unwrap().hits.is_empty());
+    }
+    settings["lexical"]["quorum_budget"] = serde_json::json!(true);
+    fs::write(config, settings.to_string()).unwrap();
+    assert!(SearchBundle::open(dir).is_err());
+}

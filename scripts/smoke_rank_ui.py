@@ -102,4 +102,6 @@ if __name__ == "__main__":
     cli.add_argument("root", type=Path, help="experiment directory containing bundle/")
     cli.add_argument("--binary", type=Path, default=BINARY.with_name("web-ui"))
     args = cli.parse_args()
+    if not __debug__:
+        cli.error("Run without -O to enable assertions")
     smoke(args.root, args.binary)
