@@ -116,3 +116,30 @@ pilot before taking an implementation change further. Keep all scoring
 decisions, layouts, panels and the default policy fixed. If the cost
 is corrected, repeat the full comparisons with the corrected version.
 The single-word stress set stays outside this decision.
+
+For the 36 words, additionally group by actual mean TF, the sum of full
+title and body frequencies divided by the number of matching articles.
+Use the independent v2 byte audit. Fix intervals [1,2), [2,5), [5,10)
+and [10,∞) before timing this panel. Keep DF slices as well. These are
+descriptive controls on frequent vocabulary only.
+
+## Additional grouped validation check
+
+The 96-question timing panel informed several traversal changes. Check
+generalization on **all** 3,222 v2 validation strings in file order with
+the final `3744f69` engine, with no further implementation selection.
+These groups were previously used to calibrate ranking. Here the
+outcomes are exactness and speed. Exclude the frozen test. Use the
+retained ordered v2 pools and final hits from five modes for exactness.
+Also compare the published and accelerated CLIs directly, with the
+50-page learned policy and any-word minimum. Use the same balanced
+pairing, one warm-up and four subsequent passes. Report the observed
+workload and its alias, topical, title, language and DF slices. Keep
+different queries from each connected group together in the bootstrap.
+This panel contains many more aliases than the timing pilot.
+
+The saved learned run took about 133 s for one pass. Budget 3,600 CPU s
+and 4,900 MiB of address space per process for the two sequentially
+queried CLIs, with logs in the same HDD work directory. Require 10 GiB
+of available memory before the pair. Run separately from all other
+measurements. No relevance, label or retrieval-policy comparisons.
