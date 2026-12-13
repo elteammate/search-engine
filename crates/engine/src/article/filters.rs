@@ -192,3 +192,127 @@ impl Predicate {
         Ok(!excluded && (found || included))
     }
 }
+
+/// Edition and UTC revision-date masks for a 64-row shallow block.
+/// Construct once from the live v2 page table. No persistent filter cache.
+#[derive(Default)]
+pub(super) struct MetaBlock {
+    english: u64,
+    missing: u64,
+    // A YYYYMMDD date through 99991231 fits in 27 bits.
+    day_bits: [u64; 27],
+}
+
+impl MetaBlock {
+    pub fn new(pages: &[Page]) -> Self {
+        debug_assert!(pages.len() <= 64);
+        let mut m = Self::default();
+        for (i, page) in pages.iter().enumerate() {
+            let bit = 1 << i;
+            if page.wiki == Wiki::En {
+                m.english |= bit;
+            }
+            let mut day = page.day;
+            if day == 0 {
+                m.missing |= bit;
+            }
+            while day != 0 {
+                m.day_bits[day.trailing_zeros() as usize] |= bit;
+                day &= day - 1;
+            }
+        }
+        m
+    }
+
+    fn at_least(&self, bound: u32) -> u64 {
+        // A more significant 1 beats any lower bits if the bound
+        // has a 0 here. With a 1 in the bound we must both have a
+        // 1 here and have matched or beaten the lower bits already.
+        let mut keep = u64::MAX;
+        for (i, &set) in self.day_bits.iter().enumerate() {
+            if bound & (1 << i) == 0 {
+                keep |= set;
+            } else {
+                keep &= set;
+            }
+        }
+        keep
+    }
+
+    /// Callers intersect the result with live posting bits, including
+    /// in the last partial block. Phrase predicates use the full scan.
+    pub fn eligible(&self, p: &Predicate) -> u64 {
+        let mut keep = if p.from == 1 {
+            !self.missing
+        } else {
+            self.at_least(p.from)
+        };
+        if p.to != u32::MAX {
+            keep &= !self.at_least(p.to + 1);
+        }
+        if p.undated {
+            keep |= self.missing;
+        }
+        match p.wiki {
+            None => keep,
+            Some(Wiki::En) => keep & self.english,
+            Some(Wiki::Fr) => keep & !self.english,
+        }
+    }
+}
+
+#[cfg(test)]
+mod block_tests {
+    use super::*;
+
+    #[test]
+    fn sliced_metadata_matches_scalar_filter_for_every_row() {
+        let dates = [
+            "0001-01-01",
+            "1988-07-04",
+            "2024-02-28",
+            "2024-02-29",
+            "2024-03-01",
+            "9999-12-31",
+        ];
+        let pages = (0..64)
+            .map(|i| Page {
+                id: i + 1,
+                wiki: if i % 2 == 0 { Wiki::Fr } else { Wiki::En },
+                day: if i % 7 == 0 {
+                    0
+                } else {
+                    date::parse(dates[i as usize % 7 - 1]).unwrap()
+                },
+                title: "a".into(),
+                lengths: [1, 0],
+                source_page_id: u64::from(i) + 1,
+            })
+            .collect::<Vec<_>>();
+        let m = MetaBlock::new(&pages);
+        for wiki in [Some(Wiki::En), Some(Wiki::Fr), None] {
+            for from in dates.map(Some).into_iter().chain([None]) {
+                for to in dates.map(Some).into_iter().chain([None]) {
+                    if from.zip(to).is_some_and(|(a, b)| a > b) {
+                        continue;
+                    }
+                    for include_missing_dates in [false, true] {
+                        let pred = Filters {
+                            wiki,
+                            edited_from: from.map(str::to_owned),
+                            edited_to: to.map(str::to_owned),
+                            include_missing_dates,
+                            ..Default::default()
+                        }
+                        .prepare()
+                        .unwrap();
+                        let got = m.eligible(&pred);
+                        for (i, page) in pages.iter().enumerate() {
+                            assert_eq!(got & (1 << i) != 0, pred.meta(page));
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

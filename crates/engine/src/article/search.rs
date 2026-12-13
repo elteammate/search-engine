@@ -160,7 +160,7 @@ impl Query {
             } else {
                 let mut word = Word {
                     source: if blocked
-                        && let Some(list) = index.blocks.as_ref().and_then(|t| t.get(&term))
+                        && let Some(list) = index.blocks.as_ref().and_then(|t| t.terms.get(&term))
                     {
                         Source::Blocks(Arc::clone(list))
                     } else {

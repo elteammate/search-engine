@@ -330,7 +330,9 @@ impl ArticleIndex {
             }
         }
         let mut batch = Batch::new(words.len());
-        let filtered = filter.active();
+        let filters = filter
+            .active()
+            .then(|| &self.blocks.as_ref().unwrap().filters);
         for base in (0..self.pages.len()).step_by(ROWS) {
             let stop = self.pages.len().min(base + ROWS);
             let count = (stop - base).div_ceil(WIDTH);
@@ -365,15 +367,10 @@ impl ArticleIndex {
             let mut any = false;
             for (j, lane) in batch.lanes[..count].iter_mut().enumerate() {
                 lane.selected = lane.quorum(batch.n, minimum);
-                if filtered {
-                    let mut bits = lane.selected;
-                    while bits != 0 {
-                        let row = base + j * WIDTH + bits.trailing_zeros() as usize;
-                        if !filter.meta(&self.pages[row]) {
-                            lane.selected &= bits - 1;
-                        }
-                        bits &= bits - 1;
-                    }
+                if lane.selected != 0
+                    && let Some(meta) = filters
+                {
+                    lane.selected &= meta[base / WIDTH + j].eligible(filter);
                 }
                 let before = lane.selected.count_ones();
                 lane.screen(

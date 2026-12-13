@@ -1,6 +1,6 @@
 //! This file is local to one immutable snapshot. A copy or replacement
 //! of a backing segment invalidates it even if the file length is unchanged.
-use super::{Block, BlockInfo, Directory, List, WIDTH};
+use super::{Block, BlockInfo, Directory, List, MetaBlock, WIDTH};
 use crate::article::{
     ArticleIndex, Wiki,
     format::{MIB, u32_in},
@@ -101,7 +101,8 @@ impl Header {
     fn info(&self, file_bytes: u64) -> io::Result<BlockInfo> {
         let lanes = u64::from(self.source.documents).div_ceil(WIDTH as u64);
         let table_bytes = self.entries.len() as u64 * lanes * BYTES as u64;
-        if self.entries.len() > MAX_TERMS || table_bytes > 1024 * MIB {
+        let filter_memory_bytes = lanes * size_of::<MetaBlock>() as u64;
+        if self.entries.len() > MAX_TERMS || table_bytes + filter_memory_bytes > 1024 * MIB {
             return Err(invalid("block metadata exceeds budget"));
         }
         Ok(BlockInfo {
@@ -111,6 +112,7 @@ impl Header {
             original_payload_bytes: self.entries.iter().map(|e| u64::from(e.length)).sum(),
             block_rows: WIDTH,
             table_bytes,
+            filter_memory_bytes,
             file_bytes,
         })
     }
@@ -333,10 +335,10 @@ impl ArticleIndex {
             return Err(invalid("block source differs from open snapshot"));
         }
         let info = h.info(size)?;
-        let mut directory = Directory::new();
+        let mut terms = std::collections::HashMap::new();
         for e in &h.entries {
             let list = read_list(self, &mut input, e)?;
-            if directory
+            if terms
                 .insert(e.word.as_str().into(), Arc::new(list))
                 .is_some()
             {
@@ -346,7 +348,8 @@ impl ArticleIndex {
         if input.read(&mut [0])? != 0 {
             return Err(invalid("trailing block data"));
         }
-        self.blocks = Some(directory);
+        let filters = self.pages.chunks(WIDTH).map(MetaBlock::new).collect();
+        self.blocks = Some(Directory { terms, filters });
         Ok(info)
     }
 }

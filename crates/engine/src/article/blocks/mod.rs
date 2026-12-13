@@ -4,7 +4,7 @@
 mod scan;
 mod store;
 
-use crate::Term;
+use crate::{Term, article::filters::MetaBlock};
 use serde::Serialize;
 use std::{collections::HashMap, sync::Arc};
 
@@ -35,7 +35,10 @@ impl List {
     }
 }
 
-pub(super) type Directory = HashMap<Term, Arc<List>>;
+pub(super) struct Directory {
+    pub terms: HashMap<Term, Arc<List>>,
+    filters: Vec<MetaBlock>,
+}
 
 /// Counts of *coordinate payload* spans, excluding run headers, dictionaries
 /// and the metadata loaded once at open. No estimate of OS cache misses.
@@ -68,5 +71,6 @@ pub struct BlockInfo {
     pub original_payload_bytes: u64,
     pub block_rows: usize,
     pub table_bytes: u64,
+    pub filter_memory_bytes: u64,
     pub file_bytes: u64,
 }
