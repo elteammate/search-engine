@@ -66,6 +66,7 @@ def main():
     parser.add_argument("--rounds", type=int, default=2)
     parser.add_argument("--limit", type=int, default=50)
     parser.add_argument("--ranking", default="early")
+    parser.add_argument("--quorum", choices=("fixed", "half", "adaptive"), default="fixed")
     parser.add_argument("--aliases", action="store_true", help="use the grouped v2 training panel")
     parser.add_argument("--extra", nargs=argparse.REMAINDER, default=[])
     args = parser.parse_args()
@@ -76,6 +77,10 @@ def main():
               "per_lang": args.per_lang, "ranking": args.ranking, "limit": args.limit, "rounds": []}
     if args.aliases:
         report["task"] = "training_aliases"
+    if args.quorum != "fixed":
+        report["quorum"] = args.quorum
+        if args.ranking == "pool":
+            parser.error("the audit pool requires OR admission")
     start = time.monotonic()
     pool = args.ranking == "pool"
     with args.output.open("w") as out, subprocess.Popen(
@@ -86,6 +91,8 @@ def main():
             rows = []
             for r in topics:
                 payload = dict(query=r["query"], ranking=args.ranking, limit=args.limit)
+                if args.quorum != "fixed":
+                    payload["quorum"] = args.quorum
                 if pool:
                     payload = {"request": dict(query=r["query"], limit=args.limit)}
                 print(json.dumps(payload), file=cli.stdin, flush=True)
