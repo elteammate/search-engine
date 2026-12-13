@@ -17,10 +17,19 @@ from retrieve import checksum, model_files
 TOPICS = ("questions", "adaptive", "filtered", "half")
 FILTERS = ("date", "title", "body")
 PANELS = (*TOPICS, "aliases", *FILTERS)
+# Separate stress control from the full directory in descending DF order.
+# First four words, then every eighth, without assigning a query language.
+SINGLES = """a ref date the and reflist description with access 12 8 last
+news caption status 24 control september 28 were 29 2012 2018 not no au age
+2009 university titre 05 nom c us left lien""".split()
 
 
 def traffic(name, v1, panels):
     """Use the fixed paper pilots. Do not use relevance labels for selection."""
+    if name == "single":
+        for rank, word in zip([1, 2, 3, 4, *range(8, 257, 8)], SINGLES, strict=True):
+            yield "both", str(rank), f"df-{rank}", dict(query=word)
+        return
     if name in FILTERS:
         for lang, entity, req in requests(name):
             yield lang, entity, f"entity-{entity}", req
@@ -115,6 +124,23 @@ def lexical(res):
     return [(h["id"], h["score"].hex()) for h in res["hits"]]
 
 
+def validate_work(audit, stats):
+    """Each nonempty range contributes 1 to 64 complete postings or none of them."""
+    w = audit["blocks"]
+    check(sum(audit["df"]) == stats["postings"], "posting count differs")
+    check(0 <= w["read_runs"] <= w["read"] <= w["available"]
+          and bool(w["read_runs"]) == bool(w["read"])
+          and w["postings"] <= stats["postings"] and w["bytes"] <= audit["payload_bytes"]
+          and 0 <= w["rows_bypassed"] <= stats["scored"] <= stats["postings"],
+          "inconsistent block totals")
+    for blocks, postings, size in (
+        (w["read"], w["decoded"], w["bytes_read"]),
+        (w["available"]-w["read"], w["postings"]-w["decoded"], w["bytes"]-w["bytes_read"]),
+    ):
+        check(blocks <= postings <= 64*blocks and 2*postings <= size <= 45*postings,
+              "inconsistent decoded or skipped spans")
+
+
 def verify(a, b, req, retuned):
     # f5d8f2d normalizes learned -> early, uses the model budget, then
     # reranks this exact pre-limit list. Capture it directly in the new CLI.
@@ -136,11 +162,7 @@ def verify(a, b, req, retuned):
     check(actual == pre, f"ordered L1 entries changed for {req}")
     check(fixed(final) == fixed(ctrl), f"final result or exact counters changed for {req}")
     check(len(actual) == len(final["hits"]) <= req["limit"], "cap or backfill differs")
-    w = audit["blocks"]
-    check(sum(audit["df"]) == final["stats"]["postings"], "posting count differs")
-    check(0 <= w["read"] <= w["available"] and w["read_runs"] <= w["read"]
-          and w["decoded"] <= w["postings"] <= sum(audit["df"])
-          and w["bytes_read"] <= w["bytes"] <= audit["payload_bytes"], "inconsistent block counters")
+    validate_work(audit, final["stats"])
     return dict(pre_hash=digest(actual), result_hash=fixed(ctrl), size=len(actual),
                 **audit, **counters(final))
 
@@ -153,7 +175,7 @@ def run(args):
     check(model_files(args.model) == freeze["model"], "different model")
     check(json.loads((args.model/"config.json").read_bytes())["candidate_budget"] == 50, "wrong cap")
     check(not (args.compare and proof), "variant comparisons are for timing only")
-    check(not (args.ordinary and (args.compare or proof)), "ordinary traversal is a timing control")
+    check(not (args.ordinary and proof), "ordinary traversal is a timing control")
     args.out.mkdir(parents=True, exist_ok=False)
     rows = []
     for name in args.panels:
@@ -172,7 +194,8 @@ def run(args):
     seen = {}
     retuned = bool(args.bm25)
     ref = args.candidate if retuned else (args.compare or args.reference)
-    with (client(ref, args, args.out/"original.log", audit=retuned, blocks=bool(args.compare)) as original,
+    with (client(ref, args, args.out/"original.log", audit=retuned,
+                 blocks=bool(args.compare) and not args.ordinary) as original,
           client(args.candidate, args, args.out/"candidate.log",
                  audit=proof, blocks=not args.ordinary) as candidate,
           (args.out/"events.jsonl").open("x") as log):
@@ -202,12 +225,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("reference", "candidate", "snapshot", "model", "directory", "v1", "training", "out"):
         parser.add_argument(name, type=Path)
-    parser.add_argument("--panels", choices=PANELS, nargs="+", default=PANELS)
+    parser.add_argument("--panels", choices=(*PANELS, "single"), nargs="+", default=PANELS)
     parser.add_argument("--repeats", type=int, default=0,
                         help="0 for exact audit, otherwise N warm passes after one warmup")
     parser.add_argument("--bm25", type=float, nargs=3, metavar=("K1", "TITLE_B", "BODY_B"))
     parser.add_argument("--compare", type=Path,
-                        help="time two directory implementations, still check against frozen CLI proof")
+                        help="time two candidate binaries, still check against the published CLI proof")
     parser.add_argument("--ordinary", action="store_true",
                         help="time the new binary with acceleration disabled")
     run(parser.parse_args())

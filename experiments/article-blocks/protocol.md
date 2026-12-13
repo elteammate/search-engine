@@ -83,3 +83,36 @@ for variable HDD access. Require 64 GiB free, cap the one-process build
 at 4,900 MiB address space and 900 CPU s. Create one new file in the
 dedicated HDD experiment folder. No original coordinate or forward
 records are rewritten.
+
+## Separate stress check after freezing the implementation
+
+The measured program is `ba88301`. While running the direct comparison
+we saw a much higher count of small reads. To check the limits of this
+approach, add a separate **single-word** control, outside the original
+panel. Use the first four terms and every eighth term by descending DF
+of the 256 in the full directory, including numbers and wiki markup
+tokens. No query or relevance labels are involved. Use the same 50-page
+learned search, one warm-up and four balanced repeats. Keep all 36
+cases and report their coverage and any regressions separately. Do not
+select a different search policy on those results.
+
+## Disabled-path safeguard
+
+In the first direct run the two unindexed questions slowed down. To
+check this outside the very small subset, time the published binary
+against the candidate **without** a directory on all 96 questions,
+96 aliases, 24 filtered questions and both exact phrase panels. Use
+four warm passes. In addition to the original difference of p50s and
+p95s, compute the nearest-rank median across queries of the percentage
+change in each query's time. Bootstrap that median with the same group
+resampling. This shows systematic small regressions across very
+different query costs.
+
+The first warm pass on `ba88301` showed a slowdown in the full-list
+scoring loop. Inspection of the release code showed an out-of-line
+call to the new shared admission method for every admitted row,
+including immediately pruned rows. Test inlining that method on the
+pilot before taking an implementation change further. Keep all scoring
+decisions, layouts, panels and the default policy fixed. If the cost
+is corrected, repeat the full comparisons with the corrected version.
+The single-word stress set stays outside this decision.

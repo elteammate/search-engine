@@ -61,6 +61,7 @@ def slices(panel, rows, n):
     if panel in ("questions", "adaptive", "aliases", "half"):
         for lang in ("en","fr"):
             yield lang, [r for r in rows if r["lang"] == lang]
+    if panel in ("questions", "adaptive", "aliases", "half", "single"):
         # The maximum DF of a distinct query term. Include empty results.
         for label, lo, hi in (("under_1pct",0,.01), ("1_to_20pct",.01,.20),
                               ("20_to_50pct",.20,.50), ("50pct_plus",.50,1.01)):
@@ -81,6 +82,10 @@ def summarize(snapshot, proof, warm):
     keys = ["directory", "manifest"]
     if stamp["mode"] == "warm":
         keys.extend(["reference", "candidate"])
+        if stamp["panels"] == ref["panels"]:
+            keys.append("requests")
+    else:
+        check(ref["requests"] == stamp["cli_requests"], "wrong CLI traffic for HTTP")
     for key in keys:
         check(ref[key] == stamp[key], f"unpaired {key}")
     from retrieve import checksum
@@ -88,12 +93,18 @@ def summarize(snapshot, proof, warm):
     n = json.loads((snapshot/"manifest.json").read_bytes())["plan"]["documents"]
     evidence = {identity(r): r for r in trace}
     check(len(trace) == len(evidence), "duplicate proof")
+    order = [identity(r) for name in stamp["panels"] for r in trace if r["panel"] == name]
+    check(len(order) == len(set(order)) and len(samples) == len(order)*(1+stamp["repeats"]),
+          "timing count or panel mismatch")
     if stamp.get("ordinary"):
         for r in trace:
             r["blocks"] = dict.fromkeys(r["blocks"], 0)
     events = defaultdict(list)
-    for r in samples:
+    for i, r in enumerate(samples):
         key = identity(r)
+        repeat, position = divmod(i, len(order))
+        check(key == order[position] and r["first"] == ARMS[(position+repeat) % 2],
+              "wrong pairing or order")
         check(evidence[key]["result_hash"] == r["result_hash"], "timed vs audited output drift")
         check(r["repeat"] == len(events[key]), "missing or duplicate pass")
         events[key].append(r)

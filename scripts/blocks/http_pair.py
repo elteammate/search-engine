@@ -5,7 +5,7 @@ import json
 import sys
 import time
 
-from bench import check, fixed, traffic, checksum, model_files, PANELS
+from bench import check, digest, fixed, traffic, checksum, model_files, PANELS
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from smoke_web_ui import serve
 
@@ -15,12 +15,14 @@ def run(args):
     check(plan["mode"] == "proof" and not plan["tuning"], "wrong CLI proof")
     expected = {}
     for row in map(json.loads, (args.proof/"events.jsonl").read_bytes().splitlines()):
-        expected[(row["panel"],row["lang"],row["qid"])] = row["result_hash"]
+        key = (row["panel"], row["lang"], row["qid"], row["group"])
+        check(key not in expected, "duplicate CLI evidence")
+        expected[key] = row["result_hash"]
     check(plan["directory"] == checksum(args.directory) and
           plan["manifest"] == checksum(args.snapshot/"manifest.json"), "different directory or snapshot")
-    check(model_files(args.model) ==
-          json.loads(Path("experiments/article-v2/freeze.json").read_bytes())["model"],
-          "wrong exported model")
+    freeze = json.loads(Path("experiments/article-v2/freeze.json").read_bytes())
+    check(plan["reference"] == freeze["retrieval_binary"] and
+          model_files(args.model) == freeze["model"], "wrong published reference or model")
     rows = []
     for name in args.panels:
         for lang, qid, group, req in traffic(name, args.v1, args.training):
@@ -48,16 +50,17 @@ def run(args):
                 for api in (old, new):
                     check("error" in api("/api/articles", req, status=status), "expected bad request")
             plan.update(reference=checksum(args.old), candidate=checksum(args.new),
-                        cli_proof=args.proof.name, mode="loopback", panels=args.panels,
-                        repeats=args.repeats, open_seconds=[base_loaded,fast_loaded])
+                        cli_proof=args.proof.name, cli_requests=plan["requests"],
+                        requests=digest(rows), mode="loopback", panels=args.panels,
+                        repeats=args.repeats, open_seconds=[base_loaded, fast_loaded])
             (args.out/"plan.json").write_text(json.dumps(plan, indent=2, sort_keys=True)+"\n")
             with (args.out/"events.jsonl").open("x") as out:
                 for repeat in range(1+args.repeats):
                     start = time.monotonic()
                     for i, (key, req) in enumerate(rows):
-                        code = expected[(key["panel"],key["lang"],key["qid"])]
-                        pair = [("before",old),("after",new)]
-                        if (repeat+i)%2:
+                        code = expected[(key["panel"], key["lang"], key["qid"], key["group"])]
+                        pair = [("before", old), ("after", new)]
+                        if (repeat+i) % 2:
                             pair.reverse()
                         event = dict(key, repeat=repeat, first=pair[0][0], result_hash=code)
                         for name, api in pair:
@@ -68,7 +71,7 @@ def run(args):
                             event[name] = dict(total_ms=elapsed, engine_ms=res["stats"]["total_ms"])
                         print(json.dumps(event), file=out)
                     out.flush()
-                    print("pass", repeat, len(rows), round(time.monotonic()-start,3), flush=True)
+                    print("pass", repeat, len(rows), round(time.monotonic()-start, 3), flush=True)
             sample = new("/api/articles", dict(query="Paris", limit=1, ranking="learned"))
             target = sample["hits"][0]["id"]
             check(new(f"/api/articles/{target}/source") == old(f"/api/articles/{target}/source"),
@@ -78,7 +81,7 @@ def run(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("old","new","snapshot","model","directory","v1","training","proof","out"):
+    for name in ("old", "new", "snapshot", "model", "directory", "v1", "training", "proof", "out"):
         parser.add_argument(name, type=Path)
     parser.add_argument("--repeats", default=2, type=int)
     parser.add_argument("--panels", choices=PANELS, nargs="+", default=["questions"])
