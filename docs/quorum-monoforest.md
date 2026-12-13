@@ -1,0 +1,204 @@
+# What sets the minimum number of matching words?
+
+The published article gate usually admits any matching word. It chose
+one on 1,930 of 3,222 grouped validation queries, including **every**
+one- and two-word query. Among 3,310 observed targets, 15 matched at
+least one word but fell short of the minimum. Seven were in the original
+any-word top 50. This is a reason to examine how the gate handles variants
+of names and long questions. A wrong gate decision removes the target
+before L2 has a chance to score it.
+
+This is an **offline diagnostic** of the full 10,031,579-page EN+FR
+snapshot at `f5d8f2d`. The subject is `fit/gate-mean.cbm`, the
+13-input query regressor exported to `model/quorum.json`. Each query
+gets **one integer** for both editions. A page passes if the count of
+distinct requested terms anywhere in its title or body meets it. The
+article reranker and the earlier passage experiment play no part here.
+
+[Protocol](../experiments/quorum/protocol.md) ·
+[Results and examples](../experiments/quorum/validation.json) ·
+[Data, grouping and label provenance](article-methods.md)
+
+## Check the polynomial before reading it
+
+The regressor was fit to the smallest matched fraction among a query's
+observed positive pages. It has 128 numeric symmetric trees of depth
+at most five. [The converter](../scripts/quorum/polynomial.py) uses
+CatBoost 1.2.10 `monoforest.to_polynom` and independently computes the
+[MonoForest representation of Kuralenok, Ershov and Labutin (2019)](https://proceedings.neurips.cc/paper_files/paper/2019/file/1b9a80606d74d3da6db2f1274557e644-Paper.pdf)
+from the Rust tree export.
+
+For each split bit, subtract the leaf value with that bit clear from
+the corresponding value with the bit set. Iterate over all bits, least
+significant split first. The result at each subset is its indicator
+product coefficient. Within a product only the largest strict lower
+bound on each feature matters. Combine equal products across trees,
+multiply by the scale, add the bias once to the constant. The independent
+calculation uses exact rational arithmetic on the exported binary floats
+until the final double conversion.
+
+* All coefficients agreed to within 6.67 × 10⁻¹⁶. Native output had
+  2,417 distinct products including 30 exact zeros. The intercept is
+  0.9272537833926175. There are 206, 863, 888, 375 and 54 nonconstant
+  products of degrees one through five. None of the nonzero terms was
+  trimmed for the explanation. Of those, 290 never fire on validation.
+* For the 3,222 real vectors, the greatest absolute discrepancy between
+  the native polynomial sum and either CatBoost's raw margin or the
+  published Rust `article predict` output was 1.56 × 10⁻¹⁵ or less.
+  Direct CatBoost versus Rust differed by at most 1.12 × 10⁻¹⁶. All
+  query features and split thresholds use float32. Accumulation,
+  calibration and the following transform use float64.
+
+```text
+raw = intercept + sum of the coefficients of satisfied products
+n = number of distinct analyzed words
+z = (raw + (-0.32999999999999996)) * n
+minimum = clamp(floor(z + 0.5), 1, n)
+```
+
+There is no sigmoid. Repeated tokens affect some inputs but do not
+increase `n`. The polynomial, native and Rust minima agreed on every
+query. They matched the saved adaptive minima and the number admitted
+from each complete overlap histogram. Thus the same predicate applies
+to all 5,821,096,044 query–page overlaps. This last comparison uses
+counts, without fetching billions of pages individually.
+
+[Boundary checks](../scripts/quorum/verify.py) used the previous, equal
+and next representable float32 at all 212 split thresholds. The 636
+vectors had zero minimum discrepancies. Equality stayed on the lower
+branch for every split. All 212 upper steps changed the raw output.
+These synthetic probes hold the external word count fixed. Temporary
+constant gates with the published offset also passed 98 requests through
+the unmodified `article search` on the 60k pilot. These included four
+exact internal half ties (2, 4, 8, 16 words) rounded upwards, both sides
+of each tie and seven forced clips at each extreme. On validation 30 of
+2,401 multiword queries were within .01 word of a decision change. The
+closest gap was .000705 word. Algebraic equivalence does not guarantee
+bitwise equality at an arbitrary new near-tie input.
+
+## Which conditions move the prediction?
+
+Each row below contributes its signed coefficient to `raw` when **all**
+comparisons hold and zero otherwise. Its contribution to `z` before
+rounding is `n` times that coefficient. The mean includes zeros. Support
+counts both queries and connected groups with at least one activation.
+The last column removes just this product with no recalibration and counts
+different integer minima. These sensitivities overlap.
+
+Use `L` for language confidence, `F` for the sum of document-frequency
+fractions, `I` for summed IDF and `C` for mean Unicode character count
+per distinct word. For `L`, take the log ratio of EN and FR per-edition
+prevalence with 12/N added to both, clamp to [−4,4] per word, then take the
+absolute mean. High values can point to either edition. For `I`, IDF is
+`ln((N+1)/(df+0.5))`. All four aggregate distinct words. Borders shown
+below are shortened. The JSON records float32-roundtrippable values.
+
+| Strict condition | Queries / groups | Active | Mean | Changed minima |
+|---|---:|---:|---:|---:|
+| L > 2.18255 | 943 / 829 | −.111529 | −.032642 | 244 |
+| F > .000002941 and L > 2.18255 | 943 / 829 | +.109080 | +.031925 | 220 |
+| L > .052547 | 3,167 / 2,566 | +.026783 | +.026326 | 231 |
+| C > 2.55 and L > .553726 | 2,618 / 2,167 | +.024055 | +.019545 | 187 |
+| I > 6.66256 and L > .052547 | 2,905 / 2,375 | −.023429 | −.021124 | 104 |
+| I > 6.66256 and F > .00139041 and L > .052547 | 2,119 / 1,786 | +.026694 | +.017556 | 230 |
+
+The first two terms fire on exactly the same validation queries. Together
+they move the predicted fraction by just −.00245 when active. Reading
+only the first would overstate the effect. The last two similarly change
+the net sign for queries with more common words. Other active products
+still contribute. The report shows the two largest absolute means of
+each sign for degrees one to three with at least 100 supporting groups.
+
+**Feature-level attribution is a different statistic.** For equation 8
+in the paper we estimate the expectation on validation and credit a
+product's entire signed mean to *each* participating feature. For example,
+`F` gets +.05674, `C` +.03255, minimum IDF +.02822, `I` −.01891 and
+`L` −.00109. Cancellation can hide large local effects. Interactions
+count towards multiple features. These figures neither sum to the margin
+nor estimate the causal effect of changing a word.
+
+## Which targets are lost?
+
+Validation contains 2,603 connected groups held out of fitting. The original
+calibration used validation. This audit describes that operating point.
+It makes no new use of the frozen test set. Alias targets are link proxies
+and title controls are easy self-lookups. Topical targets have surviving
+positive MIRACL passage evidence on the mapped page. Those are incomplete
+passage judgments. No passage negative is projected to a page.
+
+The table counts **targets** in the last four columns. `Minimum` is the
+query mean. Recall averages the fraction of known targets admitted within
+each query, including zero-overlap misses. The cap is the published
+early-position lexical top 50 **after** the adaptive gate, before L2.
+
+| Slice | Queries | Minimum | Admission recall | No overlap | Gate rejects | Outside 50 | Inside 50 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| All | 3,222 | 1.685 | .97595 | 65 | 15 | 654 | 2,576 |
+| EN | 1,642 | 1.713 | .9812 | 25 | 7 | 349 | 1,316 |
+| FR | 1,580 | 1.656 | .9705 | 40 | 8 | 305 | 1,260 |
+| 1 word | 821 | 1.000 | .9367 | 52 | 0 | 180 | 589 |
+| 2 words | 1,098 | 1.000 | .9936 | 7 | 0 | 191 | 900 |
+| 3–5 words | 1,033 | 2.357 | .9845 | 6 | 10 | 149 | 889 |
+| 6–24 words | 270 | 3.985 | .9907 | 0 | 5 | 134 | 198 |
+| Alias | 2,403 | 1.418 | .9700 | 64 | 8 | 494 | 1,837 |
+| Topical | 248 | 3.706 | .9778 | 1 | 7 | 160 | 168 |
+| Title | 571 | 1.932 | 1.0000 | 0 | 0 | 0 | 571 |
+
+The machine-readable report includes language × length and language ×
+task, counts of independent groups, complete minimum histograms, and the
+differences from half match. A target omitted by both the adaptive pool
+and the any-word pool may still be a genuine gate reject. It just would
+not have been recovered by reverting to the any-word pool alone.
+
+### Replayed examples
+
+For these queries the published CLI fetched the original target's title
+and body, reanalyzed them and checked the overlap against the stored
+probes. It also reproduced the saved ordered adaptive hits and scores.
+The JSON includes all 12 examples, revisions, matched words, four largest
+active terms and the remaining sum. Selection favors distinct groups and
+boundary or failure cases. Ranks are one-based.
+
+| Query and target | z | Matches / minimum | Outcome |
+|---|---:|---:|---|
+| Winterport, Massachusetts/New Ireland → EN 46954806, Winterport, Maine | 2.641013 | 2 / 3 | Only `winterport` and `new`. Rejected despite any-word rank 1 |
+| When did the Nuremberg trials take place? → EN 16606146, Nuremberg Trials bibliography | 3.875644 | 3 / 4 | Rejected despite any-word rank 4 |
+| Combien de provinces y a-t-il en Espagne? → FR 1766497, Démographie des provinces en Espagne | 4.873414 | 4 / 5 | Rejected despite any-word rank 3 |
+| Version large du SXGA+ → FR 815508, Wide Super Extended Graphics Array+ | 2.506187 | 2 / 3 | Just over the boundary. Rejected despite any-word rank 4 |
+| renouvellement voie et ballast → FR 4005270, Renouvellement Voie Ballast | 2.500705 | 4 / 3 | Rank 1 |
+| When was Stockholm founded? → EN 25611, Riddarfjärden | 2.499210 | 3 / 2 | Admitted, outside 50 |
+| Randy Pausch lecture attendance question (15 words) → EN 13004078, Randy Pausch | 8.374363 | 13 / 8 | Highest minimum, rank 2 |
+| Quels sont les traits d’une personne autistique? → FR 7751434, Fonctionnement de la mémoire de travail dans l'autisme | 2.251593 | 5 / 2 | Low fraction for seven words, rank 32 |
+| Canterbury's → EN 3988621, Canterbury cricket team | .600190 | 0 / 1 | No overlap even with any-word search |
+| Euro espoirs → FR 567201, Championnat d'Europe de football espoirs | 1.281379 | 1 / 1 | Admitted, outside 50 |
+
+## Reproduce locally
+
+Run at the repository root with the **numeric environment only** from
+[the article replay instructions](article-reproduction.md#preparing-a-fresh-replay).
+It sets `PY`, the cached Python path and the thread limits. Use the
+existing full snapshot, pilot, native gate, train/validation pools and
+published binary. No rebuild, fitting or HTTP service is needed.
+
+```bash
+set -euo pipefail
+H=/hdd/search-engine/ranking-scale-20261213
+B=data/article-demo-v2/release/article
+df -h "$H" /tmp .
+D=$(mktemp -d "$H/diagnostics-XXXXXXXX")
+python3 scripts/test_quorum.py
+python3 scripts/article/measure.py --memory-mib 3800 --cpu-seconds 900 \
+  "$PY" scripts/quorum/explain.py "$H" "$B" "$D/verified"
+cmp "$D/verified/validation.json" experiments/quorum/validation.json
+sha256sum "$D"/verified/*.json
+```
+
+The local run is `$H/followup-81PP5W1h/verified`. It took 16.48 s at
+1.92 GiB peak RSS. The complete coefficient file `polynomial.json` has
+SHA-256 `9187e18dd8b3bfb684c4c79f1063cc0ab226905b32062341c06fddc23a9b0f5b`.
+The per-term report `support.json` has
+`667fba094ce7727b31a0e3eee9ddcb38d8e6017ac643b63c8d4be46b18411247`.
+The [loader](../scripts/quorum/gate.py) checks the existing binary,
+snapshot manifest, selected model, panel and feature hashes. It accepts
+only train and validation. Files open exclusively to avoid replacing
+earlier results.
