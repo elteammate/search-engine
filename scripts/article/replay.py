@@ -26,7 +26,8 @@ def panel(data, per_lang):
 
 
 def summarize(rows):
-    keys = ("total_ms", "lookup_ms", "scoring_ms", "forward_ms", "postings", "scored")
+    keys = ["total_ms", "lookup_ms", "scoring_ms", "forward_ms", "postings", "scored"]
+    keys.extend(k for k in ("features_ms", "rerank_ms") if k in rows[0])
     out = {k: {f"p{p}": round(percentile([r[k] for r in rows], p / 100), 5)
                for p in (50, 95)} for k in keys}
     out["n"] = len(rows)
@@ -52,18 +53,23 @@ def main():
     report = {"panel": digest(*[(r["lang"], r["qid"]) for r in topics]),
               "per_lang": args.per_lang, "ranking": args.ranking, "limit": args.limit, "rounds": []}
     start = time.monotonic()
+    pool = args.ranking == "pool"
     with args.output.open("w") as out, subprocess.Popen(
-        [args.binary, "search", args.snapshot, *args.extra], stdin=subprocess.PIPE,
+        [args.binary, "pool" if pool else "search", args.snapshot, *args.extra], stdin=subprocess.PIPE,
         stdout=subprocess.PIPE, text=True, encoding="utf8",
     ) as cli:
         for repeat in range(args.rounds):
             rows = []
             for r in topics:
                 payload = dict(query=r["query"], ranking=args.ranking, limit=args.limit)
+                if pool:
+                    payload = {"request": dict(query=r["query"], limit=args.limit)}
                 print(json.dumps(payload), file=cli.stdin, flush=True)
                 res = json.loads(cli.stdout.readline())
+                fingerprint = (digest(res["candidates"], res["query_features"]) if pool
+                               else digest(*[(h["id"], h["score"]) for h in res["hits"]]))
                 stats = dict(res["stats"], lang=r["lang"], qid=r["qid"], repeat=repeat,
-                             hash=digest(*[(h["id"], h["score"]) for h in res["hits"]]))
+                             hash=fingerprint)
                 rows.append(stats)
                 print(json.dumps(stats), file=out, flush=True)
             report["rounds"].append(summarize(rows))

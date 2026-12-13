@@ -8,7 +8,7 @@ use crate::{Term, tokenizer};
 use serde::{Deserialize, Serialize};
 use std::{
     cmp::{Ordering, Reverse},
-    collections::BinaryHeap,
+    collections::{BinaryHeap, HashMap},
     io,
     sync::Arc,
     time::Instant,
@@ -212,40 +212,61 @@ impl PartialEq for Scored {
 }
 impl Eq for Scored {}
 
-struct Pool {
+pub(super) struct Pool {
     limit: usize,
     best: BinaryHeap<Reverse<Scored>>,
     pending: Option<Vec<Scored>>,
+    pub retained: Option<HashMap<u32, Vec<Coordinates>>>,
 }
 
 impl Pool {
-    fn new(limit: usize, forward: bool) -> Self {
+    pub fn new(limit: usize, forward: bool, features: bool) -> Self {
         Self {
             limit,
             best: BinaryHeap::with_capacity(limit),
             pending: forward.then(Vec::new),
+            retained: (features && !forward).then(|| HashMap::with_capacity(limit)),
         }
     }
 
-    fn push(&mut self, s: Scored) {
+    fn push(&mut self, s: Scored, mask: u32, hits: &[Coordinates]) {
         if let Some(all) = &mut self.pending {
             all.push(s);
-        } else if self.best.len() < self.limit {
+            return;
+        }
+        let old = if self.best.len() < self.limit {
             self.best.push(Reverse(s));
+            None
         } else if self.best.peek().is_some_and(|worst| s > worst.0) {
-            *self.best.peek_mut().unwrap() = Reverse(s);
+            let mut worst = self.best.peek_mut().unwrap();
+            let row = worst.0.row;
+            *worst = Reverse(s);
+            Some(row)
+        } else {
+            return;
+        };
+        if let Some(saved) = &mut self.retained {
+            let mut row = old.and_then(|key| saved.remove(&key)).unwrap_or_default();
+            row.clear();
+            row.extend(hits.iter().enumerate().map(|(i, &value)| {
+                if mask & (1 << i) != 0 {
+                    value
+                } else {
+                    Coordinates::default()
+                }
+            }));
+            saved.insert(s.row, row);
         }
     }
 
     fn finish(
-        self,
+        &mut self,
         index: &ArticleIndex,
         filter: &Predicate,
         stats: &mut Stats,
     ) -> io::Result<Vec<Scored>> {
-        let Some(all) = self.pending else {
-            return Ok(self
-                .best
+        let Some(all) = self.pending.take() else {
+            return Ok(std::mem::take(&mut self.best)
                 .into_sorted_vec()
                 .into_iter()
                 .map(|s| s.0)
@@ -274,7 +295,7 @@ impl ArticleIndex {
         q: &Query,
         filter: &Predicate,
         request: &SearchRequest,
-        limit: usize,
+        results: &mut Pool,
         stats: &mut Stats,
     ) -> io::Result<Vec<Scored>> {
         let required = filter.requirements(|t| {
@@ -286,7 +307,7 @@ impl ArticleIndex {
         })?;
         let mut checks = filter.cursors(&required);
         let mut cursors: Vec<_> = q.words.iter().map(|w| w.list.cursor()).collect();
-        let mut results = Pool::new(limit, filter.exact());
+        let save = results.retained.is_some();
         // Accumulate one small range at a time. Each list advances linearly.
         // The mask avoids probing all the words for every matching article,
         // while visiting touched rows in order keeps the filter cursors monotone.
@@ -337,7 +358,7 @@ impl ArticleIndex {
                     touched[offset / 64] |= 1 << (offset % 64);
                     masks[offset] |= 1 << i;
                     scores[offset] += word.idf * contribution(q.avg, p, c.hit, request.ranking);
-                    if !pairs.is_empty() {
+                    if save || !pairs.is_empty() {
                         coords[offset * n + i] = c.hit;
                     }
                     row = if c.next()? {
@@ -376,11 +397,15 @@ impl ArticleIndex {
                         }
                     }
                     value += 0.5 * (2. * title + body);
-                    results.push(Scored {
-                        row,
-                        matched,
-                        value,
-                    });
+                    results.push(
+                        Scored {
+                            row,
+                            matched,
+                            value,
+                        },
+                        mask,
+                        &coords[offset * n..(offset + 1) * n],
+                    );
                 }
             }
         }
@@ -468,11 +493,12 @@ impl ArticleIndex {
             ..Default::default()
         };
         let scoring = Instant::now();
-        let mut rows = self.collect(&q, &filter, &req, budget, &mut stats)?;
+        let mut pool = Pool::new(budget, filter.exact(), request.ranking == Ranking::Learned);
+        let mut rows = self.collect(&q, &filter, &req, &mut pool, &mut stats)?;
         stats.scoring_ms = scoring.elapsed().as_secs_f64() * 1000. - stats.forward_ms;
         if request.ranking == Ranking::Learned {
             let start = Instant::now();
-            let matrix = self.features(&q, context.as_ref().unwrap(), &rows)?;
+            let matrix = self.features(&q, context.as_ref().unwrap(), &rows, pool)?;
             stats.features_ms = start.elapsed().as_secs_f64() * 1000.;
             let start = Instant::now();
             for (s, candidate) in rows.iter_mut().zip(matrix) {

@@ -341,29 +341,42 @@ impl Context {
 }
 
 impl ArticleIndex {
-    /// Walk selected rows in increasing ID order using the list checkpoints,
-    /// then restore L1 order. The matrix is bounded by pool size × query length.
+    /// Reuse coordinates retained for the L1 winners. Exact post-filtering
+    /// can inspect arbitrarily deep ranks, so that path re-seeks only the
+    /// confirmed rows. Both paths bound memory by pool size × query length.
     pub(super) fn features(
         &self,
         q: &Query,
         context: &Context,
         rows: &[Scored],
+        pool: super::search::Pool,
     ) -> io::Result<Vec<Candidate>> {
-        let mut sorted: Vec<_> = rows
-            .iter()
-            .enumerate()
-            .map(|(rank, s)| (s.row, rank))
-            .collect();
-        sorted.sort_unstable();
-        let mut coords = vec![vec![Coordinates::default(); q.words.len()]; rows.len()];
-        for (i, w) in q.words.iter().enumerate() {
-            let mut c = w.list.cursor();
-            for &(row, rank) in &sorted {
-                if c.seek(row)? && c.row == row {
-                    coords[rank][i] = c.hit;
+        let coords = if let Some(mut saved) = pool.retained {
+            rows.iter()
+                .map(|s| {
+                    saved
+                        .remove(&s.row)
+                        .ok_or_else(|| invalid("missing retained coordinates"))
+                })
+                .collect::<io::Result<Vec<_>>>()?
+        } else {
+            let mut sorted: Vec<_> = rows
+                .iter()
+                .enumerate()
+                .map(|(rank, s)| (s.row, rank))
+                .collect();
+            sorted.sort_unstable();
+            let mut coords = vec![vec![Coordinates::default(); q.words.len()]; rows.len()];
+            for (i, w) in q.words.iter().enumerate() {
+                let mut c = w.list.cursor();
+                for &(row, rank) in &sorted {
+                    if c.seek(row)? && c.row == row {
+                        coords[rank][i] = c.hit;
+                    }
                 }
             }
-        }
+            coords
+        };
         let mut out = Vec::with_capacity(rows.len());
         for (rank, s) in rows.iter().enumerate() {
             let p = &self.pages[s.row as usize - 1];
@@ -400,11 +413,12 @@ impl ArticleIndex {
             ..Default::default()
         };
         let t = Instant::now();
-        let rows = self.collect(&q, &filter, req, req.limit, &mut stats)?;
+        let mut pool = super::search::Pool::new(req.limit, false, true);
+        let rows = self.collect(&q, &filter, req, &mut pool, &mut stats)?;
         stats.scoring_ms = t.elapsed().as_secs_f64() * 1000. - stats.forward_ms;
         let t = Instant::now();
         let context = Context::new(self, &q)?;
-        let candidates = self.features(&q, &context, &rows)?;
+        let candidates = self.features(&q, &context, &rows, pool)?;
         let query_features = context.gate(&q, self.info.documents);
         stats.features_ms = t.elapsed().as_secs_f64() * 1000.;
         stats.total_ms = start.elapsed().as_secs_f64() * 1000.;
