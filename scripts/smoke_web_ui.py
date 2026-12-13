@@ -73,7 +73,8 @@ def check_fixture(api, disk):
     assert info["worker"] == "query-worker" and not info["auxiliary"]["enabled"]
     assert info["fields"] == [{"name": "title", "terms": 4}, {"name": "content", "terms": 6}]
     if disk:
-        assert "unavailable" in api("/api/search?q=astronomy", status=501)["error"]
+        ranked = api("/api/search?q=astronomy", status=501)
+        assert "unavailable" in ranked["error"]
     else:
         ranked = api("/api/search?q=astronomy")
         assert ranked["indexed"] == 4
@@ -112,11 +113,23 @@ def check_fixture(api, disk):
     rows = api(f"/api/runs/{all_hits['id']}/results")["items"]
     assert [r["id"] for r in rows] == ["1", "11", "42", "4294967295"]
     assert rows[2]["snippet"] == LONG_TEXT[:260]
+    errors = []
     for script, stage in [('load(TITLE,"rust",POSITIONS)', "planner"), ("let =", "language")]:
         failed = api("/api/query", dict(script=script, level="profile"))
         assert failed["error"]["stage"] == stage and failed["result_count"] == 0
+        errors.append(failed["error"])
     assert "expired" in api(base + "/results", status=410)["error"]
     assert "Batch size" in api("/api/query", dict(request, batch_size=0), status=400)["error"]
+
+    script = f'({ASTRONOMY} | load(TITLE,"rust",NONE)).and_not(load(CONTENT,"history",NONE))'
+    exclusion = api("/api/query", dict(script=script, level="profile", result_limit=2))
+    remaining = api(f"/api/runs/{exclusion['id']}/results")["items"]
+    assert exclusion["error"] is None and not exclusion["truncated"]
+    assert [r["id"] for r in remaining] == ["1", "4294967295"]
+    # Compare stable response fields across processes, excluding run IDs and timings.
+    keys = ("plan", "plan_text", "result_count", "truncated", "trace_complete", "replayable")
+    plans = [{k: summary[k] for k in keys} for summary in (run, all_hits, exclusion)]
+    return info, ranked, rows, remaining, plans, errors
 
 
 def fixture(binary, baseline):
@@ -137,17 +150,19 @@ def fixture(binary, baseline):
                     "metadata": {"revision_id": 1777},
                 }), file=output)
         with serve(binary, source) as api:
-            check_fixture(api, disk=False)
+            ram = check_fixture(api, disk=False)
         subprocess.run([binary, "--build-index", source, index], check=True, timeout=30)
         if baseline:
+            with serve(baseline, source) as api:
+                assert check_fixture(api, disk=False) == ram
             old = Path(temp) / "old"
             subprocess.run([baseline, "--build-index", source, old], check=True, timeout=30)
             assert {p.name: p.read_bytes() for p in old.iterdir()} == {
                 p.name: p.read_bytes() for p in index.iterdir()}
             with serve(binary, old) as api:
-                check_fixture(api, disk=True)
+                disk = check_fixture(api, disk=True)
             with serve(baseline, index) as api:
-                check_fixture(api, disk=True)
+                assert check_fixture(api, disk=True) == disk
         source.unlink()
         with serve(binary, index) as api:
             check_fixture(api, disk=True)
@@ -156,23 +171,60 @@ def fixture(binary, baseline):
             script = ASTRONOMY + '.and_not(load(CONTENT,"history",NONE))'
             run = api("/api/query", dict(script=script, level="profile"))
             assert "[complement]" in run["plan_text"] and run["result_count"] == 2
-    print("Temporary corpus passed CLI and HTTP checks")
+        check_recovery(binary, baseline or binary, Path(temp))
+    print("Temporary corpora passed CLI and HTTP checks")
+
+
+def check_recovery(binary, builder, root):
+    """Resume saved runs against a tiny store with lists over the 32-ID cutoff."""
+    source = root / "common.jsonl"
+    reference = root / "reference"
+    recovery = root / "recovery"
+    plan = root / "plan.json"
+    ids = [n * n for n in range(1, 34)]
+    with source.open("w", encoding="utf-8") as output:
+        for doc_id in reversed(ids):
+            print(json.dumps(dict(id=doc_id, title="Common", text="word", url="")), file=output)
+    subprocess.run([builder, "--build-index", source, reference], check=True, timeout=30)
+    source.unlink()
+    recovery.mkdir()
+    for name in ("documents.idx", "documents.zst"):
+        (recovery / name).write_bytes((reference / name).read_bytes())
+    inputs = json.loads((reference / "manifest.json").read_bytes())
+    for field, token in [("title", "common"), ("content", "word")]:
+        name = f"{field}-source-0.run"
+        inputs[field] = [name]
+        (recovery / name).write_text("".join(f"{token}\t{n}\n" for n in ids), encoding="ascii")
+    plan.write_text(json.dumps(inputs), encoding="utf-8")
+    subprocess.run([binary, "--resume-index", recovery, plan], check=True, timeout=30)
+    assert {p.name: p.read_bytes() for p in reference.iterdir()} == {
+        p.name: p.read_bytes() for p in recovery.iterdir()}
+    with serve(binary, recovery) as api:
+        script = 'load(TITLE,"common",NONE) & load(CONTENT,"word",NONE)'
+        run = api("/api/query", dict(script=script, level="profile", result_limit=32, batch_size=7))
+        assert run["error"] is None and run["truncated"]
+        rows = api(f"/api/runs/{run['id']}/results")["items"]
+        assert [row["id"] for row in rows] == list(map(str, ids[:32]))
 
 
 def smoke_existing(binary, directory):
     if not (directory / "manifest.json").is_file():
         raise ValueError("Expected an existing English/French index directory")
     with serve(binary, directory) as api:
-        info = api("/api/playground")
-        assert info["wiki"] == "enwiki+frwiki" and not info["auxiliary"]["enabled"]
-        print(info)
-        for term, lang in [("astronomy", "en"), ("ÉLECTROMAGNÉTISME", "fr")]:
-            script = f'load(TITLE,"{term}",NONE).limit(3)'
-            run = api("/api/query", dict(script=script, level="profile", result_limit=3, batch_size=3))
-            assert run["error"] is None and not run["truncated"] and 1 <= run["result_count"] <= 3
-            rows = api(f"/api/runs/{run['id']}/results?size=3")["items"]
-            assert any(r["url"].startswith(f"https://{lang}.wikipedia.org/") for r in rows)
-            print(term, [(r["id"], r["title"]) for r in rows])
+        check_existing(api)
+
+
+def check_existing(api):
+    info = api("/api/playground")
+    assert info["wiki"] == "enwiki+frwiki" and not info["auxiliary"]["enabled"]
+    print(info)
+    for term, lang in [("astronomy", "en"), ("ÉLECTROMAGNÉTISME", "fr")]:
+        script = f'load(TITLE,"{term}",NONE).limit(3)'
+        run = api("/api/query", dict(script=script, level="profile", result_limit=3, batch_size=3))
+        assert run["error"] is None and not run["truncated"] and 1 <= run["result_count"] <= 3
+        rows = api(f"/api/runs/{run['id']}/results?size=3")["items"]
+        assert any(r["url"].startswith(f"https://{lang}.wikipedia.org/") for r in rows)
+        print(term, [(r["id"], r["title"]) for r in rows])
 
 
 if __name__ == "__main__":
