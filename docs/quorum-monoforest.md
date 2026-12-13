@@ -19,6 +19,15 @@ article reranker and the earlier passage experiment play no part here.
 [Results and examples](../experiments/quorum/validation.json) ·
 [Data, grouping and label provenance](article-methods.md)
 
+For a fast check using just the checkout and standard Python, run
+`python3 scripts/quorum/cases.py`. This expands the checked-in
+[tree export](../experiments/article-v2/models/quorum.json) and
+replays the [12 worked inputs](../experiments/quorum/vectors.json).
+It verifies the raw values, active counts and rounded minima. The
+outcome column comes from the full-index checks below. To also
+evaluate the original leaf arrays directly, run
+`python3 scripts/test_quorum.py`.
+
 ## Check the polynomial before reading it
 
 The regressor was fit to the smallest matched fraction among a query's
@@ -167,10 +176,33 @@ boundary or failure cases. Ranks are one-based.
 | Version large du SXGA+ → FR 815508, Wide Super Extended Graphics Array+ | 2.506187 | 2 / 3 | Just over the boundary. Rejected despite any-word rank 4 |
 | renouvellement voie et ballast → FR 4005270, Renouvellement Voie Ballast | 2.500705 | 4 / 3 | Rank 1 |
 | When was Stockholm founded? → EN 25611, Riddarfjärden | 2.499210 | 3 / 2 | Admitted, outside 50 |
-| Randy Pausch lecture attendance question (15 words) → EN 13004078, Randy Pausch | 8.374363 | 13 / 8 | Highest minimum, rank 2 |
+| How many people attended the Really Achieving Your Childhood Dreams lecture given by Randy Pausch? → EN 13004078, Randy Pausch | 8.374363 | 13 / 8 | Highest minimum, rank 2 |
 | Quels sont les traits d’une personne autistique? → FR 7751434, Fonctionnement de la mémoire de travail dans l'autisme | 2.251593 | 5 / 2 | Low fraction for seven words, rank 32 |
 | Canterbury's → EN 3988621, Canterbury cricket team | .600190 | 0 / 1 | No overlap even with any-word search |
 | Euro espoirs → FR 567201, Championnat d'Europe de football espoirs | 1.281379 | 1 / 1 | Admitted, outside 50 |
+
+### How two inputs can land on opposite sides of a threshold
+
+The [small replay](../scripts/quorum/cases.py) subtracts two predictions.
+Shared active products and the intercept cancel. Sum the coefficients
+for products active only on the first query, and the negated coefficients
+for those active only on the second. The two signed columns below group
+these differences by sign. They are changes in raw predicted fraction,
+before the common offset and each query's own word count.
+
+| First minus second | Switched products | Positive | Negative | Net |
+|---|---:|---:|---:|---:|
+| Randy Pausch question minus French traits question | 362 | +1.482303 | −1.245668 | +.236635 |
+| French ballast query minus Stockholm question | 294 | +1.356663 | −1.356290 | +.000374 |
+
+The first pair differs in both raw score and length. The 15-word
+question has a calibrated fraction of .558291. The seven-word question
+has .321656. For the second pair both lengths are four. The raw values
+are .955176 and .954803, just above and below the .955 threshold for
+requiring three words. In this case the large positive and negative
+sums leave only .00149 of a word between the predictions. The two
+queries differ in multiple features. This decomposition does not
+isolate a language effect.
 
 ### Would easing the gate recover a rejected page?
 
@@ -237,13 +269,16 @@ python3 scripts/article/measure.py --memory-mib 3800 --cpu-seconds 900 \
   "$PY" scripts/quorum/explain.py "$H" "$B" "$D/verified" --all-rejections
 cmp "$D/verified/validation.json" experiments/quorum/validation.json
 cmp "$D/verified/rejections.json" experiments/quorum/rejections.json
+cmp "$D/verified/vectors.json" experiments/quorum/vectors.json
 sha256sum "$D"/verified/*.json
 ```
 
-The local run is `$H/followup-81PP5W1h/reject-proof`. It took 31.27 s
-and reached 2,004,360 KiB peak RSS. The earlier representative run in
-`$H/followup-81PP5W1h/verified` took 16.48 s. The two runs produced
-byte-identical coefficient, support and validation files. The complete
+The full replay including the portable vectors is in
+`$H/followup-81PP5W1h/gate-examples`. It took 23.38 s and reached
+2,003,924 KiB peak RSS. Its rejection table agreed with the earlier
+`reject-proof` run. All three runs including the first representative
+run in `verified` produced byte-identical coefficient, support and
+validation files. The complete
 coefficient file `polynomial.json` has
 SHA-256 `9187e18dd8b3bfb684c4c79f1063cc0ab226905b32062341c06fddc23a9b0f5b`.
 The per-term report `support.json` has

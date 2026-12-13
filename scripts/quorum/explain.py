@@ -253,6 +253,10 @@ def run(root, binary, out, all_rejections=False):
     save(out/"polynomial.json", serialize(gate.coefficients, gate.export["schema"]))
     save(out/"support.json", rows)
     save(out/"validation.json", report)
+    # Keep the small worked examples checkable with just the exported
+    # tree file. Do not export the train or validation feature matrices.
+    vectors = {r["uid"]: val.q[r["row"]].tolist() for r in report["examples"]}
+    save(out/"vectors.json", dict(schema=gate.export["schema"], vectors=vectors))
     if all_rejections:
         save(out/"rejections.json", verified)
     print(json.dumps(dict(parity=gate.parity, counts=report["counts"]["all"],

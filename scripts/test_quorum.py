@@ -1,11 +1,13 @@
 """Small independent tests of the symmetric-tree polynomial. No CatBoost installation needed."""
 import itertools
+import json
 import math
 from pathlib import Path
 import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).parent/"quorum"))
+from cases import cases, contrast
 from polynomial import compare_coefficients, conjunction, expand, float32, serialize, value
 
 
@@ -19,6 +21,21 @@ def leaf_score(export, x):
 
 
 class Conversion(unittest.TestCase):
+    def test_checked_in_article_model_and_real_validation_features(self):
+        base = Path(__file__).resolve().parents[1]/"experiments"
+        model = json.loads((base/"article-v2/models/quorum.json").read_bytes())
+        vectors = json.loads((base/"quorum/vectors.json").read_bytes())["vectors"]
+        rows = {r[0]["reason"]: r for r in cases()}
+        self.assertEqual(len(rows), 12)
+        for row, raw, _ in rows.values():
+            direct = leaf_score(model, vectors[row["uid"]])
+            self.assertLess(abs(raw - direct), 1e-12)
+        above, below = rows["just_above"], rows["just_below"]
+        self.assertEqual([r[0]["minimum"] for r in (above, below)], [3, 2])
+        n, plus, minus = contrast(above, below)
+        self.assertEqual(n, 294)
+        self.assertTrue(plus > 1 and minus < -1 and 0 < plus+minus < .001)
+
     def test_nested_duplicate_thresholds_scale_bias_and_bit_order(self):
         model = dict(schema=["x", "y"], bias=1.75, scale=-.25, trees=[
             dict(splits=[(1, 0), (0, 1), (0, .25), (1, 0)], leaves=list(range(16))),
