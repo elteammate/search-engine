@@ -1,5 +1,8 @@
 //! Offline article sidecar builder, consistency checks and JSONL interface.
-use engine::article::{ArticleIndex, BuildOptions, build};
+use engine::article::{
+    ARTICLE_FEATURES, ArticleIndex, ArticleModel, BuildOptions, QUORUM_FEATURES, SearchRequest,
+    build,
+};
 use serde_json::json;
 use std::{
     env,
@@ -13,7 +16,10 @@ article build V5_INDEX SNAPSHOT [--workers 2] [--run-mib 192] [--pilot 0]
               [--budget-gib 160] [--reserve-gib 64] [--runs-only]
               [--stop-after N] [--stop-segments N]
 article check SNAPSHOT [--deep] [--samples N]
-article search SNAPSHOT       # one JSON request per line
+article search SNAPSHOT [--model DIR]  # one JSON request per line
+article predict DIR           # raw model margins for numeric rows
+article schema                # ordered numeric feature names
+article pool SNAPSHOT         # JSON lines of {request, probe_ids}
 article coords SNAPSHOT DOCUMENT_ID WORD
 article documents SNAPSHOT    # one original document ID per line";
 
@@ -27,6 +33,13 @@ fn driver() -> io::Result<()> {
     let mut value = || args.next().ok_or_else(|| bad(HELP));
     if action == "--help" || action == "-h" {
         println!("{HELP}");
+        return Ok(());
+    }
+    if action == "schema" {
+        println!(
+            "{}",
+            json!({"article":&ARTICLE_FEATURES[..],"quorum":QUORUM_FEATURES})
+        );
         return Ok(());
     }
     let path = value()?;
@@ -95,13 +108,66 @@ fn driver() -> io::Result<()> {
                 json!({"page":page,"edited_on":page.edited_on(),"term":term,"coordinates":idx.coordinates(id,&term)?})
             );
         }
-        "search" if args.peek().is_none() => {
+        "pool" if args.peek().is_none() => {
+            #[derive(serde::Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct PoolRequest {
+                request: SearchRequest,
+                #[serde(default)]
+                probe_ids: Vec<u32>,
+            }
+            let idx = ArticleIndex::open(Path::new(&path))?;
+            let mut out = io::BufWriter::new(io::stdout().lock());
+            for (i, line) in io::stdin().lock().lines().enumerate() {
+                let input: PoolRequest = serde_json::from_str(&line?)
+                    .map_err(|e| bad(format!("pool request {}: {e}", i + 1)))?;
+                let result = idx.candidate_pool(&input.request, &input.probe_ids)?;
+                serde_json::to_writer(&mut out, &result)?;
+                writeln!(out)?;
+                out.flush()?;
+            }
+        }
+        "predict" if args.peek().is_none() => {
+            #[derive(serde::Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Prediction {
+                query_features: Vec<f32>,
+                candidates: Vec<Vec<f32>>,
+            }
+            let model = ArticleModel::open(Path::new(&path))?;
+            let mut out = io::BufWriter::new(io::stdout().lock());
+            for line in io::stdin().lock().lines() {
+                let data: Prediction = serde_json::from_str(&line?)?;
+                let scores = data
+                    .candidates
+                    .iter()
+                    .map(|f| model.margin(f))
+                    .collect::<io::Result<Vec<_>>>()?;
+                writeln!(
+                    out,
+                    "{}",
+                    json!({"margins":scores,"gate":model.gate(&data.query_features)?})
+                )?;
+            }
+            out.flush()?;
+        }
+        "search" => {
+            let model = match args.next().as_deref() {
+                Some("--model") => Some(ArticleModel::open(Path::new(
+                    &args.next().ok_or_else(|| bad(HELP))?,
+                ))?),
+                None => None,
+                _ => return Err(bad(HELP)),
+            };
+            if args.next().is_some() {
+                return Err(bad(HELP));
+            }
             let idx = ArticleIndex::open(Path::new(&path))?;
             let mut out = io::BufWriter::new(io::stdout().lock());
             for (i, line) in io::stdin().lock().lines().enumerate() {
                 let request = serde_json::from_str(&line?)
                     .map_err(|e| bad(format!("request {}: {e}", i + 1)))?;
-                let result = idx.search(&request)?;
+                let result = idx.rank(&request, model.as_ref())?;
                 serde_json::to_writer(&mut out, &result)?;
                 writeln!(out)?;
                 out.flush()?;

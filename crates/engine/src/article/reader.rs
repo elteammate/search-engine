@@ -114,6 +114,14 @@ pub(super) struct Cursor<'a> {
 }
 
 impl Cursor<'_> {
+    pub fn count_before(&mut self, row: u32) -> io::Result<u32> {
+        Ok(if self.seek(row)? {
+            self.count - 1
+        } else {
+            self.count
+        })
+    }
+
     pub fn next(&mut self) -> io::Result<bool> {
         if self.count == self.list.df {
             if !self.data.is_empty() {

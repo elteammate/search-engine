@@ -1,8 +1,8 @@
 //! Shared article retrieval. Frequencies and IDF are global, even when a
 //! filter admits just one wiki. Score ties use ascending original document ID.
 use super::{
-    ArticleIndex, Coordinates, Field, Filters, Page, Wiki, filters::Predicate, invalid,
-    reader::PostingList,
+    ArticleIndex, ArticleModel, Coordinates, Field, Filters, Page, Wiki, features::Context,
+    filters::Predicate, invalid, reader::PostingList,
 };
 use crate::{Term, tokenizer};
 use serde::{Deserialize, Serialize};
@@ -42,6 +42,17 @@ pub enum Ranking {
     /// Fields and a bounded early-position signal.
     #[default]
     Early,
+    /// Boosted reranking on the eligible early-position pool.
+    Learned,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Quorum {
+    #[default]
+    Fixed,
+    Half,
+    Adaptive,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -56,6 +67,8 @@ pub struct SearchRequest {
     pub ranking: Ranking,
     #[serde(default = "default_min")]
     pub minimum_match: usize,
+    #[serde(default)]
+    pub quorum: Quorum,
 }
 fn default_limit() -> usize {
     10
@@ -78,12 +91,17 @@ pub struct Hit {
 
 #[derive(Debug, Default, Serialize)]
 pub struct Stats {
+    pub minimum_match: usize,
     pub postings: u64,
     pub scored: u32,
     pub forward_checked: u32,
     pub lookup_ms: f64,
     pub scoring_ms: f64,
     pub forward_ms: f64,
+    pub features_ms: f64,
+    pub rerank_ms: f64,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub match_counts: Vec<u32>,
     pub total_ms: f64,
 }
 
@@ -107,7 +125,7 @@ pub(super) struct Query {
 }
 
 impl Query {
-    fn new(index: &ArticleIndex, words: Vec<Term>) -> io::Result<Self> {
+    pub(super) fn new(index: &ArticleIndex, words: Vec<Term>) -> io::Result<Self> {
         let n = f64::from(index.info.documents);
         let mut unique: Vec<Word> = Vec::new();
         let mut sequence = Vec::new();
@@ -251,7 +269,7 @@ impl Pool {
 }
 
 impl ArticleIndex {
-    fn collect(
+    pub(super) fn collect(
         &self,
         q: &Query,
         filter: &Predicate,
@@ -345,6 +363,9 @@ impl ArticleIndex {
                         continue;
                     }
                     stats.scored += 1;
+                    if !stats.match_counts.is_empty() {
+                        stats.match_counts[matched as usize] += 1;
+                    }
                     let mut title = 0.;
                     let mut body = 0.;
                     for &(need, i, j, weight) in &pairs {
@@ -387,8 +408,7 @@ impl ArticleIndex {
         }
     }
 
-    pub fn search(&self, request: &SearchRequest) -> io::Result<SearchResult> {
-        let start = Instant::now();
+    pub(super) fn prepare(&self, request: &SearchRequest) -> io::Result<(Query, Predicate)> {
         if !(1..=100).contains(&request.limit) {
             return Err(bad("limit must be between 1 and 100"));
         }
@@ -400,14 +420,68 @@ impl ArticleIndex {
                 "minimum_match must be between one and the distinct query word count",
             ));
         }
+        Ok((q, filter))
+    }
+
+    pub fn search(&self, request: &SearchRequest) -> io::Result<SearchResult> {
+        self.rank(request, None)
+    }
+
+    pub fn rank(
+        &self,
+        request: &SearchRequest,
+        model: Option<&ArticleModel>,
+    ) -> io::Result<SearchResult> {
+        let start = Instant::now();
+        let mut req = request.clone();
+        let required =
+            || model.ok_or_else(|| bad("this ranking or quorum requires an article model"));
+        let budget = if req.ranking == Ranking::Learned {
+            let budget = required()?.budget();
+            if req.limit > budget {
+                return Err(bad(format!("learned ranking limit exceeds {budget}")));
+            }
+            req.ranking = Ranking::Early;
+            budget
+        } else {
+            req.limit
+        };
+        let (q, filter) = self.prepare(&req)?;
+        if req.quorum != Quorum::Fixed && req.minimum_match != 1 {
+            return Err(bad("use either minimum_match or a quorum policy"));
+        }
+        let context = (req.quorum == Quorum::Adaptive || request.ranking == Ranking::Learned)
+            .then(|| Context::new(self, &q))
+            .transpose()?;
+        req.minimum_match = match req.quorum {
+            Quorum::Fixed => req.minimum_match,
+            Quorum::Half => q.words.len().div_ceil(2),
+            Quorum::Adaptive => required()?.minimum(
+                &context.as_ref().unwrap().gate(&q, self.info.documents),
+                q.words.len(),
+            )?,
+        };
         let mut stats = Stats {
+            minimum_match: req.minimum_match,
             postings: q.words.iter().map(|w| u64::from(w.list.df)).sum(),
             lookup_ms: start.elapsed().as_secs_f64() * 1000.,
             ..Default::default()
         };
         let scoring = Instant::now();
-        let rows = self.collect(&q, &filter, request, request.limit, &mut stats)?;
+        let mut rows = self.collect(&q, &filter, &req, budget, &mut stats)?;
         stats.scoring_ms = scoring.elapsed().as_secs_f64() * 1000. - stats.forward_ms;
+        if request.ranking == Ranking::Learned {
+            let start = Instant::now();
+            let matrix = self.features(&q, context.as_ref().unwrap(), &rows)?;
+            stats.features_ms = start.elapsed().as_secs_f64() * 1000.;
+            let start = Instant::now();
+            for (s, candidate) in rows.iter_mut().zip(matrix) {
+                s.value = required()?.score(&candidate.features)?;
+            }
+            rows.sort_unstable_by(|a, b| b.cmp(a));
+            rows.truncate(request.limit);
+            stats.rerank_ms = start.elapsed().as_secs_f64() * 1000.;
+        }
         let hits = rows.into_iter().map(|s| self.hit(s)).collect();
         let terms = q.words.into_iter().map(|w| w.text).collect();
         stats.total_ms = start.elapsed().as_secs_f64() * 1000.;

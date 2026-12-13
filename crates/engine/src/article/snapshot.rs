@@ -197,6 +197,7 @@ pub struct Info {
 pub struct ArticleIndex {
     pub(super) info: Info,
     pub(super) pages: Vec<Page>,
+    pub(super) english_first: bool,
     parts: Vec<Part>,
     docs: Documents,
 }
@@ -242,7 +243,9 @@ impl ArticleIndex {
             });
         }
         let docs = Documents::open(&m.plan.source.path, m.plan.source.count as usize)?;
+        let english_first = pages.windows(2).all(|w| w[0].wiki <= w[1].wiki);
         Ok(Self {
+            english_first,
             info,
             pages,
             parts,

@@ -483,3 +483,85 @@ fn ranked_blocks_match_independent_token_scan_over_sparse_rows_and_repeats() {
         }
     }
 }
+
+#[test]
+fn article_l2_respects_fixed_pool_filter_order_and_diagnostic_separation() {
+    use engine::article::{ARTICLE_FEATURES, ArticleModel, QUORUM_FEATURES};
+    let root = Fixture::new("model");
+    let source = root.index([
+        record(
+            1,
+            "enwiki",
+            5,
+            "Rose rose rose",
+            "rose water cold warm",
+            None,
+        ),
+        record(2, "frwiki", 5, "Rose rose", "rose water cold warm", None),
+        record(3, "enwiki", 8, "Rose", "rose water warm cold", None),
+        record(4, "frwiki", 8, "Other", "rose water warm cold", None),
+        record(5, "enwiki", 9, "Other", "rose water warm cold", None),
+    ]);
+    let dest = root.0.join("snapshot");
+    build(&source, &dest, &options()).unwrap();
+    let idx = ArticleIndex::open(&dest).unwrap();
+    let base = query(json!({"query":"rose","limit":2}));
+    let pool = idx.candidate_pool(&base, &[4, 5]).unwrap();
+    let no_labels = idx.candidate_pool(&base, &[]).unwrap();
+    assert_eq!(pool.probe_counts, [1, 1]);
+    assert_eq!(pool.stats.match_counts, [0, 5]);
+    assert_eq!(pool.query_features.len(), QUORUM_FEATURES.len());
+    assert_eq!(pool.candidates.len(), 2);
+    for (r, (a, b)) in pool.candidates.iter().zip(no_labels.candidates).enumerate() {
+        assert_eq!(a.id, b.id);
+        assert_eq!(a.features, b.features);
+        assert_eq!(a.features.len(), ARTICLE_FEATURES.len());
+        assert!(a.features.iter().all(|x| x.is_finite()));
+        assert_eq!(a.features[2], 1. / (r + 1) as f32);
+    }
+    let folder = root.0.join("model");
+    fs::create_dir(&folder).unwrap();
+    fs::write(
+        folder.join("config.json"),
+        json!({"version":1,"candidate_budget":2,
+        "lexical_weight":0.,"model_weight":1.,"quorum_offset":0.})
+        .to_string(),
+    )
+    .unwrap();
+    let rank = json!({"schema":&ARTICLE_FEATURES[..],"scale":1.,"bias":0.,
+        "trees":[{"splits":[[2,0.75]],"leaves":[2.,-1.]}]});
+    fs::write(folder.join("ranker.json"), rank.to_string()).unwrap();
+    fs::write(
+        folder.join("quorum.json"),
+        json!({"schema":QUORUM_FEATURES,"scale":1.,"bias":0.,
+        "trees":[{"splits":[],"leaves":[1.]}]})
+        .to_string(),
+    )
+    .unwrap();
+    let model = ArticleModel::open(&folder).unwrap();
+    let req = query(json!({"query":"rose","limit":1,"ranking":"learned"}));
+    assert!(idx.search(&req).is_err());
+    let result = idx.rank(&req, Some(&model)).unwrap();
+    assert_eq!(result.hits[0].id, pool.candidates[1].id);
+    let exact = query(
+        json!({"query":"rose","limit":1,"ranking":"learned","filters":{"phrase":"warm cold"}}),
+    );
+    let result = idx.rank(&exact, Some(&model)).unwrap();
+    assert_eq!(result.stats.forward_checked, 4);
+    assert_eq!(result.hits[0].id, 4);
+    let adaptive = query(json!({"query":"rose water missing","limit":2,"quorum":"adaptive"}));
+    let result = idx.rank(&adaptive, Some(&model)).unwrap();
+    assert_eq!(result.stats.minimum_match, 3);
+    assert!(result.hits.is_empty());
+    let half = query(json!({"query":"rose water missing","limit":2,"quorum":"half"}));
+    assert_eq!(idx.search(&half).unwrap().stats.minimum_match, 2);
+    assert!(
+        idx.rank(
+            &query(json!({"query":"rose","limit":3,"ranking":"learned"})),
+            Some(&model)
+        )
+        .is_err()
+    );
+    fs::write(folder.join("quorum.json"), rank.to_string()).unwrap();
+    assert!(ArticleModel::open(&folder).is_err());
+}
