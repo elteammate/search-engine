@@ -67,6 +67,14 @@ def fixture(web, binary, root):
         run(args)
     fit.SETTINGS = ((4, 4), (6, 6), (7, 8))
     fit.fit(panels, output, work, model)
+    selection = json.loads((work/"selection.json").read_text())
+    weights = selection["pair_weights"]
+    for key in ("pairs", "queries", "groups", "kinds", "candidates"):
+        check(weights["query"][key] == weights["cell"][key], "weighting changed pool membership")
+    shares = weights["cell"]["share"]
+    for lang in ("en", "fr"):
+        for kind, mass in fit.TYPE_MASS.items():
+            np.testing.assert_allclose(shares[lang+"-"+kind], mass/(2*sum(fit.TYPE_MASS.values())))
     verify(binary, panels, output, work, model, snap)
     for f in ("links.jsonl", "passages.jsonl", "alignment.json", "topics.jsonl"):
         (panels/f).write_text("")

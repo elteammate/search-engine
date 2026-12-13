@@ -8,7 +8,7 @@ import numpy as np
 
 from collection import check
 from experiment import CELLS, Pools, cells, controls
-from fit import ABLATIONS, Admission, save
+from fit import ABLATIONS, WEIGHTING, Admission, save, variant, variants
 from freeze import validate
 
 SEED, REPLICATES = 4123, 10_000
@@ -123,15 +123,19 @@ def compare(pool, modes, admission, work, include_online=True):
     fit = meta["fit"]
     data = {name: run.metrics() for name, run in modes.items()}
     data["early"] = pool.metrics()
-    for spec in ["depth4", "depth6", "depth7", *ABLATIONS]:
+    other = next(s for s in WEIGHTING if s != fit["weighting"])
+    for spec in [*variants(), *ABLATIONS]:
         trees = cb.CatBoostRanker().load_model(str(work / f"{spec}.cbm"))
         # Compare ablations at the selected mixture. Give each full-sized
         # depth control its own validation-selected mixing weight.
         cfg = (max((r for r in meta["validation_grid"] if r["name"] == spec),
-                   key=lambda r: r["objective"]) if spec.startswith("depth") else fit)
+                   key=lambda r: r["objective"]) if spec in variants() else fit)
         prediction = pool.predict(trees)
         order = pool.orders(prediction, cfg["lexical"], cfg["weight"])
         data[spec] = pool.metrics(order)
+        if spec == variant(other, fit["depth"]):
+            matched = pool.orders(prediction, fit["lexical"], fit["weight"])
+            data["other_weights"] = pool.metrics(matched)
         if spec == fit["name"]:
             data["tree_only"] = pool.metrics(pool.orders(prediction, 0., 1.))
             if include_online:
@@ -143,7 +147,7 @@ def compare(pool, modes, admission, work, include_online=True):
                  ("adaptive","half"), ("learned","depth4"), ("learned","tree_only")]:
         for m in ("ndcg10", "rr10", "r10", "r50"):
             contrasts[f"{a}-{b}.{m}"] = data[a][m] - data[b][m]
-    for control in ABLATIONS:
+    for control in (*ABLATIONS, "other_weights"):
         contrasts["learned-"+control+".ndcg10"] = data["learned"]["ndcg10"] - data[control]["ndcg10"]
     for key in ("matched_count", "matched_recall"):
         for metric in ("admitted", "admission_recall"):

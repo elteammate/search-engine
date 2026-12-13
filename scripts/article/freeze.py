@@ -9,12 +9,12 @@ import catboost
 import numpy
 
 from collection import check
-from fit import ABLATIONS, SETTINGS, save
+from fit import ABLATIONS, BLENDS, save, variants
 from retrieve import checksum, model_files, verify_sources
 
 
 def artifacts(work):
-    keys = ["gate-mean", "gate-lower", *(f"depth{depth}" for depth, _ in SETTINGS), *ABLATIONS]
+    keys = ["gate-mean", "gate-lower", *variants(), *ABLATIONS]
     names = ["selection.json", "gate-selection.json", "parity.json", *(key+".cbm" for key in keys)]
     return {name: checksum(work/name) for name in names}
 
@@ -33,6 +33,8 @@ def build_freeze(binary, snapshot, panels, work, model):
     check(parity["max_margin_error"] < 1e-9 and parity["max_quorum_error"] < 1e-9
           and parity.get("online_top50_orders", 0) > 0, "missing validation parity checks")
     check(set(selected["ablations"]) == set(ABLATIONS), "missing ablations")
+    check({(r["name"], r["lexical"], r["weight"]) for r in selected["validation_grid"]}
+          == {(name, a, b) for name in variants() for a, b in BLENDS}, "incomplete model grid")
     split_info = json.loads((panels/"splits.json").read_text())
     for split in ("train", "validation"):
         pool = selected["pools"][split]

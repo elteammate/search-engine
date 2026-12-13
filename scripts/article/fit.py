@@ -25,6 +25,15 @@ SETTINGS = ((4, 64), (6, 160), (7, 256))
 BLENDS = ((1., .03), (1., .10), (1., .30), (1., 1.), (0., 1.))
 ABLATIONS = ("no_l1", "no_title", "no_body", "no_early", "no_language", "navigation", "quarter")
 TYPE_MASS = {"topical": .2, "alias": 1., "title": .25}
+WEIGHTING = ("query", "cell")
+
+
+def variant(scheme, depth):
+    return ("depth" if scheme == "query" else "balanced") + str(depth)
+
+
+def variants():
+    return [variant(scheme, d) for scheme in WEIGHTING for d, _ in SETTINGS]
 
 
 def save(path, obj):
@@ -108,7 +117,7 @@ def drop_feature(key, name):
     return False
 
 
-def training_pairs(train, control):
+def training_pairs(train, control, scheme="query"):
     """Explicit within-query pair preferences. No pointwise negative labels.
 
     A candidate with no evidence is only a contrast. Normalize each query's
@@ -138,8 +147,12 @@ def training_pairs(train, control):
     pairs = np.empty((total, 2), dtype=np.int32)
     weights = np.empty(total, dtype=np.float32)
     cursor = 0
-    counts = Counter()
-    for i in np.flatnonzero(active):
+    check(scheme in WEIGHTING, "unknown pair weighting")
+    active_rows = np.flatnonzero(active)
+    cells = [r["lang"] + "-" + r["kind"] for r in train.tasks]
+    counts = Counter(cells[i] for i in active_rows)
+    mass = Counter()
+    for i in active_rows:
         task = train.tasks[i]
         good = index[i, winners[i]]
         rest = index[i, others[i]]
@@ -147,13 +160,17 @@ def training_pairs(train, control):
         end = cursor + count
         pairs[cursor:end, 0] = np.repeat(good, len(rest))
         pairs[cursor:end, 1] = np.tile(rest, len(good))
-        weights[cursor:end] = TYPE_MASS[task["kind"]] / count
+        weight = TYPE_MASS[task["kind"]]
+        if scheme == "cell":
+            weight /= counts[cells[i]]
+        weights[cursor:end] = weight / count
+        mass[cells[i]] += weight
         cursor = end
-        counts[task["lang"] + "-" + task["kind"]] += 1
     check(cursor == total and total > 0, "no training preferences")
     weights /= weights.mean()
-    details = dict(queries=int(active.sum()), groups=len(set(train.tasks[i]["group"] for i in np.flatnonzero(active))),
-                   candidates=len(data), pairs=total, kinds=counts, omitted=[train.names[i] for i in disabled])
+    details = dict(queries=len(active_rows), groups=len({train.tasks[i]["group"] for i in active_rows}),
+                   candidates=len(data), pairs=total, kinds=counts, omitted=[train.names[i] for i in disabled],
+                   weighting=scheme, share={k: v / sum(mass.values()) for k, v in mass.items()})
     pool = cb.Pool(data=data, label=train.positive[keep].astype(np.float32),
                    group_id=groups.astype(np.int32), pairs=pairs, pairs_weight=weights,
                    feature_names=train.names, thread_count=1)
@@ -177,12 +194,14 @@ def fit_one(pool, val, name, depth, it, work, blends):
 
 
 def fit_rankers(train, val, work, model_dir, gate):
-    pool, counts = training_pairs(train, "full")
-    print("Pairwise supervision", counts, flush=True)
-    grid = []
-    for depth, it in SETTINGS:
-        grid.extend(fit_one(pool, val, f"depth{depth}", depth, it, work, BLENDS))
-    del pool
+    grid, counts = [], {}
+    for scheme in WEIGHTING:
+        pool, counts[scheme] = training_pairs(train, "full", scheme)
+        print("Pairwise supervision", counts[scheme], flush=True)
+        for depth, it in SETTINGS:
+            rows = fit_one(pool, val, variant(scheme, depth), depth, it, work, BLENDS)
+            grid.extend(dict(row, weighting=scheme) for row in rows)
+        del pool
     best = max(grid, key=lambda r: r["objective"])
     baseline = val.objective()
     selected = "lexical" if baseline >= best["objective"] else best["name"]
@@ -191,12 +210,13 @@ def fit_rankers(train, val, work, model_dir, gate):
     config = dict(version=1, candidate_budget=50, lexical_weight=best["lexical"],
                   model_weight=best["weight"], quorum_offset=gate["matched_count"]["offset"])
     save(model_dir / "config.json", config)
-    report = dict(baseline=baseline, supervision=counts, base_params=BASE, fit=best, selected=selected,
+    report = dict(baseline=baseline, supervision=counts[best["weighting"]], pair_weights=counts,
+                  base_params=BASE, fit=best, selected=selected,
                   pools=dict(train=train.fingerprint(), validation=val.fingerprint()),
                   ablations={}, validation_grid=grid, model=model_files(model_dir))
     save(work / "selection.json", report)
     for control in ABLATIONS:
-        pool, details = training_pairs(train, control)
+        pool, details = training_pairs(train, control, best["weighting"])
         rows = fit_one(pool, val, control, best["depth"], best["iterations"], work,
                        [(best["lexical"], best["weight"])])
         del pool

@@ -232,17 +232,22 @@ model. All field evidence is from the candidate itself.
   contribute pairs. Omit other same-title editions in the navigation tasks
   and plausible unconfirmed parents in topical tasks. Normalize within
   each query with total mass 1 for aliases, .25 for title controls and
-  .20 for weak topical preferences. Rescale pair weights to mean one.
+  .20 for weak topical preferences. Compare this per-query scheme with
+  assigning those totals per language/task cell instead. Divide a cell's
+  total across its active queries, recomputing counts on each training
+  subset. Rescale pair weights to mean one in both schemes. The
+  [addendum](../experiments/article-v2/protocol.md#weighting-addendum-before-the-first-article-fit)
+  records why this comparison was added after the training pool audit.
   An unlabeled alternative can be relevant. This is a noisy preference
   experiment, with a separate navigation-only ablation, not binary human
   article judgments. The evaluation retains misses and empty pools.
 - Compare (depth, iterations) of (4,64), (6,160), (7,256) with learning rate
   .09, L2 penalty 3, 64 borders, no bootstrap, no random strength, seed
-  4123 and one thread. Compare raw tree margin and L1-relative score plus
+  4123 and one thread. For both weighting schemes compare raw tree margin and L1-relative score plus
   margin times .03, .10, .30 or 1.0. Select by the protocol's four-cell
   mean validation nDCG@10, first trial on ties. Keep original L1 if it
   wins or ties. At the winning tree and mixture settings, refit after
-  suppressing explicit L1, title, body, early-position or language columns,
+  changing just the training weights, suppressing explicit L1, title, body, early-position or language columns,
   and on navigation only or a hash-selected quarter of training groups.
   The pool and any explicit mixing with L1 stay fixed. These are conditional
   ablations and correlated features can proxy for a dropped signal.

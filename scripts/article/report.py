@@ -8,7 +8,9 @@ from collection import check
 NAMES = {
     "bm25": "Merged BM25", "fields": "Field BM25", "early": "Fields + early",
     "learned": "Reranked", "half": "Half + early", "adaptive": "Adaptive + early",
-    "depth4": "Depth 4", "depth6": "Depth 6", "depth7": "Depth 7", "tree_only": "Pure tree",
+    "depth4": "Query depth 4", "depth6": "Query depth 6", "depth7": "Query depth 7",
+    "balanced4": "Cell depth 4", "balanced6": "Cell depth 6", "balanced7": "Cell depth 7",
+    "tree_only": "Pure tree", "other_weights": "Opposite weights",
     "no_l1": "No explicit L1", "no_title": "No title", "no_body": "No body",
     "no_early": "No early", "no_language": "No language",
     "navigation": "Navigation only", "quarter": "Quarter sample",
@@ -69,7 +71,9 @@ def render(report):
               ([NAMES[key], *[num(quality[key]["primary"][m]) for m in
                  ("ndcg10", "rr10", "r10", "r50", "first")], num(quality[key]["all"]["ndcg10"])]
                for key in NAMES)),
-        "The full depths use their own validation mixing weights. Feature ablations, "
+        "Query and cell refer to the two training weight schemes. Each depth and scheme "
+        "uses its own validation mixing weights. Opposite weights switches only the "
+        "training weights at the chosen depth and mixture. Feature ablations, "
         "the navigation-only fit and the quarter sample share the chosen full model's "
         "settings. Each sees the same 50 rows. A feature can still affect pool membership "
         "or the explicit lexical mix after its tree inputs are dropped.",
@@ -99,7 +103,7 @@ def render(report):
         table(("Full fit vs control", "Primary Δ nDCG@10", "Alias Δ", "Topical Δ"),
               ([NAMES[m], *[change(paired[s]["learned-"+m+".ndcg10"])
                             for s in ("primary","alias","topical")]]
-               for m in ("no_l1","no_title","no_body","no_early","no_language","navigation","quarter"))),
+               for m in ("other_weights","no_l1","no_title","no_body","no_early","no_language","navigation","quarter"))),
         "## L0 minimum-match tradeoff",
         "Count and recall matching use validation offsets. Counts are mean eligible pages "
         "before the article cap, measured from complete match histograms. The online "
