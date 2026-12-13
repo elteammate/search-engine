@@ -1,8 +1,9 @@
 # Evaluation plan for English and French Wikipedia
 
-This is a proposed protocol for later experiments. No ranker, training set,
-dense index or generated labels were produced in the foundation milestone.
-The [Boolean contract](engine-foundation.md) remains the correctness baseline.
+This document records the original proposal. The [first ranked experiment](ranking.md)
+uses a bounded passage collection and internal grouped splits of MIRACL train.
+The [methods](ranking-methods.md) explain the adjustments. The [Boolean contract](engine-foundation.md)
+remains the correctness baseline.
 Build the lexical controls first, then evaluate the learned gate, reranker
 and hybrid system. Profile and optimize only after measuring a bottleneck.
 

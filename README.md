@@ -4,7 +4,8 @@ A Rust workspace for experimenting with Wikipedia search, from a small JSONL
 sample to a disk-backed English/French article index.
 
 - `crates/engine` owns corpus building and opening, Unicode analysis, Boolean
-  planning and execution, document access and classic in-memory search.
+  planning and execution, document access, classic in-memory search and
+  experimental ranked passage search.
 - `crates/web-ui` provides the CLI, Axum routes, query worker, recorded sessions
   and browser UI.
 - `scripts/download_wikipedia.py` streams a dated Wikipedia archive into JSONL
@@ -14,7 +15,21 @@ sample to a disk-backed English/French article index.
 See the [engine API and verification steps](docs/engine-foundation.md), the
 [evaluation plan](docs/evaluation.md) and the [MIRACL alignment audit](docs/miracl-audit.md).
 
-## Run
+## Ranked passage demo
+
+This workspace includes a separate, local English/French demo with BM25,
+proximity, fixed and learned quorum, pairwise reranking and dense fusion.
+It runs on small MIRACL passage collections. The article index stays closed.
+
+```sh
+./data/ranking-demo-v1/run
+```
+
+Open the printed loopback URL. Stop the process with Ctrl+C. The local
+package is excluded from Git. See the [results and limitations](docs/ranking.md)
+and the [reproduction instructions for a fresh checkout](docs/ranking-reproduction.md).
+
+## Run the Boolean workbench
 
 Use Rust with edition 2024 support and Python 3.9+. Run the following commands
 from the workspace root to download and build a sample.

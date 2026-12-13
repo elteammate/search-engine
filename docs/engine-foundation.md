@@ -3,7 +3,7 @@
 This checkpoint moves corpus operations below HTTP. The baseline is `768d2e0`.
 It keeps the Boolean planner, cursor operators, analyzer, on-disk formats,
 classic scoring and browser assets in place. The [evaluation plan](evaluation.md)
-covers future ranking work.
+and subsequent [ranked passage experiment](ranking.md) are separate from this checkpoint.
 
 ## Calling the engine
 
