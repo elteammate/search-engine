@@ -13,6 +13,10 @@ BUDGET = 100
 BINARY = Path(os.environ.get("CARGO_TARGET_DIR", "target")) / "release" / "rank"
 
 
+class QueryRejected(ValueError):
+    """A bounded query was refused by the rank command."""
+
+
 def write(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("x", encoding="utf-8") as out:
@@ -52,7 +56,7 @@ def engine(root, lang, *options):
                 raise RuntimeError(f"rank process exited with {child.poll()}")
             answer = json.loads(line)
             if "error" in answer:
-                raise ValueError(answer["error"])
+                raise QueryRejected(answer["error"])
             return answer
         try:
             yield call
