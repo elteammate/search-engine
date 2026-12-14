@@ -4,10 +4,11 @@ use super::Corpus;
 use crate::{
     core::DocId,
     query::{
+        Node,
         execute::execute_traced,
         language::evaluate_traced,
         limits::MAX_SCRIPT_BYTES,
-        plan::{Catalog, Plan, plan_traced},
+        plan::{Plan, plan_traced},
         trace::PlanSnapshot,
     },
     tracing::Tracer,
@@ -109,14 +110,12 @@ impl Corpus {
             stage: QueryStage::Planner,
             message: error.to_string(),
         };
-        let title = self.title.resolve(&query, "title").map_err(resolve_error)?;
-        let content = self
-            .content
-            .resolve(&query, "content")
-            .map_err(resolve_error)?;
-        let mut catalog = Catalog::for_snapshot(self.snapshot);
-        catalog.insert("title", self.title.index(&title));
-        catalog.insert("content", self.content.index(&content));
+        let loads = query.nodes().iter().filter_map(|node| match node {
+            Node::Load { field, term, .. } => Some((field.as_str(), term)),
+            _ => None,
+        });
+        let mut local = Default::default();
+        let mut catalog = self.catalog(&mut local, loads).map_err(resolve_error)?;
         if let Some(auxiliary) = &self.auxiliary {
             catalog
                 .use_prepared_complements(auxiliary)

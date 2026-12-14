@@ -1,8 +1,8 @@
 //! Explicit startup-only auxiliary preparation; no query builds these lists.
 use super::Corpus;
-use crate::query::{
-    PostingProperties, QueryDraft, budget::ExecutionOptions, complement::ComplementOptions,
-    plan::Catalog,
+use crate::{
+    query::{budget::ExecutionOptions, complement::ComplementOptions},
+    tokenizer,
 };
 use serde::Serialize;
 use std::{
@@ -38,6 +38,10 @@ impl Corpus {
         if config.terms.is_empty() {
             return Ok(());
         }
+        // Keep the previous bound on explicit selections, including duplicates.
+        if config.terms.len() > 127 {
+            return Err(invalid("at most 127 auxiliary terms per corpus"));
+        }
         let started = Instant::now();
         eprintln!(
             "Preparing auxiliary lists for {} documents: {:?}; payload cap {} MiB",
@@ -46,28 +50,16 @@ impl Corpus {
             config.max_bytes / 1024 / 1024
         );
         let live = self.documents.live_ids(config.max_bytes)?;
-        let draft = QueryDraft::new();
-        let mut query = draft.empty().map_err(|e| invalid(e.to_string()))?;
-        for (field, term) in &config.terms {
-            query = query
-                .or(&draft
-                    .load(field.as_str(), term.clone(), PostingProperties::NONE)
-                    .map_err(|e| invalid(e.to_string()))?)
-                .map_err(|e| invalid(e.to_string()))?;
+        let mut terms = config.terms.clone();
+        for (_, term) in &mut terms {
+            *term = tokenizer::query_term(term).map_err(invalid)?;
         }
-        let query = query.finish();
-        let title = self.title.resolve(&query, "title")?;
-        let content = self.content.resolve(&query, "content")?;
-        let mut catalog = Catalog::for_snapshot(self.snapshot);
-        catalog.insert("title", self.title.index(&title));
-        catalog.insert("content", self.content.index(&content));
+        let mut local = Default::default();
+        let mut catalog = self.catalog(&mut local, terms.iter().map(|(f, t)| (f.as_str(), t)))?;
         let report = catalog
             .prepare_complements(
                 live,
-                config
-                    .terms
-                    .iter()
-                    .map(|(f, t)| (f.as_str().into(), t.clone())),
+                config.terms.iter().cloned(),
                 ComplementOptions {
                     max_bytes: config.max_bytes,
                     max_terms: config.terms.len(),

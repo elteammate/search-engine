@@ -85,7 +85,7 @@ fn disk_corpus_survives_reopen_without_source_and_keeps_ids_exact() {
         drop(corpus);
 
         let aux = AuxConfig {
-            terms: vec![("content".into(), "rare".into())],
+            terms: vec![("content".into(), "ＲＡＲＥ".into())],
             max_bytes: 1024 * 1024,
             min_df: 0.3,
             timeout: Duration::from_secs(5),

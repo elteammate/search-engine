@@ -29,17 +29,16 @@ pub use documents::Documents;
 pub use run::{QueryError, QueryRequest, QueryResult, QueryStage, QueryTimings};
 
 use crate::{
-    Index, Term,
+    Frequencies, Index, Term,
     core::DocId,
     index::{ii::InvertedIndex, loader::BoundShard},
     query::{
-        Node, QueryDag,
         complement::{PreparedComplements, SnapshotId},
+        plan::Catalog,
     },
-    tokenizer,
 };
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     fs::File,
     io::{self, BufReader},
     path::Path,
@@ -83,20 +82,15 @@ impl Corpus {
     /// Keep ingestion order for classic score ties. Boolean postings use DocId order.
     pub fn from_index(index: Index) -> io::Result<Self> {
         let mut positions = HashMap::with_capacity(index.len());
-        let mut titles = HashMap::<Term, Vec<DocId>>::new();
-        let mut contents = HashMap::<Term, Vec<DocId>>::new();
         for (position, doc) in index.documents.iter().enumerate() {
             let id = DocId::new(doc.id).ok_or_else(|| io::Error::other("zero document ID"))?;
             if positions.insert(id, position).is_some() {
                 return Err(io::Error::other(format!("duplicate document ID {id}")));
             }
-            for (text, postings) in [(&doc.title, &mut titles), (&doc.text, &mut contents)] {
-                let tokens: HashSet<_> = tokenizer::tokenize(text).collect();
-                for term in tokens {
-                    postings.entry(term).or_default().push(id);
-                }
-            }
         }
+        // Classic search and Boolean loads share one analysis of each document.
+        let title = FieldIndex::memory(&index, |counts| counts.title > 0);
+        let content = FieldIndex::memory(&index, |counts| counts.content > 0);
         let info = CorpusInfo {
             wiki: if index
                 .documents
@@ -108,14 +102,14 @@ impl Corpus {
                 "simplewiki".into()
             },
             documents: index.len(),
-            title_terms: titles.len(),
-            content_terms: contents.len(),
+            title_terms: title.len(),
+            content_terms: content.len(),
             auxiliary: Default::default(),
         };
         Ok(Self {
             documents: Arc::new(Documents::memory(index, positions)),
-            title: FieldIndex::memory(titles),
-            content: FieldIndex::memory(contents),
+            title: FieldIndex::Memory(title),
+            content: FieldIndex::Memory(content),
             info,
             snapshot: Default::default(),
             auxiliary: None,
@@ -129,6 +123,40 @@ impl Corpus {
     pub fn documents(&self) -> Arc<Documents> {
         Arc::clone(&self.documents)
     }
+
+    // Borrow resident fields directly. Bind only requested disk terms into
+    // caller-owned maps so the catalog and its cursors can borrow them.
+    fn catalog<'a, 'q>(
+        &'a self,
+        [title, content]: &'a mut [InvertedIndex<'static>; 2],
+        loads: impl Iterator<Item = (&'q str, &'q Term)> + Clone,
+    ) -> io::Result<Catalog<'a>> {
+        let mut catalog = Catalog::for_snapshot(self.snapshot);
+        for (name, field, local) in [
+            ("title", &self.title, title),
+            ("content", &self.content, content),
+        ] {
+            match field {
+                FieldIndex::Memory(index) => catalog.insert(name, index),
+                FieldIndex::Disk(shards) => {
+                    for (requested, term) in loads.clone() {
+                        if name != requested || local.contains_key(term) {
+                            continue;
+                        }
+                        for shard in shards {
+                            if let Some(source) = shard.get(term)?
+                                && local.insert(term.clone(), source).is_some()
+                            {
+                                return Err(io::Error::other("duplicate term across shards"));
+                            }
+                        }
+                    }
+                    catalog.insert(name, local);
+                }
+            }
+        }
+        Ok(catalog)
+    }
 }
 
 enum FieldIndex {
@@ -137,41 +165,21 @@ enum FieldIndex {
 }
 
 impl FieldIndex {
-    fn memory(postings: HashMap<Term, Vec<DocId>>) -> Self {
-        let mut index = InvertedIndex::default();
-        for (term, mut ids) in postings {
-            ids.sort_unstable();
-            index.insert(term, Box::new(ids.into_boxed_slice()));
-        }
-        Self::Memory(index)
-    }
-
-    // Only bind postings mentioned in the DAG. RAM fields already have an index.
-    fn resolve(&self, query: &QueryDag, field_name: &str) -> io::Result<InvertedIndex<'static>> {
-        let mut index = InvertedIndex::default();
-        if let Self::Disk(shards) = self {
-            for node in query.nodes() {
-                if let Node::Load { field, term, .. } = node {
-                    if field.as_str() != field_name || index.contains_key(term) {
-                        continue;
-                    }
-                    for shard in shards {
-                        if let Some(posting) = shard.get(term)?
-                            && index.insert(term.clone(), posting).is_some()
-                        {
-                            return Err(io::Error::other("duplicate term across shards"));
-                        }
-                    }
-                }
+    fn memory(index: &Index, present: impl Fn(&Frequencies) -> bool) -> InvertedIndex<'static> {
+        let mut field = InvertedIndex::default();
+        for (term, postings) in &index.postings {
+            let mut ids: Vec<_> = postings
+                .iter()
+                .filter(|(_, counts)| present(counts))
+                .map(|(position, _)| {
+                    DocId::new(index.documents[*position].id).expect("validated ID")
+                })
+                .collect();
+            if !ids.is_empty() {
+                ids.sort_unstable();
+                field.insert(term.clone(), Box::new(ids.into_boxed_slice()));
             }
         }
-        Ok(index)
-    }
-
-    fn index<'a>(&'a self, resolved: &'a InvertedIndex<'static>) -> &'a InvertedIndex<'static> {
-        match self {
-            Self::Memory(index) => index,
-            Self::Disk(_) => resolved,
-        }
+        field
     }
 }

@@ -46,9 +46,15 @@ pub struct SearchHit<'a> {
 }
 
 #[derive(Default)]
+struct Frequencies {
+    title: u32,
+    content: u32,
+}
+
+#[derive(Default)]
 pub struct Index {
     documents: Vec<Document>,
-    postings: HashMap<Term, Vec<(usize, u32)>>,
+    postings: HashMap<Term, Vec<(usize, Frequencies)>>,
 }
 
 impl Index {
@@ -73,12 +79,12 @@ impl Index {
 
     pub fn insert(&mut self, document: Document) {
         let position = self.documents.len();
-        let mut frequencies = HashMap::new();
+        let mut frequencies = HashMap::<_, Frequencies>::new();
         for token in tokenizer::tokenize(&document.text) {
-            *frequencies.entry(token).or_insert(0u32) += 1;
+            frequencies.entry(token).or_default().content += 1;
         }
         for token in tokenizer::tokenize(&document.title) {
-            *frequencies.entry(token).or_insert(0u32) += 5;
+            frequencies.entry(token).or_default().title += 1;
         }
         for (token, frequency) in frequencies {
             self.postings
@@ -108,8 +114,10 @@ impl Index {
             }
             if let Some(postings) = self.postings.get(&token) {
                 let idf = (1.0 + self.len() as f64 / postings.len() as f64).ln();
-                for &(position, frequency) in postings {
-                    *scores.entry(position).or_default() += (1.0 + f64::from(frequency).ln()) * idf;
+                for (position, counts) in postings {
+                    let frequency = counts.content + 5 * counts.title;
+                    *scores.entry(*position).or_default() +=
+                        (1.0 + f64::from(frequency).ln()) * idf;
                 }
             }
         }
