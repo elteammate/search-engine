@@ -151,6 +151,9 @@ def fixture(binary, baseline):
                 }), file=output)
         with serve(binary, source) as api:
             ram = check_fixture(api, disk=False)
+        invalid = subprocess.run([binary, "--build-index", source, index, "extra"],
+                                 capture_output=True, timeout=10)
+        assert invalid.returncode and not index.exists()
         subprocess.run([binary, "--build-index", source, index], check=True, timeout=30)
         if baseline:
             with serve(baseline, source) as api:

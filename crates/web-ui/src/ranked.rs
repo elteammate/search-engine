@@ -1,12 +1,6 @@
 //! Loopback-only transport for the independent experimental rank bundle.
 use super::{ApiError, api_error};
-use axum::{
-    Json, Router,
-    extract::{DefaultBodyLimit, State},
-    http::{StatusCode, header},
-    response::Html,
-    routing::get,
-};
+use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
 use engine::ranking::{Language, Plan, SearchBundle};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -76,35 +70,15 @@ pub fn router(dir: &str) -> io::Result<Router> {
                "dimensions":engine.dimensions(Language::Fr)},
     });
     Ok(Router::new()
-        .route(
-            "/",
-            get(|| async { Html(include_str!("../static/ranked.html")) }),
-        )
-        .route(
-            "/ranked.css",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/css")],
-                    include_str!("../static/ranked.css"),
-                )
-            }),
-        )
-        .route(
-            "/ranked.js",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/javascript")],
-                    include_str!("../static/ranked.js"),
-                )
-            }),
-        )
-        .route(
-            "/api/rank",
-            get(move || async move { Json(info) }).post(search),
-        )
-        .layer(DefaultBodyLimit::max(32 * 1024))
+        .route("/api/rank", get(Json(info)).post(search))
         .with_state(Demo {
             engine: Arc::new(engine),
             slots: Arc::new(Semaphore::new(2)),
-        }))
+        })
+        .merge(super::assets(
+            "ranked",
+            include_str!("../static/ranked.html"),
+            include_str!("../static/ranked.css"),
+            include_str!("../static/ranked.js"),
+        )))
 }

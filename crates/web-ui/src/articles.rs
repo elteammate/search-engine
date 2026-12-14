@@ -3,9 +3,9 @@
 use super::{ApiError, api_error};
 use axum::{
     Json, Router,
-    extract::{DefaultBodyLimit, Path, State, rejection::JsonRejection},
-    http::{StatusCode, header},
-    response::{Html, IntoResponse, Response},
+    extract::{Path, State, rejection::JsonRejection},
+    http::StatusCode,
+    response::Response,
     routing::get,
 };
 use engine::article::{ArticleIndex, ArticleModel, SearchRequest, SearchResult};
@@ -65,17 +65,23 @@ async fn source(State(app): State<App>, Path(id): Path<u32>) -> Result<Response,
     .await
     .map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Document read stopped"))?
     .map_err(error)?;
-    Ok((
-        [
-            (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-        ],
-        doc.text,
-    )
-        .into_response())
+    Ok(super::plain_text(doc.text))
 }
 
-pub fn router(dir: &str, model: Option<&str>, blocks: Option<&str>) -> io::Result<Router> {
+pub fn router(dir: &str, options: &[&str]) -> io::Result<Router> {
+    let (mut model, mut blocks) = (None, None);
+    for pair in options.chunks(2) {
+        match pair {
+            ["--model", path] if model.is_none() => model = Some(path),
+            ["--blocks", path] if blocks.is_none() => blocks = Some(path),
+            _ => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "usage: web-ui --articles SNAPSHOT [--model DIR] [--blocks FILE]",
+                ));
+            }
+        }
+    }
     let mut index = ArticleIndex::open(FilePath::new(dir))?;
     let model = model
         .map(|path| ArticleModel::open(FilePath::new(path)).map(Arc::new))
@@ -89,37 +95,17 @@ pub fn router(dir: &str, model: Option<&str>, blocks: Option<&str>) -> io::Resul
     }
     let index = Arc::new(index);
     Ok(Router::new()
-        .route(
-            "/",
-            get(|| async { Html(include_str!("../static/articles.html")) }),
-        )
-        .route(
-            "/articles.css",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/css")],
-                    include_str!("../static/articles.css"),
-                )
-            }),
-        )
-        .route(
-            "/articles.js",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/javascript")],
-                    include_str!("../static/articles.js"),
-                )
-            }),
-        )
-        .route(
-            "/api/articles",
-            get(move || async move { Json(info) }).post(search),
-        )
+        .route("/api/articles", get(Json(info)).post(search))
         .route("/api/articles/{id}/source", get(source))
-        .layer(DefaultBodyLimit::max(32 * 1024))
         .with_state(App {
             index,
             model,
             slot: Arc::new(Semaphore::new(1)),
-        }))
+        })
+        .merge(super::assets(
+            "articles",
+            include_str!("../static/articles.html"),
+            include_str!("../static/articles.css"),
+            include_str!("../static/articles.js"),
+        )))
 }

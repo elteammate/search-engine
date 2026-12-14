@@ -4,7 +4,7 @@ mod ranked;
 
 use axum::{
     Json, Router,
-    extract::{Path, Query, State},
+    extract::{DefaultBodyLimit, Path, Query, State},
     http::{StatusCode, header},
     response::{Html, IntoResponse, Response},
     routing::{get, post},
@@ -14,7 +14,11 @@ use engine::{
     corpus::{self, QueryRequest},
 };
 use serde::{Deserialize, Serialize};
-use std::sync::{Arc, Mutex};
+use std::{
+    io,
+    path::Path as FilePath,
+    sync::{Arc, Mutex},
+};
 
 #[derive(Deserialize)]
 struct SearchQuery {
@@ -77,36 +81,32 @@ async fn info(State(state): State<AppState>) -> Json<playground::Info> {
 async fn run_query(
     State(state): State<AppState>,
     Json(request): Json<playground::RunRequest>,
-) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
-    let error = |status, message: String| (status, Json(serde_json::json!({"error": message})));
+) -> Result<Json<serde_json::Value>, ApiError> {
     let query = QueryRequest::new(request.script, request.result_limit, request.batch_size)
         .map_err(|message| api_error(StatusCode::BAD_REQUEST, message))?;
     let response = state
         .queries
         .submit(query, request.level)
-        .map_err(|message| error(StatusCode::TOO_MANY_REQUESTS, message.into()))?;
-    let run = response.await.map_err(|_| {
-        error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "Query worker stopped".into(),
-        )
-    })?;
+        .map_err(|message| api_error(StatusCode::TOO_MANY_REQUESTS, message))?;
+    let run = response
+        .await
+        .map_err(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, "Query worker stopped"))?;
     tokio::task::spawn_blocking(move || {
         let session = playground::sessions::Session::new(run)
-            .map_err(|e| error(StatusCode::INTERNAL_SERVER_ERROR, e))?;
+            .map_err(|e| api_error(StatusCode::INTERNAL_SERVER_ERROR, &e))?;
         state
             .sessions
             .lock()
             .unwrap()
             .insert(session)
             .map(Json)
-            .map_err(|e| error(StatusCode::PAYLOAD_TOO_LARGE, e))
+            .map_err(|e| api_error(StatusCode::PAYLOAD_TOO_LARGE, &e))
     })
     .await
     .map_err(|_| {
-        error(
+        api_error(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "Session processing failed".into(),
+            "Session processing failed",
         )
     })?
 }
@@ -160,14 +160,18 @@ async fn document_raw(
                 api_error(StatusCode::INTERNAL_SERVER_ERROR, "Document read failed")
             }
         })?;
-    Ok((
+    Ok(plain_text(text))
+}
+
+fn plain_text(text: String) -> Response {
+    (
         [
             (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         ],
         text,
     )
-        .into_response())
+        .into_response()
 }
 
 async fn run_record(
@@ -199,114 +203,25 @@ async fn run_export(
         .into_response())
 }
 
-#[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let args: Vec<_> = std::env::args().collect();
-    if args.get(1).map(String::as_str) == Some("--articles") {
-        const USAGE: &str = "usage: web-ui --articles SNAPSHOT [--model DIR] [--blocks FILE]";
-        let snapshot = args.get(2).ok_or(USAGE)?;
-        let (mut model, mut blocks) = (None, None);
-        for pair in args[3..].chunks(2) {
-            match pair {
-                [flag, path] if flag == "--model" && model.is_none() => model = Some(path.as_str()),
-                [flag, path] if flag == "--blocks" && blocks.is_none() => {
-                    blocks = Some(path.as_str())
-                }
-                _ => return Err(USAGE.into()),
-            }
-        }
-        let addr: std::net::SocketAddr = std::env::var("SEARCH_ADDR")
-            .unwrap_or_else(|_| "127.0.0.1:3000".into())
-            .parse()?;
-        if !addr.ip().is_loopback() {
-            return Err("article search requires a loopback address".into());
-        }
-        return serve(
-            articles::router(snapshot, model, blocks)?,
-            &addr.to_string(),
+// Each UI has exactly one embedded page and a matching style sheet and script.
+fn assets(name: &str, html: &'static str, css: &'static str, js: &'static str) -> Router {
+    Router::new()
+        .route("/", get(Html(html)))
+        .route(
+            &format!("/{name}.css"),
+            get(([(header::CONTENT_TYPE, "text/css")], css)),
         )
-        .await;
-    }
-    if args.get(1).map(String::as_str) == Some("--rank-demo") {
-        let [_, _, dir] = args.as_slice() else {
-            return Err("usage: web-ui --rank-demo BUNDLE_DIRECTORY".into());
-        };
-        let addr = std::env::var("SEARCH_ADDR").unwrap_or_else(|_| "127.0.0.1:3000".into());
-        let addr: std::net::SocketAddr = addr.parse()?;
-        if !addr.ip().is_loopback() {
-            return Err("the ranked demo requires a loopback address".into());
-        }
-        return serve(ranked::router(dir)?, &addr.to_string()).await;
-    }
-    if args.get(1).map(String::as_str) == Some("--resume-index") {
-        let directory = std::path::PathBuf::from(
-            args.get(2)
-                .ok_or("usage: web-ui --resume-index DIRECTORY PLAN")?,
-        );
-        let plan = std::path::PathBuf::from(
-            args.get(3)
-                .ok_or("usage: web-ui --resume-index DIRECTORY PLAN")?,
-        );
-        std::thread::spawn(move || -> std::io::Result<()> {
-            monoio::RuntimeBuilder::<monoio::FusionDriver>::new()
-                .build()?
-                .block_on(corpus::resume_index(&directory, &plan))
-        })
-        .join()
-        .map_err(|_| "index recovery panicked")??;
-        return Ok(());
-    }
-    if args.get(1).map(String::as_str) == Some("--build-index") {
-        let source = args
-            .get(2)
-            .ok_or("usage: web-ui --build-index CORPUS NEW_DIRECTORY")?;
-        let destination = args
-            .get(3)
-            .map(String::as_str)
-            .unwrap_or("/hdd/search-engine/index-unicode-v1");
-        let source = std::path::PathBuf::from(source);
-        let destination = std::path::PathBuf::from(destination);
-        std::thread::spawn(move || {
-            monoio::RuntimeBuilder::<monoio::FusionDriver>::new()
-                .build()?
-                .block_on(corpus::build_index(&source, &destination))
-        })
-        .join()
-        .map_err(|_| "index builder panicked")??;
-        return Ok(());
-    }
-    let path = std::env::args()
-        .nth(1)
-        .unwrap_or_else(|| "/hdd/search-engine/index-unicode-v1".into());
+        .route(
+            &format!("/{name}.js"),
+            get(([(header::CONTENT_TYPE, "text/javascript")], js)),
+        )
+}
+
+fn workbench(path: &str) -> io::Result<Router> {
     eprintln!("Loading {path} (run python3 scripts/download_wikipedia.py if missing)…");
-    let queries = playground::QueryService::start(&path, playground::auxiliary::from_env()?)?;
-    let app = Router::new()
-        .route(
-            "/",
-            get(|| async { Html(include_str!("../static/playground.html")) }),
-        )
-        .route(
-            "/search",
-            get(|| async { Html(include_str!("../static/index.html")) }),
-        )
-        .route(
-            "/playground.css",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/css")],
-                    include_str!("../static/playground.css"),
-                )
-            }),
-        )
-        .route(
-            "/playground.js",
-            get(|| async {
-                (
-                    [(header::CONTENT_TYPE, "text/javascript")],
-                    include_str!("../static/playground.js"),
-                )
-            }),
-        )
+    let queries = playground::QueryService::start(path, playground::auxiliary::from_env()?)?;
+    Ok(Router::new()
+        .route("/search", get(Html(include_str!("../static/index.html"))))
         .route("/api/documents/{id}/raw", get(document_raw))
         .route("/api/search", get(search))
         .route("/api/playground", get(info))
@@ -317,11 +232,52 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_state(AppState {
             queries,
             sessions: Arc::new(Mutex::new(Default::default())),
-        });
-    let address = std::env::var("SEARCH_ADDR").unwrap_or_else(|_| "127.0.0.1:3000".into());
-    serve(app, &address).await
+        })
+        .merge(assets(
+            "playground",
+            include_str!("../static/playground.html"),
+            include_str!("../static/playground.css"),
+            include_str!("../static/playground.js"),
+        )))
 }
 
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    const DEFAULT: &str = "/hdd/search-engine/index-unicode-v1";
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let words: Vec<_> = args.iter().map(String::as_str).collect();
+    let address = std::env::var("SEARCH_ADDR").unwrap_or_else(|_| "127.0.0.1:3000".into());
+    let app = match words.as_slice() {
+        // The offline builder needs only Monoio. No HTTP runtime or worker thread.
+        ["--build-index", source, dest @ ..] if dest.len() <= 1 => {
+            let dest = dest.first().copied().unwrap_or(DEFAULT);
+            monoio::RuntimeBuilder::<monoio::FusionDriver>::new().build()?
+                .block_on(corpus::build_index(FilePath::new(source), FilePath::new(dest)))?;
+            return Ok(());
+        }
+        ["--resume-index", dir, plan] => {
+            monoio::RuntimeBuilder::<monoio::FusionDriver>::new().build()?
+                .block_on(corpus::resume_index(FilePath::new(dir), FilePath::new(plan)))?;
+            return Ok(());
+        }
+        [mode @ ("--articles" | "--rank-demo"), dir, options @ ..] => {
+            if !address.parse::<std::net::SocketAddr>()?.ip().is_loopback() {
+                return Err("ranked search requires a loopback address".into());
+            }
+            let demo = match *mode {
+                "--articles" => articles::router(dir, options)?,
+                _ if options.is_empty() => ranked::router(dir)?,
+                _ => return Err("usage: web-ui --rank-demo BUNDLE_DIRECTORY".into()),
+            };
+            demo.layer(DefaultBodyLimit::max(32 * 1024))
+        }
+        [] => workbench(DEFAULT)?,
+        [path] if !path.starts_with("--") => workbench(path)?,
+        _ => return Err("usage: web-ui [CORPUS] | --build-index CORPUS [NEW_DIRECTORY] | --resume-index DIRECTORY PLAN | --rank-demo BUNDLE | --articles SNAPSHOT [--model DIR] [--blocks FILE]".into()),
+    };
+    serve(app, &address)
+}
+
+#[tokio::main]
 async fn serve(app: Router, address: &str) -> Result<(), Box<dyn std::error::Error>> {
     let listener = tokio::net::TcpListener::bind(address).await?;
     eprintln!("Search UI: http://{}", listener.local_addr()?);

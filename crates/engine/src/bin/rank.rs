@@ -32,14 +32,15 @@ struct Request {
 }
 
 impl Request {
-    fn attach_reranking(
+    fn channel(
         &self,
         query: &Query<'_>,
         config: &Config,
         rerankers: &[Reranker],
         ids: &[u32],
-        result: &mut Value,
-    ) -> Result<(), &'static str> {
+        elapsed_ns: u64,
+    ) -> Result<Value, &'static str> {
+        let mut result = json!({"elapsed_ns":elapsed_ns, "ids":ids});
         if self.features || self.rerank || self.blend.is_some() {
             let start = Instant::now();
             let rows = query.rerank_features(config, ids)?;
@@ -71,7 +72,7 @@ impl Request {
                 result["reranked"] = Value::Array(models);
             }
         }
-        Ok(())
+        Ok(result)
     }
 }
 
@@ -106,10 +107,10 @@ fn execute(
         })?;
         let elapsed = start.elapsed().as_nanos() as u64;
         let lexical: Vec<_> = ranked.hits.iter().map(|h| h.id).collect();
-        let mut result = json!({
-            "elapsed_ns": elapsed, "matched": ranked.matched, "admitted": ranked.admitted,
-            "ids": lexical
-        });
+        let channel = |ids: &[u32], elapsed| req.channel(&query, &config, rerankers, ids, elapsed);
+        let mut result = channel(&lexical, elapsed)?;
+        result["matched"] = json!(ranked.matched);
+        result["admitted"] = json!(ranked.admitted);
         if req.details {
             result["hits"] = json!(ranked.hits);
         }
@@ -121,19 +122,16 @@ fn execute(
                     .collect::<Vec<_>>()
             );
         }
-        req.attach_reranking(&query, &config, rerankers, &lexical, &mut result)?;
         if req.hybrid {
             let index = dense.ok_or("missing dense model")?;
             let start = Instant::now();
             let hits = index.search(&req.query, config.limit)?;
             let elapsed = start.elapsed().as_nanos() as u64;
             let ids: Vec<_> = hits.iter().map(|h| h.id).collect();
-            let mut channel = json!({"ids": ids, "elapsed_ns": elapsed});
+            result["dense"] = channel(&ids, elapsed)?;
             if req.details {
-                channel["hits"] = json!(hits);
+                result["dense"]["hits"] = json!(hits);
             }
-            req.attach_reranking(&query, &config, rerankers, &ids, &mut channel)?;
-            result["dense"] = channel;
             for (name, policy) in [
                 ("union_raw", FusionBudget::Raw),
                 ("union", FusionBudget::Unique),
@@ -142,13 +140,12 @@ fn execute(
                 let fused = fuse(&lexical, &ids, config.limit, policy)?;
                 let elapsed = start.elapsed().as_nanos() as u64;
                 let pool: Vec<_> = fused.hits.iter().map(|h| h.id).collect();
-                let mut channel =
-                    json!({"ids":pool, "consumed": fused.consumed, "elapsed_ns":elapsed});
+                let mut fused_result = channel(&pool, elapsed)?;
+                fused_result["consumed"] = json!(fused.consumed);
                 if req.details {
-                    channel["hits"] = json!(fused.hits);
+                    fused_result["hits"] = json!(fused.hits);
                 }
-                req.attach_reranking(&query, &config, rerankers, &pool, &mut channel)?;
-                result[name] = channel;
+                result[name] = fused_result;
             }
         }
         results.push(result);

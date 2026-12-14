@@ -51,6 +51,7 @@ def exercise(binary, article, snapshot, requests, model=None):
         assert "error" in api("/api/articles", {"query": "", "limit": 10}, status=400)
         assert "error" in api("/api/articles", {"query": "echo echo", "minimum_match": 2}, status=400)
         assert "error" in api("/api/articles", {"query": "hi", "unknown": 42}, status=422)
+        assert "error" in api("/api/articles", {"query": "a" * 32768}, status=413)
         for filters in ({"edited_from": "2023-02-29"}, {"edited_from": "2026-05-01", "edited_to": "2026-04-30"}):
             assert "error" in api("/api/articles", {"query": "Paris", "filters": filters}, status=400)
         if not model:
@@ -102,6 +103,10 @@ def fixture(web, article):
         assert rows[2]["stats"]["forward_reads"] == 4
         assert rows[6]["stats"]["forward_reads"] == 2
         assert rows[7]["stats"]["minimum_match"] == 2
+        broken = subprocess.run([article, "search", snapshot],
+            input='{"query":"comet","limit":2}\n{\n{"query":"comet","limit":2}\n', capture_output=True, text=True, timeout=10)
+        assert broken.returncode and "request 2" in broken.stderr
+        assert json.loads(broken.stdout)["hits"] == rows[0]["hits"]
         assert before == {p.name: p.read_bytes() for p in original.iterdir()}
         # Refusal happens before binding, including for a missing directory.
         reject = subprocess.run([web, "--articles", root / "does-not-exist"],
