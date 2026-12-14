@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import re
 
-from collection import canonical, check, digest, documents, pages, read_rows, write_rows
+from collection import canonical, check, digest, documents, pages, read_rows, save, write_rows
 from links import words
 from miracl import DEV, dev_rows, hashes, train_rows
 
@@ -150,7 +150,7 @@ def audit(topics, evidence, directory):
                          positives=sorted(t["positives"])))
     write_rows(directory / "passages.jsonl", [evidence[k] for k in sorted(evidence)])
     write_rows(directory / "topics.jsonl", rows)
-    (directory / "alignment.json").write_text(json.dumps(counts, indent=2, sort_keys=True) + "\n")
+    save(directory / "alignment.json", counts)
 
 
 def main():

@@ -10,7 +10,7 @@ import unittest
 sys.path[:0] = [str(Path(__file__).parent), str(Path(__file__).parent / "article")]
 from audit_article_sources import audit_link, audit_passage
 from check_scores import scores
-from collection import batch, canonical, client, digest, write_rows
+from collection import batch, canonical, client, digest, save, write_rows
 from entities import describe, questions
 from evidence import audit, clean_wikitext, locate
 from links import links, words
@@ -31,6 +31,23 @@ class ArticlePipes(unittest.TestCase):
         with self.assertRaises(ValueError):
             with client(*failed):
                 pass
+
+    def test_reports_are_new_files_outside_published_directories(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            report = root / "scores.json"
+            pending = report.with_suffix(".pending")
+            pending.write_text("keep")
+            expected = {"hits": ["été"]}
+            save(report, expected)
+            with self.assertRaises(FileExistsError):
+                save(report, {})
+            self.assertEqual(json.loads(report.read_text()), expected)
+            self.assertEqual(pending.read_text(), "keep")
+            (root / "manifest.json").write_text("{}")
+            with self.assertRaisesRegex(ValueError, "inside snapshot"):
+                save(root / "new.json", {})
+            self.assertFalse((root / "new.json").exists())
 
     def test_checkpoint_publication_preserves_prior_outputs_and_pending_files(self):
         with TemporaryDirectory() as tmp:

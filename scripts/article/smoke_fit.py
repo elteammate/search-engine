@@ -6,7 +6,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 import numpy as np
 
-from collection import check, digest, write_rows
+from collection import check, digest, save, write_rows
 import evaluate
 import fit
 from experiment import relevance
@@ -54,7 +54,7 @@ def fixture(web, binary, root):
         path = panels / f"{split}.jsonl"
         write_rows(path, tasks)
         splits[split] = dict(sha256=checksum(path), rows=len(tasks))
-    fit.save(panels / "splits.json", splits)
+    save(panels / "splits.json", splits)
     write_rows(inp, docs)
     subprocess.run([web, "--build-index", inp, original], check=True)
     subprocess.run([binary, "build", original, snap, "--reserve-gib", "1", "--run-mib", "1"], check=True)
@@ -67,6 +67,12 @@ def fixture(web, binary, root):
         run(args)
     fit.SETTINGS = ((4, 4), (6, 6), (7, 8))
     fit.fit(panels, output, work, model)
+    try:
+        fit.fit(panels, output, work, model)
+    except ValueError as error:
+        check("empty fit directory" in str(error), "wrong fit guard failed")
+    else:
+        raise AssertionError("fit would overwrite an existing model")
     selection = json.loads((work/"selection.json").read_text())
     weights = selection["pair_weights"]
     for key in ("pairs", "queries", "groups", "kinds", "candidates"):
@@ -86,7 +92,7 @@ def fixture(web, binary, root):
         pass
     else:
         raise AssertionError("test ran without a freeze")
-    fit.save(frozen, build_freeze(binary, snap, panels, work, model))
+    save(frozen, build_freeze(binary, snap, panels, work, model))
     (panels/"links.jsonl").write_text("modified\n")
     try:
         run(args)

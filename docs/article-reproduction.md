@@ -224,8 +224,13 @@ disk as well. Each retrieval run writes a plan with input hashes, the
 schema and budget, then publishes batches of 100 via same-directory hard
 links. Rerun the same command to resume with the same binaries and model.
 It checks existing batch IDs and refuses a changed plan. Only complete
-batches get final names. Old temporary files are ignored. Choose a fresh
-filename for each timing replay.
+batches get final names. Old temporary files are ignored. Keep all outputs
+outside snapshot directories and use fresh filenames for reports and timings.
+The fit needs empty work and model directories. It writes `selection.json`
+once all ablations finish. If interrupted during fitting, use the completed
+retrieval pools with two new directories. For the optional second fit,
+use the [reference comparison](#reference-comparison) in place of the
+single parity command below.
 
 ```bash
 FREEZE="$T/freeze.json"
@@ -332,6 +337,8 @@ run_capped 1024 600 python3 scripts/article/equivalence.py "$H/panels" \
 cmp "$T/equivalence.json" experiments/article-v2/equivalence.json
 ```
 
+### Reference comparison
+
 I trained all 15 predictors twice, first on the original pools and then
 on the final engine's pools. The first fit completed in 689.32 seconds
 and peaked at 909,036 KiB RSS. The second process stopped with SIGTERM
@@ -347,7 +354,7 @@ Leave the completed model directories intact.
 The second parity run used the additional option
 `--reference "$H/reference-fit"`. To repeat this optional check
 in a new directory on the reference host, run the following commands
-after the main fit and **before** writing its freeze.
+after the main fit, before writing `parity.json` or the freeze.
 
 ```bash
 run_capped 4096 10800 "$PY" scripts/article/fit.py "$PAN" "$H/retrieval" \

@@ -7,9 +7,9 @@ from tempfile import TemporaryDirectory
 import catboost as cb
 import numpy as np
 
-from collection import batch, check, encode
+from collection import batch, check, encode, save
 from experiment import Pools
-from fit import ABLATIONS, export, save, variants
+from fit import ABLATIONS, export, variants
 from retrieve import checksum, model_files
 
 

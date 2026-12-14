@@ -1,7 +1,6 @@
 """Validation-only tuning for the shared v2 snapshot. No test inputs."""
 import argparse
 from collections import Counter
-import json
 from pathlib import Path
 import sys
 import time
@@ -9,7 +8,7 @@ import time
 import catboost as cb
 import numpy as np
 
-from collection import check, digest
+from collection import check, check_output, digest, save
 from experiment import Pools
 from retrieve import model_files
 
@@ -34,20 +33,6 @@ def variant(scheme, depth):
 
 def variants():
     return [variant(scheme, d) for scheme in WEIGHTING for d, _ in SETTINGS]
-
-
-def save(path, obj):
-    tmp = path.with_suffix(".pending")
-    tmp.write_text(json.dumps(obj, indent=2, sort_keys=True, allow_nan=False) + "\n")
-    tmp.replace(path)
-
-
-def save_numeric(model, schema, dest):
-    temp = dest.with_suffix(".export")
-    if temp.exists():
-        raise FileExistsError(temp)
-    export(model, schema, temp)
-    temp.replace(dest)
 
 
 class Admission:
@@ -94,7 +79,7 @@ def fit_gate(train, val, work, model_dir):
     for name, fitted in regressors.items():
         fitted.save_model(str(work / f"gate-{name}.cbm"))
     chosen = regressors[budget["name"]]
-    save_numeric(chosen, train.schema["quorum"], model_dir / "quorum.json")
+    export(chosen, train.schema["quorum"], model_dir / "quorum.json")
     report = dict(rows=len(train.tasks), or_rule=audit.aggregate(np.ones_like(val.terms)),
                   half=fixed, matched_count=budget, matched_recall=recall)
     save(work / "gate-grid.json", rows)
@@ -206,7 +191,7 @@ def fit_rankers(train, val, work, model_dir, gate):
     baseline = val.objective()
     selected = "lexical" if baseline >= best["objective"] else best["name"]
     chosen = cb.CatBoostRanker().load_model(str(work / (best["name"] + ".cbm")))
-    save_numeric(chosen, train.names, model_dir / "ranker.json")
+    export(chosen, train.names, model_dir / "ranker.json")
     config = dict(version=1, candidate_budget=50, lexical_weight=best["lexical"],
                   model_weight=best["weight"], quorum_offset=gate["matched_count"]["offset"])
     save(model_dir / "config.json", config)
@@ -214,20 +199,21 @@ def fit_rankers(train, val, work, model_dir, gate):
                   base_params=BASE, fit=best, selected=selected,
                   pools=dict(train=train.fingerprint(), validation=val.fingerprint()),
                   ablations={}, validation_grid=grid, model=model_files(model_dir))
-    save(work / "selection.json", report)
     for control in ABLATIONS:
         pool, details = training_pairs(train, control, best["weighting"])
         rows = fit_one(pool, val, control, best["depth"], best["iterations"], work,
                        [(best["lexical"], best["weight"])])
         del pool
         report["ablations"][control] = dict(**rows[0], supervision=details)
-        save(work / "selection.json", report)
+    save(work / "selection.json", report)
     return report
 
 
 def fit(panels, retrieval, work, model_dir):
-    work.mkdir(parents=True, exist_ok=True)
-    model_dir.mkdir(parents=True, exist_ok=True)
+    for folder in (work, model_dir):
+        check_output(folder)
+        folder.mkdir(parents=True, exist_ok=True)
+        check(not any(folder.iterdir()), f"choose an empty fit directory: {folder}")
     train = Pools(panels, retrieval, "train")
     validation = Pools(panels, retrieval, "validation")
     check(train.schema == validation.schema, "feature schema changed")

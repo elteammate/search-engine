@@ -91,9 +91,29 @@ def read_rows(path):
             yield json.loads(line)
 
 
-def write_rows(path, rows):
+def check_output(directory):
+    directory = directory.resolve()
+    for root in (directory, *directory.parents):
+        check(not (root / "manifest.json").exists(), f"output inside snapshot {root}")
+
+
+@contextmanager
+def new_output(path):
+    check_output(path.parent)
     with tempfile.NamedTemporaryFile("w", dir=path.parent, encoding="utf8") as f:
-        for row in rows:
-            print(encode(row), file=f)
+        yield f
         f.flush()
         path.hardlink_to(f.name)
+
+
+def write_rows(path, rows):
+    with new_output(path) as f:
+        for row in rows:
+            print(encode(row), file=f)
+
+
+def save(path, obj):
+    text = json.dumps(obj, indent=2, sort_keys=True, allow_nan=False)
+    with new_output(path) as f:
+        print(text, file=f)
+    return text

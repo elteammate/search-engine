@@ -8,8 +8,8 @@ import sys
 import catboost
 import numpy
 
-from collection import check
-from fit import ABLATIONS, BLENDS, save, variants
+from collection import check, save
+from fit import ABLATIONS, BLENDS, variants
 from retrieve import checksum, model_files, verify_sources
 
 

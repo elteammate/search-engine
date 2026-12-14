@@ -6,9 +6,9 @@ from pathlib import Path
 import catboost as cb
 import numpy as np
 
-from collection import check
+from collection import check, save
 from experiment import CELLS, Pools, cells, controls
-from fit import ABLATIONS, WEIGHTING, Admission, save, variant, variants
+from fit import ABLATIONS, WEIGHTING, Admission, variant, variants
 from freeze import validate
 
 SEED, REPLICATES = 4123, 10_000

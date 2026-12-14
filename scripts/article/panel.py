@@ -2,10 +2,9 @@
 import argparse
 from collections import Counter, defaultdict
 from hashlib import sha256
-import json
 from pathlib import Path
 
-from collection import batch, check, digest, read_rows, write_rows
+from collection import batch, check, digest, read_rows, save, write_rows
 from evidence import parent
 from links import words
 
@@ -178,9 +177,7 @@ def main():
             same_title_other_wiki=sum(bool(r.get("other_wiki")) for r in rows),
             kinds=Counter(r["lang"] + "-" + r["kind"] for r in rows),
             sha256=sha256(path.read_bytes()).hexdigest())
-    text = json.dumps(summary, indent=2, sort_keys=True)
-    (args.directory / "splits.json").write_text(text + "\n")
-    print(text)
+    print(save(args.directory / "splits.json", summary))
 
 
 if __name__ == "__main__":
