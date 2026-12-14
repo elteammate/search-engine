@@ -214,7 +214,7 @@ mod span_tests {
         }
 
         fn num_docs(&self) -> u64 {
-            self.blocks.iter().map(|block| block.len() as u64).sum()
+            self.blocks.iter().map(|block| block.len()).sum()
         }
 
         fn num_blocks(&self) -> u64 {

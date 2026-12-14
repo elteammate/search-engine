@@ -56,7 +56,7 @@ fn roundtrip_boundaries_metadata_and_independent_dyn_cursors() {
             .unwrap();
         writer.finish().await.unwrap();
         let index = engine::index::loader::open(&path.0).await.unwrap();
-        assert!(index.get("missing").is_none());
+        assert!(!index.contains_key("missing"));
         for n in [0u64, 1, 1023, 1024, 1025, 3073] {
             let key = n.to_string();
             let (stored_key, source) = index.get_key_value(key.as_str()).unwrap();
@@ -164,8 +164,7 @@ fn empty_index_and_writer_rejections() {
             engine::index::loader::open(&path.0)
                 .await
                 .unwrap()
-                .get("anything")
-                .is_none()
+                .is_empty()
         );
         assert!(DiskIndexWriter::create(&path.0).await.is_err());
     });

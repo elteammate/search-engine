@@ -389,7 +389,7 @@ fn dag_expansion_is_bounded_before_execution() {
         let b = format!("b{i}");
         for key in [&a, &b] {
             index.insert(
-                engine::Term::new(&key),
+                engine::Term::new(key),
                 Box::new(Source {
                     docs: vec![d(1)],
                     stats: stats.clone(),
