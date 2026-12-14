@@ -18,24 +18,8 @@ pub mod trace;
 use serde::Serialize;
 use std::{cell::RefCell, collections::HashMap, fmt, ops::BitOr, rc::Rc};
 
-/// A posting namespace. Fields are registered explicitly in the query catalog.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize)]
-pub struct DocumentField(String);
-impl DocumentField {
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-impl From<&str> for DocumentField {
-    fn from(value: &str) -> Self {
-        Self(value.to_owned())
-    }
-}
-impl From<String> for DocumentField {
-    fn from(value: String) -> Self {
-        Self(value)
-    }
-}
+/// A posting namespace registered in the query catalog.
+pub type DocumentField = String;
 
 /// Additional posting properties; DocId is always present.
 /// Only NONE is executable today. Other bits are preserved for plan validation.

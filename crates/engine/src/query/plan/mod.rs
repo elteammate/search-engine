@@ -194,59 +194,32 @@ pub fn plan_traced<'index, T: Tracer>(
         trace.record(|| PlannerEvent::QueryNormalized {
             query: normalized.clone(),
         });
-        let query = &normalized;
-        let mut nodes = Vec::new();
-        let mut memo = vec![None; query.nodes.len()];
-        let mut root = compile(query.root, query, catalog, &mut nodes, &mut memo, &trace)?;
-        if let Some(cache) = &catalog.complements {
-            if nodes[root].estimated_docs != 0 {
-                let live = nodes.len();
-                nodes.push(PlanNode {
-                    operation: PlanOperation::Load {
-                        field: DocumentField::from("$live"),
-                        term: crate::Term::new("documents"),
-                        source: &cache.live,
-                    },
-                    estimated_docs: cache.live.len() as u64,
-                    expanded_nodes: 1,
-                });
-                let (input, count) = match nodes[root].operation {
-                    PlanOperation::Limit { input, count } => (input, Some(count)),
-                    _ => (root, None),
-                };
-                let filtered = nodes.len();
-                let left = nodes[input].estimated_docs;
-                let right = cache.live.len() as u64;
-                let estimate = left.min(right);
-                let expanded = nodes[input].expanded_nodes.saturating_add(2);
-                nodes.push(PlanNode {
-                    operation: PlanOperation::And {
-                        lhs: input,
-                        rhs: live,
-                        strategy: if left <= right {
-                            AndStrategy::LeftFirst
-                        } else {
-                            AndStrategy::RightFirst
-                        },
-                    },
-                    estimated_docs: estimate,
-                    expanded_nodes: expanded,
-                });
-                if let Some(count) = count {
-                    root = nodes.len();
-                    nodes.push(PlanNode {
-                        operation: PlanOperation::Limit {
-                            input: filtered,
-                            count,
-                        },
-                        estimated_docs: estimate.min(count as u64),
-                        expanded_nodes: expanded.saturating_add(1),
-                    });
-                } else {
-                    root = filtered;
+        let mut planner = Planner {
+            query: &normalized,
+            catalog,
+            trace: &trace,
+            nodes: Vec::new(),
+            memo: vec![None; normalized.nodes.len()],
+        };
+        let mut root = planner.compile(normalized.root)?;
+        if let Some(cache) = &catalog.complements
+            && planner.nodes[root].estimated_docs != 0
+        {
+            // A display limit must count live hits only.
+            let live = planner.push(PlanOperation::Load {
+                field: "$live".into(),
+                term: "documents".into(),
+                source: &cache.live,
+            });
+            root = match planner.nodes[root].operation {
+                PlanOperation::Limit { input, count } => {
+                    let input = planner.and(input, live);
+                    planner.push(PlanOperation::Limit { input, count })
                 }
-            }
+                _ => planner.and(root, live),
+            };
         }
+        let nodes = planner.nodes;
         if nodes[root].expanded_nodes > MAX_EXECUTION_CURSORS {
             return Err(PlanError::TooManyCursors);
         }
@@ -296,282 +269,214 @@ fn validate(query: &QueryDag, catalog: &Catalog<'_>) -> Result<(), PlanError> {
     Ok(())
 }
 
-fn compile<'index, T: Tracer>(
-    id: NodeId,
-    query: &QueryDag,
+struct Planner<'a, 'index, T> {
+    query: &'a QueryDag,
     catalog: &'index Catalog<'index>,
-    nodes: &mut Vec<PlanNode<'index>>,
-    memo: &mut [Option<usize>],
-    trace: &T,
-) -> Result<usize, PlanError> {
-    if let Some(result) = memo[id.index()] {
-        trace.record(|| PlannerEvent::Reused {
-            logical: id.index(),
-            physical: result,
+    trace: &'a T,
+    nodes: Vec<PlanNode<'index>>,
+    memo: Vec<Option<usize>>,
+}
+
+impl<'index, T: Tracer> Planner<'_, 'index, T> {
+    /// Estimates and cursor costs apply to every physical node, including
+    /// synthetic ones. A reused input needs a cursor for each incoming edge.
+    fn push(&mut self, operation: PlanOperation<'index>) -> usize {
+        use PlanOperation::*;
+        let nodes = &self.nodes;
+        let children = |a: usize, b: usize| {
+            nodes[a]
+                .expanded_nodes
+                .saturating_add(nodes[b].expanded_nodes)
+        };
+        let (estimated_docs, descendants) = match operation {
+            Empty => (0, 0),
+            Load { source, .. } => (source.num_docs(), 0),
+            And { lhs, rhs, .. } => (
+                nodes[lhs].estimated_docs.min(nodes[rhs].estimated_docs),
+                children(lhs, rhs),
+            ),
+            Or { lhs, rhs } => (
+                nodes[lhs]
+                    .estimated_docs
+                    .saturating_add(nodes[rhs].estimated_docs),
+                children(lhs, rhs),
+            ),
+            AndNot { lhs, rhs } => (nodes[lhs].estimated_docs, children(lhs, rhs)),
+            Limit { input, count } => (
+                nodes[input].estimated_docs.min(count as u64),
+                nodes[input].expanded_nodes,
+            ),
+        };
+        let id = nodes.len();
+        self.nodes.push(PlanNode {
+            operation,
+            estimated_docs,
+            expanded_nodes: descendants.saturating_add(1),
         });
-        return Ok(result);
+        id
     }
-    let (operation, estimate, expanded) = match &query.nodes[id.index()] {
-        Node::Empty => (PlanOperation::Empty, 0, 1),
-        Node::Load {
-            field,
-            term,
-            properties,
-        } => {
-            if *properties != PostingProperties::NONE {
-                return Err(PlanError::UnsupportedProperties(*properties));
-            }
-            let found = catalog.lookup(field, term)?;
-            trace.record(|| PlannerEvent::Resolved {
-                logical: id.index(),
-                field: field.as_str().into(),
-                term: term.clone(),
-                found: found.is_some(),
-                docs: found.map_or(0, |list| list.num_docs()),
-                blocks: found.map_or(0, |list| list.num_blocks()),
-            });
-            match found {
-                None => (PlanOperation::Empty, 0, 1),
-                Some(list) => {
-                    let docs = list.num_docs();
-                    if docs == 0 {
-                        (PlanOperation::Empty, 0, 1)
-                    } else {
-                        (
-                            PlanOperation::Load {
-                                field: field.clone(),
-                                term: term.clone(),
-                                source: list,
-                            },
-                            docs,
-                            1,
-                        )
-                    }
-                }
-            }
+
+    fn and(&mut self, lhs: usize, rhs: usize) -> usize {
+        let strategy = if self.nodes[lhs].estimated_docs <= self.nodes[rhs].estimated_docs {
+            AndStrategy::LeftFirst
+        } else {
+            AndStrategy::RightFirst
+        };
+        self.push(PlanOperation::And { lhs, rhs, strategy })
+    }
+
+    fn join(&mut self, sorted: &[usize]) -> usize {
+        if sorted.len() == 1 {
+            return sorted[0];
         }
-        Node::And { lhs, rhs }
-            if matches!(query.nodes[lhs.index()], Node::And { .. })
-                || matches!(query.nodes[rhs.index()], Node::And { .. }) =>
-        {
-            let mut pending = vec![*lhs, *rhs];
-            let mut operands = Vec::new();
-            while let Some(child) = pending.pop() {
-                if let Node::And { lhs, rhs } = query.nodes[child.index()] {
-                    pending.extend([lhs, rhs]);
-                } else {
-                    operands.push(compile(child, query, catalog, nodes, memo, trace)?);
-                }
-            }
-            operands.sort_unstable_by_key(|&child| (nodes[child].estimated_docs, child));
-            operands.dedup();
-            if operands.len() == 1 {
-                let alias = operands[0];
-                memo[id.index()] = Some(alias);
-                return Ok(alias);
-            }
-            if nodes[operands[0]].estimated_docs == 0 {
-                (PlanOperation::Empty, 0, 1)
-            } else {
-                fn join<'a>(operands: &[usize], nodes: &mut Vec<PlanNode<'a>>) -> usize {
-                    if operands.len() == 1 {
-                        return operands[0];
-                    }
-                    let mid = operands.len() / 2;
-                    let lhs = join(&operands[..mid], nodes);
-                    let rhs = join(&operands[mid..], nodes);
-                    let estimated_docs = nodes[lhs].estimated_docs.min(nodes[rhs].estimated_docs);
-                    let expanded_nodes = nodes[lhs]
-                        .expanded_nodes
-                        .saturating_add(nodes[rhs].expanded_nodes)
-                        .saturating_add(1);
-                    let id = nodes.len();
-                    nodes.push(PlanNode {
-                        operation: PlanOperation::And {
-                            lhs,
-                            rhs,
-                            strategy: AndStrategy::LeftFirst,
-                        },
-                        estimated_docs,
-                        expanded_nodes,
-                    });
-                    id
-                }
-                join(&operands, nodes);
-                let root = nodes.pop().unwrap();
-                (root.operation, root.estimated_docs, root.expanded_nodes)
-            }
+        let (left, right) = sorted.split_at(sorted.len() / 2);
+        let lhs = self.join(left);
+        let rhs = self.join(right);
+        self.and(lhs, rhs)
+    }
+
+    fn simplify(&mut self, id: NodeId, physical: usize, reason: &str) -> usize {
+        self.memo[id.index()] = Some(physical);
+        self.trace.record(|| PlannerEvent::Simplified {
+            logical: id.index(),
+            physical,
+            reason: reason.into(),
+        });
+        physical
+    }
+
+    fn compile(&mut self, id: NodeId) -> Result<usize, PlanError> {
+        let logical = id.index();
+        if let Some(physical) = self.memo[logical] {
+            self.trace
+                .record(|| PlannerEvent::Reused { logical, physical });
+            return Ok(physical);
         }
-        Node::And { lhs, rhs } | Node::Or { lhs, rhs } => {
-            let lhs = compile(*lhs, query, catalog, nodes, memo, trace)?;
-            let rhs = compile(*rhs, query, catalog, nodes, memo, trace)?;
-            let left = nodes[lhs].estimated_docs;
-            let right = nodes[rhs].estimated_docs;
-            let and = matches!(query.nodes[id.index()], Node::And { .. });
-            let alias = if lhs == rhs {
-                Some(lhs)
-            } else if !and && left == 0 {
-                Some(rhs)
-            } else if !and && right == 0 {
-                Some(lhs)
-            } else {
-                None
-            };
-            if let Some(alias) = alias {
-                memo[id.index()] = Some(alias);
-                trace.record(|| PlannerEvent::Simplified {
-                    logical: id.index(),
-                    physical: alias,
-                    reason: if lhs == rhs {
-                        "identical operands"
-                    } else {
-                        "empty union operand"
-                    }
-                    .into(),
+        let query = self.query;
+        let node = &query.nodes[logical];
+        let result = match node {
+            Node::Empty => self.push(PlanOperation::Empty),
+            Node::Load { field, term, .. } => {
+                let found = self.catalog.lookup(field, term)?;
+                self.trace.record(|| PlannerEvent::Resolved {
+                    logical,
+                    field: field.clone(),
+                    term: term.clone(),
+                    found: found.is_some(),
+                    docs: found.map_or(0, |list| list.num_docs()),
+                    blocks: found.map_or(0, |list| list.num_blocks()),
                 });
-                return Ok(alias);
-            }
-            if and && (left == 0 || right == 0) {
-                (PlanOperation::Empty, 0, 1)
-            } else {
-                let expanded = nodes[lhs]
-                    .expanded_nodes
-                    .saturating_add(nodes[rhs].expanded_nodes)
-                    .saturating_add(1);
-                if and {
-                    let strategy = if left <= right {
-                        AndStrategy::LeftFirst
-                    } else {
-                        AndStrategy::RightFirst
-                    };
-                    (
-                        PlanOperation::And { lhs, rhs, strategy },
-                        left.min(right),
-                        expanded,
-                    )
-                } else {
-                    (
-                        PlanOperation::Or { lhs, rhs },
-                        left.saturating_add(right),
-                        expanded,
-                    )
+                match found {
+                    Some(source) if source.num_docs() > 0 => self.push(PlanOperation::Load {
+                        field: field.clone(),
+                        term: term.clone(),
+                        source,
+                    }),
+                    _ => self.push(PlanOperation::Empty),
                 }
             }
-        }
-        Node::AndNot { lhs, rhs } => {
-            let negative = &query.nodes[rhs.index()];
-            let lhs = compile(*lhs, query, catalog, nodes, memo, trace)?;
-            let rhs = compile(*rhs, query, catalog, nodes, memo, trace)?;
-            let left = nodes[lhs].estimated_docs;
-            if let Node::Load { field, term, .. } = negative {
-                if let Some(inverse) = catalog
-                    .complements
-                    .as_ref()
-                    .and_then(|cache| cache.entries.get(&(field.clone(), term.clone())))
+            Node::And { lhs, rhs }
+                if matches!(query.nodes[lhs.index()], Node::And { .. })
+                    || matches!(query.nodes[rhs.index()], Node::And { .. }) =>
+            {
+                let mut pending = vec![*lhs, *rhs];
+                let mut operands = Vec::new();
+                while let Some(child) = pending.pop() {
+                    if let Node::And { lhs, rhs } = query.nodes[child.index()] {
+                        pending.extend([lhs, rhs]);
+                    } else {
+                        operands.push(self.compile(child)?);
+                    }
+                }
+                operands.sort_unstable_by_key(|&child| (self.nodes[child].estimated_docs, child));
+                operands.dedup();
+                if operands.len() == 1 {
+                    self.memo[logical] = Some(operands[0]);
+                    return Ok(operands[0]);
+                }
+                if self.nodes[operands[0]].estimated_docs == 0 {
+                    self.push(PlanOperation::Empty)
+                } else {
+                    self.join(&operands)
+                }
+            }
+            Node::And { lhs, rhs } | Node::Or { lhs, rhs } => {
+                let lhs = self.compile(*lhs)?;
+                let rhs = self.compile(*rhs)?;
+                if lhs == rhs {
+                    return Ok(self.simplify(id, lhs, "identical operands"));
+                }
+                let left_empty = self.nodes[lhs].estimated_docs == 0;
+                let right_empty = self.nodes[rhs].estimated_docs == 0;
+                if matches!(node, Node::Or { .. }) {
+                    if left_empty || right_empty {
+                        let other = if left_empty { rhs } else { lhs };
+                        return Ok(self.simplify(id, other, "empty union operand"));
+                    }
+                    self.push(PlanOperation::Or { lhs, rhs })
+                } else if left_empty || right_empty {
+                    self.push(PlanOperation::Empty)
+                } else {
+                    self.and(lhs, rhs)
+                }
+            }
+            Node::AndNot { lhs, rhs } => {
+                let negative = &query.nodes[rhs.index()];
+                let lhs = self.compile(*lhs)?;
+                let rhs = self.compile(*rhs)?;
+                if let Node::Load { field, term, .. } = negative
+                    && let Some(cache) = &self.catalog.complements
+                    && let Some(inverse) = cache.entries.get(&(field.clone(), term.clone()))
                 {
-                    let inverse_id = nodes.len();
-                    nodes.push(PlanNode {
-                        operation: PlanOperation::Load {
-                            field: DocumentField::from(
-                                format!("{} [complement]", field.as_str()).as_str(),
-                            ),
-                            term: term.clone(),
-                            source: inverse,
-                        },
-                        estimated_docs: inverse.len() as u64,
-                        expanded_nodes: 1,
+                    let inverse = self.push(PlanOperation::Load {
+                        field: format!("{field} [complement]"),
+                        term: term.clone(),
+                        source: inverse,
                     });
-                    let estimate = left.min(inverse.len() as u64);
-                    let expanded = nodes[lhs].expanded_nodes.saturating_add(2);
-                    let physical = nodes.len();
-                    nodes.push(PlanNode {
-                        operation: PlanOperation::And {
-                            lhs,
-                            rhs: inverse_id,
-                            strategy: if left <= inverse.len() as u64 {
-                                AndStrategy::LeftFirst
-                            } else {
-                                AndStrategy::RightFirst
-                            },
-                        },
-                        estimated_docs: estimate,
-                        expanded_nodes: expanded,
-                    });
-                    memo[id.index()] = Some(physical);
-                    trace.record(|| PlannerEvent::Simplified {
-                        logical: id.index(),
-                        physical,
-                        reason: "prepared snapshot complement".into(),
-                    });
-                    return Ok(physical);
+                    let physical = self.and(lhs, inverse);
+                    return Ok(self.simplify(id, physical, "prepared snapshot complement"));
+                }
+                if self.nodes[lhs].estimated_docs == 0 {
+                    self.push(PlanOperation::Empty)
+                } else if self.nodes[rhs].estimated_docs == 0 {
+                    return Ok(self.simplify(id, lhs, "empty exclusion operand"));
+                } else {
+                    self.push(PlanOperation::AndNot { lhs, rhs })
                 }
             }
-            if left == 0 {
-                (PlanOperation::Empty, 0, 1)
-            } else if nodes[rhs].estimated_docs == 0 {
-                memo[id.index()] = Some(lhs);
-                trace.record(|| PlannerEvent::Simplified {
-                    logical: id.index(),
-                    physical: lhs,
-                    reason: "empty exclusion operand".into(),
-                });
-                return Ok(lhs);
-            } else {
-                let expanded = nodes[lhs]
-                    .expanded_nodes
-                    .saturating_add(nodes[rhs].expanded_nodes)
-                    .saturating_add(1);
-                (PlanOperation::AndNot { lhs, rhs }, left, expanded)
-            }
-        }
-        Node::Limit { input, count } => {
-            if id != query.root {
-                return Err(PlanError::NestedLimit);
-            }
-            let input = compile(*input, query, catalog, nodes, memo, trace)?;
-            if *count == 0 || nodes[input].estimated_docs == 0 {
-                (PlanOperation::Empty, 0, 1)
-            } else {
-                (
-                    PlanOperation::Limit {
+            Node::Limit { input, count } => {
+                let input = self.compile(*input)?;
+                if *count == 0 || self.nodes[input].estimated_docs == 0 {
+                    self.push(PlanOperation::Empty)
+                } else {
+                    self.push(PlanOperation::Limit {
                         input,
                         count: *count,
-                    },
-                    nodes[input].estimated_docs.min(*count as u64),
-                    nodes[input].expanded_nodes.saturating_add(1),
-                )
+                    })
+                }
             }
-        }
-    };
-    let result = nodes.len();
-    nodes.push(PlanNode {
-        operation,
-        estimated_docs: estimate,
-        expanded_nodes: expanded,
-    });
-    trace.record(|| PlannerEvent::Planned {
-        logical: id.index(),
-        physical: result,
-        node: NodeSnapshot {
-            operation: OperationSnapshot::from_operation(&nodes[result].operation),
-            estimated_docs: estimate,
-        },
-    });
-    if matches!(nodes[result].operation, PlanOperation::Empty) {
-        trace.record(|| PlannerEvent::Simplified {
-            logical: id.index(),
+        };
+        let planned = &self.nodes[result];
+        self.trace.record(|| PlannerEvent::Planned {
+            logical,
             physical: result,
-            reason: match query.nodes[id.index()] {
+            node: NodeSnapshot {
+                operation: OperationSnapshot::from_operation(&planned.operation),
+                estimated_docs: planned.estimated_docs,
+            },
+        });
+        if matches!(planned.operation, PlanOperation::Empty) {
+            let reason = match node {
                 Node::Empty => "explicit empty",
                 Node::Load { .. } => "missing or empty posting list",
                 Node::And { .. } => "empty intersection operand",
                 Node::Limit { count: 0, .. } => "zero limit",
                 Node::Limit { .. } => "empty limited input",
                 _ => "empty result",
-            }
-            .into(),
-        });
+            };
+            return Ok(self.simplify(id, result, reason));
+        }
+        self.memo[logical] = Some(result);
+        Ok(result)
     }
-    memo[id.index()] = Some(result);
-    Ok(result)
 }
