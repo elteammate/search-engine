@@ -10,12 +10,41 @@ import unittest
 sys.path[:0] = [str(Path(__file__).parent), str(Path(__file__).parent / "article")]
 from audit_article_sources import audit_link, audit_passage
 from check_scores import scores
-from collection import canonical, digest
+from collection import batch, canonical, client, digest, write_rows
 from entities import describe, questions
 from evidence import audit, clean_wikitext, locate
 from links import links, words
 from panel import allocate, components
 from replay import panel
+
+
+class ArticlePipes(unittest.TestCase):
+    def test_json_lines_and_process_failures(self):
+        rows = ["été\u2028matin", {"query": "lune"}]
+        echo = [sys.executable, "-c", "import sys\nfor line in sys.stdin: print(line, end='', flush=True)"]
+        self.assertEqual(list(batch(echo, rows)), rows)
+        with client(*echo) as send:
+            self.assertEqual([send(row) for row in rows], rows)
+        failed = [sys.executable, "-c", "import sys; sys.stdin.read(); sys.exit(1)"]
+        with self.assertRaises(ValueError):
+            list(batch(failed, rows))
+        with self.assertRaises(ValueError):
+            with client(*failed):
+                pass
+
+    def test_checkpoint_publication_preserves_prior_outputs_and_pending_files(self):
+        with TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "000000.jsonl"
+            pending = dest.with_suffix(".pending")
+            pending.write_bytes(b"unrelated")
+            with self.assertRaises(TypeError):
+                write_rows(dest, [1, object()])
+            self.assertFalse(dest.exists())
+            write_rows(dest, [1, 2])
+            with self.assertRaises(FileExistsError):
+                write_rows(dest, [3])
+            self.assertEqual(dest.read_bytes(), b"1\n2\n")
+            self.assertEqual(pending.read_bytes(), b"unrelated")
 
 
 class Evidence(unittest.TestCase):

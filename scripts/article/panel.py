@@ -4,9 +4,8 @@ from collections import Counter, defaultdict
 from hashlib import sha256
 import json
 from pathlib import Path
-import subprocess
 
-from collection import check, digest, read_rows, write_rows
+from collection import batch, check, digest, read_rows, write_rows
 from evidence import parent
 from links import words
 
@@ -157,11 +156,9 @@ def main():
     args = parser.parse_args()
     rows = [dict(r, uid=digest("article-query-v2", r["origin"], r["lang"], r["qid"]))
             for r in all_rows(args.data, args.directory)]
-    lines = "".join(json.dumps(row["query"])+"\n" for row in rows)
-    engine = subprocess.run([args.binary, "analyze"], text=True, input=lines,
-                            stdout=subprocess.PIPE, check=True)
-    for row, tokens in zip(rows, engine.stdout.splitlines(), strict=True):
-        row["engine_words"] = json.loads(tokens)
+    replies = batch([args.binary, "analyze"], (row["query"] for row in rows))
+    for row, tokens in zip(rows, replies, strict=True):
+        row["engine_words"] = tokens
     check(len({r["uid"] for r in rows}) == len(rows), "repeated task IDs")
     panels, dropped = allocate(rows)
     summary = {"dropped": dropped}

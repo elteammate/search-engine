@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import time
 
-from collection import check, digest, encode, read_rows, write_rows
+from collection import check, client, digest, encode, read_rows, write_rows
 
 K = 50
 BLOCK = 100
@@ -76,10 +76,7 @@ def lookup(cli, task, mode):
         else:
             request["ranking"] = mode
         payload = request
-    print(encode(payload), file=cli.stdin, flush=True)
-    raw = cli.stdout.readline()
-    check(raw, f"CLI closed on {task['uid']}")
-    result = json.loads(raw)
+    result = cli(payload)
     if "engine_words" in task:
         check(result["terms"] == list(dict.fromkeys(task["engine_words"])), "analyzer drift")
     key = "candidates" if mode == "pool" else "hits"
@@ -118,14 +115,14 @@ def run(args):
         check(json.loads(saved.read_text()) == plan, "resume plan changed")
     else:
         check(not list(dest.glob("*.jsonl")), "unexpected existing results")
-        saved.write_text(encode(plan) + "\n")
+        with saved.open("x") as f:
+            print(encode(plan), file=f)
     command = [args.binary, "pool" if args.mode == "pool" else "search", args.snapshot]
     if args.model:
         command.extend(["--model", args.model])
     start = time.monotonic()
     new = count = 0
-    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                          text=True, encoding="utf8") as cli:
+    with client(*command) as cli:
         for i in range(0, len(rows), BLOCK):
             target = dest / f"{i:06}.jsonl"
             batch = rows[i:i+BLOCK]
@@ -143,8 +140,6 @@ def run(args):
             print(encode(dict(phase=f"{args.split}-{args.mode}", done=i+len(batch),
                               total=len(rows), seconds=round(seconds, 2), qps=round(count/seconds, 3))),
                   flush=True)
-        cli.stdin.close()
-        check(cli.wait() == 0, "CLI retrieval failed")
     if args.stop_after is None:
         check(sum(1 for _ in results(args.output, args.split, args.mode, rows)) == len(rows),
               "incomplete results")

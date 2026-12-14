@@ -3,9 +3,8 @@ import argparse
 from collections import Counter
 import json
 from pathlib import Path
-import subprocess
 
-from collection import check, digest, documents, encode, pages
+from collection import check, client, digest, documents, pages
 from evidence import clean_wikitext
 from links import words
 from retrieve import checksum, model_files
@@ -89,13 +88,11 @@ def probe(binary, snapshot, model, pairs, freeze):
     check(boundary["files"][str(pairs)] == checksum(pairs), "unfrozen entity panel")
     records = json.loads(pairs.read_text())
     out = {}
-    with subprocess.Popen([binary, "search", snapshot, "--model", model],
-                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as cli:
+    with client(binary, "search", snapshot, "--model", model) as search:
         for ranking in ("bm25", "early", "learned"):
             rows = []
             for i, kind, q in questions(records):
-                print(encode(dict(query=q, ranking=ranking, limit=50)), file=cli.stdin, flush=True)
-                hits = json.loads(cli.stdout.readline())["hits"]
+                hits = search(dict(query=q, ranking=ranking, limit=50))["hits"]
                 ranks = {(h["wiki"], h["source_page_id"]): j for j, h in enumerate(hits, 1)}
                 check(len(ranks) == len(hits) <= 50, "duplicate article key or cap violation")
                 row = {lang: ranks.get((lang+"wiki", d["page"])) for lang, d in records[i].items()}
@@ -103,8 +100,6 @@ def probe(binary, snapshot, model, pairs, freeze):
             out[ranking] = dict(rows=rows, counts={
                 key: describe([r for r in rows if r["kind"] == key]) for key in ("shared", "en", "fr")
             })
-        cli.stdin.close()
-        check(cli.wait() == 0, "CLI failed")
     return out
 
 

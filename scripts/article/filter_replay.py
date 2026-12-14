@@ -3,9 +3,8 @@ import argparse
 from collections import Counter
 import json
 from pathlib import Path
-import subprocess
 
-from collection import check, encode
+from collection import check, client, encode
 from entities import PAIRS
 from replay import digest, percentile
 
@@ -30,17 +29,13 @@ def run(args):
     # a 50-candidate model, the other forty successful checks could look
     # like failed predicates and inflate the backfill count.
     cap = json.loads((args.model/"config.json").read_text())["candidate_budget"] if args.model else 10
-    with args.out.open("x") as f, subprocess.Popen(
-        [args.binary, "search", args.snapshot, *opts], text=True,
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-    ) as cli:
+    with args.out.open("x") as f, client(args.binary, "search", args.snapshot, *opts) as search:
         for r in range(args.rounds):
             stats, counts = [], Counter()
             for lang, key, request in requests(args.kind):
                 request["limit"] = cap
                 request["ranking"] = "learned" if args.model else "early"
-                print(encode(request), file=cli.stdin, flush=True)
-                result = json.loads(cli.stdout.readline())
+                result = search(request)
                 hits = result["hits"]
                 fingerprint = digest(hits)
                 check(seen.setdefault((lang, key), fingerprint) == fingerprint, "unstable hits")
@@ -64,8 +59,6 @@ def run(args):
             measures = {k: [percentile([s[k] for s in stats], p) for p in (.5, .95)]
                         for k in ("total_ms", "lookup_ms", "scoring_ms", "forward_ms")}
             report.append(dict(n=len(stats), **counts, **measures))
-        cli.stdin.close()
-        check(cli.wait() == 0, "CLI failed")
     print(json.dumps(dict(kind=args.kind, cap=cap, rounds=report, hashes=digest(*seen.values())), indent=2))
 
 

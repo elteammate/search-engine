@@ -220,9 +220,11 @@ Use one persistent Rust process per stream. The commands below use sequential
 streams and a single CPU thread per fit. The limits are per process. They
 include the virtual address space, so monitor actual memory and available
 disk as well. Each retrieval run writes a plan with input hashes, the
-schema and budget, then publishes batches of 100 by rename. Rerun the
-same command to resume, with the same binaries and model. It checks existing
-batch IDs and refuses a changed plan. A pending partial batch is replaced.
+schema and budget, then publishes batches of 100 via same-directory hard
+links. Rerun the same command to resume with the same binaries and model.
+It checks existing batch IDs and refuses a changed plan. Only complete
+batches get final names. Old temporary files are ignored. Choose a fresh
+filename for each timing replay.
 
 ```bash
 FREEZE="$T/freeze.json"

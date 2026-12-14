@@ -1,4 +1,5 @@
 """Streaming, read-only metadata and sampled forward access to published v2 data."""
+from contextlib import contextmanager
 from hashlib import sha256
 import json
 import struct
@@ -48,20 +49,40 @@ def pages(snapshot, sampled=False):
     check(count == p["documents"], "incomplete coverage")
 
 
+@contextmanager
+def client(*command):
+    """One persistent search or pool process. Both commands flush each reply."""
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                          text=True, encoding="utf8") as child:
+        def query(payload):
+            print(encode(payload), file=child.stdin, flush=True)
+            line = child.stdout.readline()
+            check(line, f"{command[1]} closed before replying")
+            return json.loads(line)
+
+        yield query
+        child.stdin.close()
+        check(not child.stdout.readline() and child.wait() == 0, f"{command[1]} failed")
+
+
+def batch(command, rows):
+    """The other commands buffer output. Spool input so neither pipe can fill."""
+    with tempfile.TemporaryFile(mode="w+", encoding="utf8") as request:
+        for row in rows:
+            print(encode(row), file=request)
+        request.seek(0)
+        with subprocess.Popen(command, stdin=request, stdout=subprocess.PIPE) as child:
+            yield from map(json.loads, child.stdout)
+            check(child.wait() == 0, f"{command[1]} failed")
+
+
 def documents(binary, snapshot, ids):
     """The Rust CLI checks identity, title, revision day and source binding."""
     ids = sorted(set(ids))
     check(0 < len(ids) <= 100_000, "forward audit expects 1..100000 documents")
-    with tempfile.TemporaryFile(mode="w+") as request:
-        for doc in ids:
-            print(doc, file=request)
-        request.seek(0)
-        with subprocess.Popen([binary, "documents", snapshot], stdin=request, stdout=subprocess.PIPE) as child:
-            for doc in ids:
-                rec = json.loads(child.stdout.readline())
-                check(rec["id"] == doc, "forward record order mismatch")
-                yield rec
-            check(not child.stdout.readline() and child.wait() == 0, "article documents failed")
+    for doc, rec in zip(ids, batch([binary, "documents", snapshot], ids), strict=True):
+        check(rec["id"] == doc, "forward record order mismatch")
+        yield rec
 
 
 def read_rows(path):
@@ -71,8 +92,8 @@ def read_rows(path):
 
 
 def write_rows(path, rows):
-    temp = path.with_suffix(".pending")
-    with temp.open("w") as f:
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, encoding="utf8") as f:
         for row in rows:
             print(encode(row), file=f)
-    temp.replace(path)
+        f.flush()
+        path.hardlink_to(f.name)

@@ -4,8 +4,9 @@ from hashlib import sha256
 import json
 import math
 from pathlib import Path
-import subprocess
 import time
+
+from collection import client
 
 
 def digest(*parts):
@@ -83,10 +84,8 @@ def main():
             parser.error("the audit pool requires OR admission")
     start = time.monotonic()
     pool = args.ranking == "pool"
-    with args.output.open("w") as out, subprocess.Popen(
-        [args.binary, "pool" if pool else "search", args.snapshot, *args.extra], stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE, text=True, encoding="utf8",
-    ) as cli:
+    action = "pool" if pool else "search"
+    with args.output.open("x") as out, client(args.binary, action, args.snapshot, *args.extra) as query:
         for repeat in range(args.rounds):
             rows = []
             for r in topics:
@@ -95,8 +94,7 @@ def main():
                     payload["quorum"] = args.quorum
                 if pool:
                     payload = {"request": dict(query=r["query"], limit=args.limit)}
-                print(json.dumps(payload), file=cli.stdin, flush=True)
-                res = json.loads(cli.stdout.readline())
+                res = query(payload)
                 fingerprint = (digest(res["candidates"], res["query_features"]) if pool
                                else digest(*[(h["id"], h["score"]) for h in res["hits"]]))
                 stats = dict(res["stats"], lang=r["lang"], qid=r["qid"], repeat=repeat,
@@ -104,9 +102,6 @@ def main():
                 rows.append(stats)
                 print(json.dumps(stats), file=out, flush=True)
             report["rounds"].append(summarize(rows))
-        cli.stdin.close()
-        if cli.wait():
-            raise RuntimeError("article search failed")
     report["wall_s_incl_open"] = round(time.monotonic() - start, 4)
     print(json.dumps(report, indent=2))
 

@@ -2,13 +2,12 @@
 import argparse
 import json
 from pathlib import Path
-import subprocess
 from tempfile import TemporaryDirectory
 
 import catboost as cb
 import numpy as np
 
-from collection import check, encode
+from collection import batch, check, encode
 from experiment import Pools
 from fit import ABLATIONS, export, save, variants
 from retrieve import checksum, model_files
@@ -55,32 +54,26 @@ def verify(binary, panels, output, work, model, snapshot=None, reference=None):
     expected = val.predict(trees)
     gate = quorum.predict(val.q, thread_count=1)
     max_error, gate_error, checked = 0., 0., 0
-    for lo in range(0, len(val.tasks), 64):
-        indices = range(lo, min(lo+64, len(val.tasks)))
-        payload = [dict(query_features=val.q[i].tolist(),
-                        candidates=val.x[i, val.valid[i]].tolist()) for i in indices]
-        result = subprocess.run([binary, "predict", model], input="".join(encode(r)+"\n" for r in payload),
-                                text=True, stdout=subprocess.PIPE, check=True)
-        for i, line in zip(indices, result.stdout.splitlines(), strict=True):
-            p = json.loads(line)
-            valid = val.valid[i]
-            delta = np.abs(np.asarray(p["margins"]) - expected[i, valid])
-            if len(delta):
-                max_error = max(max_error, float(delta.max()))
-            gate_error = max(gate_error, float(abs(p["gate"] - gate[i])))
-            checked += int(valid.sum())
+    indices = range(len(val.tasks))
+    payload = (dict(query_features=val.q[i].tolist(),
+                    candidates=val.x[i, val.valid[i]].tolist()) for i in indices)
+    for i, p in zip(indices, batch([binary, "predict", model], payload), strict=True):
+        valid = val.valid[i]
+        delta = np.abs(np.asarray(p["margins"]) - expected[i, valid])
+        if len(delta):
+            max_error = max(max_error, float(delta.max()))
+        gate_error = max(gate_error, float(abs(p["gate"] - gate[i])))
+        checked += int(valid.sum())
     check(checked and max_error < 1e-9 and gate_error < 1e-9, "numeric prediction mismatch")
     info = dict(queries=len(val.tasks), articles=checked, max_margin_error=max_error,
                 max_quorum_error=gate_error)
     if snapshot:
         subset = val.tasks[:48]
         payload = [dict(query=t["query"], ranking="learned", limit=cfg["candidate_budget"]) for t in subset]
-        outcome = subprocess.run([binary, "search", snapshot, "--model", model],
-                                 input="".join(encode(r)+"\n" for r in payload),
-                                 text=True, stdout=subprocess.PIPE, check=True)
+        outcome = batch([binary, "search", snapshot, "--model", model], payload)
         order = val.orders(expected, cfg["lexical_weight"], cfg["model_weight"])
-        for i, line in zip(range(len(subset)), outcome.stdout.splitlines(), strict=True):
-            ids = [h["id"] for h in json.loads(line)["hits"]]
+        for i, result in zip(range(len(subset)), outcome, strict=True):
+            ids = [h["id"] for h in result["hits"]]
             check(ids == [doc for doc in val.ids[i, order[i]] if doc], "online and offline orders differ")
         info["online_top50_orders"] = len(subset)
     if reference:
