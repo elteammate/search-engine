@@ -152,7 +152,7 @@ pub(super) fn publish(path: &Path, obj: &impl Serialize) -> io::Result<()> {
     serde_json::to_writer_pretty(&mut writer, obj).map_err(io::Error::other)?;
     writer.write_all(b"\n")?;
     finish(writer)?;
-    crate::corpus::publish_new(&partial, path)
+    crate::publication::publish(&partial, path)
 }
 
 // An uncheckpointed file may belong to an interrupted process. Refuse to

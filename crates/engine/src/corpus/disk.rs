@@ -259,6 +259,7 @@ async fn merge(
 /// A manifest is published only after all files finish. Failed directories are
 /// never opened as indexes. The destination must be new.
 pub async fn build(source: &Path, directory: &Path) -> io::Result<()> {
+    let directory = &crate::publication::destination(directory)?;
     fs::create_dir(directory)?;
     let mut docs = DocumentWriter::create(directory)?;
     let mut wiki = "unknown";
@@ -341,6 +342,7 @@ struct MergePlan {
 /// store. The caller supplies sorted runs from the same build. Recovery
 /// leaves these inputs intact, including on error.
 pub async fn resume(directory: &Path, plan: &Path) -> io::Result<()> {
+    let directory = &crate::publication::destination(directory)?;
     let plan: MergePlan = serde_json::from_reader(File::open(plan)?).map_err(io::Error::other)?;
     if plan.analyzer != crate::tokenizer::ANALYZER_ID
         || plan.documents == 0
@@ -418,7 +420,7 @@ async fn finish_index(
     };
     serde_json::to_writer_pretty(&mut output, &manifest)?;
     output.sync_all()?;
-    super::publish_new(
+    crate::publication::publish(
         &directory.join("manifest.json.part"),
         &directory.join("manifest.json"),
     )?;

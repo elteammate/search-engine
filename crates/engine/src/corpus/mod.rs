@@ -39,21 +39,11 @@ use crate::{
 };
 use std::{
     collections::HashMap,
-    fs::{self, File},
+    fs::File,
     io::{self, BufReader},
     path::Path,
     sync::Arc,
 };
-
-/// Publish a synced marker in the same directory as its temporary name.
-/// No existing name, including a dangling link, can be replaced.
-pub(crate) fn publish_new(partial: &Path, path: &Path) -> io::Result<()> {
-    let dir = File::open(path.parent().unwrap_or(Path::new(".")))?;
-    dir.sync_all()?;
-    fs::hard_link(partial, path)?;
-    fs::remove_file(partial)?;
-    dir.sync_all()
-}
 
 /// Counts describe the whole snapshot, even for queries resolving a single term.
 #[derive(Clone)]

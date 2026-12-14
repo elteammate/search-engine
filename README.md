@@ -197,7 +197,12 @@ cargo run --release -p web-ui -- --build-index /hdd/search-engine/enwiki-200k/do
 SEARCH_ADDR=127.0.0.1:3017 cargo run --release -p web-ui -- /hdd/search-engine/enwiki-200k/index-unicode-v1
 ```
 
-The destination must be new. The builder streams JSONL or JSONL compressed
+Use new destinations outside published trees. The Rust builders reserve
+directories with a `manifest.json` for reading, including through symlinks.
+Keep block files, passage indexes and nested experiments in a separate
+working directory. Use a private directory with no concurrent renames.
+
+The builder streams JSONL or JSONL compressed
 with zstd (`.zst`), spills posting runs at
 250,000 token/document pairs, then performs merges with fan-in limited to 64.
 Merge inputs use 1 MiB buffers to reduce seeks on HDD storage such as `/hdd/`.

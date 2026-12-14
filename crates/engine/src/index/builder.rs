@@ -42,7 +42,7 @@ impl DiskIndexWriter {
         let file = OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(path)
+            .open(crate::publication::destination(path.as_ref())?)
             .await?;
         file.write_all_at(vec![0; BLOCK_SIZE], 0).await.0?;
         Ok(Self {

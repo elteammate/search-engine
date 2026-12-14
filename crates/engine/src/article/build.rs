@@ -408,18 +408,7 @@ impl Drop for BuildGuard {
 }
 
 fn prepare(source: &Source, root: &Path) -> io::Result<(PathBuf, BuildGuard)> {
-    let path = if root.try_exists()? {
-        root.canonicalize()?
-    } else {
-        let parent = root
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        parent.canonicalize()?.join(
-            root.file_name()
-                .ok_or_else(|| invalid("invalid snapshot path"))?,
-        )
-    };
+    let path = crate::publication::destination(root)?;
     if path.starts_with(&source.path) || source.path.starts_with(&path) {
         return Err(invalid("snapshot must be separate from the original index"));
     }

@@ -277,6 +277,29 @@ fn invalid_inputs_fail_without_publishing_a_manifest() {
 }
 
 #[test]
+fn published_indexes_are_not_build_workspaces() {
+    use engine::{Document, index::builder::DiskIndexWriter, ranking::RankIndex};
+
+    let root = Fixture::new("isolation");
+    let input = root.0.join("doc.jsonl");
+    let doc = r#"{"id":1,"title":"Earth","text":"world","url":""}"#;
+    fs::write(&input, doc).unwrap();
+    let index = root.0.join("v5");
+    let alias = root.0.join("alias");
+    on_runtime(async {
+        build_index(&input, &index).await.unwrap();
+        std::os::unix::fs::symlink(&index, &alias).unwrap();
+        let target = alias.join("unrelated");
+        assert!(build_index(&input, &target).await.is_err());
+        assert!(DiskIndexWriter::create(&target).await.is_err());
+        let passage = serde_json::from_str::<Document>(doc).unwrap();
+        let rank = RankIndex::build(vec![passage]).unwrap();
+        assert!(rank.write_new(&target).is_err());
+        assert!(!target.exists());
+    });
+}
+
+#[test]
 fn recovery_checks_inputs_and_preserves_the_saved_runs() {
     use engine::corpus::resume_index;
     let root = Fixture::new("resume");

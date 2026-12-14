@@ -289,13 +289,14 @@ impl ArticleIndex {
     /// Create a new local, checksummed directory. No writes to the snapshot.
     /// Readers reject an interrupted file. Retry with a fresh destination.
     pub fn build_blocks(&self, path: &Path) -> io::Result<BlockInfo> {
+        let path = crate::publication::destination(path)?;
         let h = Header::frequent(self)?;
         h.info(0)?;
         let json = serde_json::to_vec(&h)?;
         if json.len() > MAX_HEADER {
             return Err(invalid("too many block entries"));
         }
-        let f = File::options().write(true).create_new(true).open(path)?;
+        let f = File::create_new(path)?;
         let mut encoder = zstd::Encoder::new(f, 1)?;
         encoder.include_checksum(true)?;
         let mut out = BufWriter::with_capacity(MIB as usize, encoder);

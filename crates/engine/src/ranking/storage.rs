@@ -280,7 +280,7 @@ impl RankIndex {
 
     /// A new file only. Partial frames cannot be opened as complete snapshots.
     pub fn write_new(&self, path: impl AsRef<Path>) -> io::Result<()> {
-        let mut out = File::create_new(path)?;
+        let mut out = File::create_new(crate::publication::destination(path.as_ref())?)?;
         out.write_all(MAGIC)?;
         let mut out = zstd::stream::Encoder::new(out, 3)?;
         out.include_checksum(true)?;

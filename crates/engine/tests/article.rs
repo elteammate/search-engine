@@ -728,6 +728,14 @@ fn block_directory_is_optional_checksummed_and_bound_to_the_open_segments() {
     let mut index = ArticleIndex::open(&dest).unwrap();
     let request = query(json!({"query":"ici là"}));
     let expected = index.search(&request).unwrap().hits;
+    let alias = root.0.join("alias");
+    std::os::unix::fs::symlink(dest.join("segments"), &alias).unwrap();
+    for dir in [&original, &dest, &alias] {
+        let output = dir.join("new");
+        assert!(index.build_blocks(&output).is_err());
+        assert!(build(&original, &output, &options()).is_err());
+        assert!(!output.exists());
+    }
     let info = index.build_blocks(&path).unwrap();
     assert_eq!(info.terms, 2);
     assert_eq!(info.postings, 131 + 67);
