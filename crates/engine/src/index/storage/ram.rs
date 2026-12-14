@@ -1,83 +1,46 @@
-use std::{marker::PhantomData, sync::Arc};
+use std::sync::Arc;
 
 use crate::{
     core::DocId,
-    index::{
-        block::{AdvanceDoc, AdvanceResult, PostingBlock, PostingBlockHandle, PostingBlockIter},
-        storage::StoredDoc,
-    },
+    index::block::{AdvanceDoc, AdvanceResult, PostingBlock, PostingBlockHandle, PostingBlockIter},
 };
 
-pub struct UncompressedSliceIter<T, Storage> {
+pub struct UncompressedSliceIter<Storage> {
     ids: Storage,
-    _doc: PhantomData<fn() -> T>,
     offset: usize,
 }
 
-impl<T, Storage> UncompressedSliceIter<T, Storage> {
+impl<Storage> UncompressedSliceIter<Storage> {
     pub(crate) fn new(ids: Storage) -> Self {
-        Self {
-            ids,
-            _doc: PhantomData,
-            offset: 0,
-        }
+        Self { ids, offset: 0 }
     }
 }
 
-impl<T: StoredDoc, Storage: AsRef<[T]>> PostingBlockIter for UncompressedSliceIter<T, Storage> {
-    type D = T::D;
+impl<Storage: AsRef<[DocId]>> PostingBlockIter for UncompressedSliceIter<Storage> {
+    type D = DocId;
 
     fn document_offset(&self) -> u64 {
         self.offset as u64
     }
 
     fn peek(&mut self) -> Option<Self::D> {
-        self.ids.as_ref().get(self.offset).map(|d| d.into_step())
+        self.ids.as_ref().get(self.offset).copied()
     }
 
     fn next(&mut self) -> Option<Self::D> {
         let id = self.ids.as_ref().get(self.offset)?;
         self.offset += 1;
-        Some(id.into_step())
+        Some(*id)
     }
 
     fn next_n(&mut self, out: &mut [Option<Self::D>]) -> usize {
         let docs = &self.ids.as_ref()[self.offset..];
         let n = docs.len().min(out.len());
         for (slot, doc) in out[..n].iter_mut().zip(&docs[..n]) {
-            *slot = Some(doc.into_step());
+            *slot = Some(*doc);
         }
         self.offset += n;
         n
-    }
-
-    fn advance_batch_in_block(
-        &mut self,
-        targets: &[DocId],
-        out: &mut [Option<AdvanceDoc<Self::D>>],
-    ) -> usize {
-        let ids = self.ids.as_ref();
-        let mut offset = self.offset;
-        let mut written = 0;
-        for (&target, slot) in targets.iter().zip(out.iter_mut()) {
-            let tail = &ids[offset..];
-            let mut hi = 1usize;
-            while hi < tail.len() && tail[hi - 1].doc() < target {
-                hi = hi.saturating_mul(2).min(tail.len());
-            }
-            offset += tail[..hi.min(tail.len())].partition_point(|id| id.doc() < target);
-            let Some(doc) = ids.get(offset) else {
-                break;
-            };
-            *slot = Some(if doc.doc() == target {
-                AdvanceDoc::Found(doc.into_step())
-            } else {
-                AdvanceDoc::NotFound(doc.doc())
-            });
-            written += 1;
-        }
-        self.offset = offset;
-        written
     }
 
     fn advance(&mut self, target: DocId) -> AdvanceResult<Self::D> {
@@ -85,14 +48,14 @@ impl<T: StoredDoc, Storage: AsRef<[T]>> PostingBlockIter for UncompressedSliceIt
         // Most operator seeks are at the current ID or only a few IDs ahead.
         // Galloping bounds the search by the distance skipped, not list length.
         let mut hi = 1usize;
-        while hi < tail.len() && tail[hi - 1].doc() < target {
+        while hi < tail.len() && tail[hi - 1] < target {
             hi = hi.saturating_mul(2).min(tail.len());
         }
-        let skipped = tail[..hi.min(tail.len())].partition_point(|id| id.doc() < target);
+        let skipped = tail[..hi.min(tail.len())].partition_point(|id| *id < target);
         self.offset += skipped;
         let result = match self.ids.as_ref().get(self.offset) {
-            Some(doc) if doc.doc() == target => AdvanceDoc::Found(doc.into_step()),
-            Some(doc) => AdvanceDoc::NotFound(doc.doc()),
+            Some(doc) if *doc == target => AdvanceDoc::Found(*doc),
+            Some(doc) => AdvanceDoc::NotFound(*doc),
             None => AdvanceDoc::End,
         };
         AdvanceResult {
@@ -106,50 +69,35 @@ impl<T: StoredDoc, Storage: AsRef<[T]>> PostingBlockIter for UncompressedSliceIt
     }
 }
 
-impl<T: StoredDoc> PostingBlock for [T] {
-    type D = T::D;
-    type Iterator<'a>
-        = UncompressedSliceIter<T, &'a [T]>
-    where
-        Self: 'a;
+impl PostingBlock for [DocId] {
+    type D = DocId;
+    type Iterator<'a> = UncompressedSliceIter<&'a [DocId]>;
 
     fn iter(&self) -> Self::Iterator<'_> {
-        return UncompressedSliceIter {
-            ids: self,
-            _doc: PhantomData,
-            offset: 0,
-        };
+        UncompressedSliceIter::new(self)
     }
 
     fn len(&self) -> u64 {
-        (self as &[_]).len() as u64
+        self.len() as u64
     }
 }
 
 // The cursor owns these handles, keeping loaded storage alive until dropped.
-impl<T: StoredDoc> PostingBlockHandle for Arc<[T]> {
-    type D = T::D;
-    type Iterator = UncompressedSliceIter<T, Self>;
+impl PostingBlockHandle for Arc<[DocId]> {
+    type D = DocId;
+    type Iterator = UncompressedSliceIter<Self>;
 
     fn into_iter(self) -> Self::Iterator {
-        UncompressedSliceIter {
-            ids: self,
-            offset: 0,
-            _doc: PhantomData,
-        }
+        UncompressedSliceIter::new(self)
     }
 }
 
-impl<T: StoredDoc> PostingBlockHandle for Vec<T> {
-    type D = T::D;
-    type Iterator = UncompressedSliceIter<T, Self>;
+impl PostingBlockHandle for Vec<DocId> {
+    type D = DocId;
+    type Iterator = UncompressedSliceIter<Self>;
 
     fn into_iter(self) -> Self::Iterator {
-        UncompressedSliceIter {
-            ids: self,
-            offset: 0,
-            _doc: PhantomData,
-        }
+        UncompressedSliceIter::new(self)
     }
 }
 

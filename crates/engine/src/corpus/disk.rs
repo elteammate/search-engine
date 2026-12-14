@@ -453,8 +453,8 @@ mod tests {
                 loader::open_into(root.join("index-1.bin"), &mut index)
                     .await
                     .unwrap();
-                assert_eq!(index.get("a").unwrap().metadata().num_docs, 1);
-                assert_eq!(index.get("b").unwrap().metadata().num_docs, 65);
+                assert_eq!(index.get("a").unwrap().num_docs(), 1);
+                assert_eq!(index.get("b").unwrap().num_docs(), 65);
             });
         fs::remove_dir_all(root).unwrap();
     }

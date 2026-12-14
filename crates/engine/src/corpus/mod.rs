@@ -31,13 +31,7 @@ pub use run::{QueryError, QueryRequest, QueryResult, QueryStage, QueryTimings};
 use crate::{
     Index, Term,
     core::DocId,
-    index::{
-        block::PostingBlockHandle,
-        cursor::{BlockCursor, Cursor},
-        dyn_source::DynPostingSource,
-        ii::{InvertedIndex, PostingList, PostingSource},
-        loader::BoundShard,
-    },
+    index::{ii::InvertedIndex, loader::BoundShard},
     query::{
         Node, QueryDag,
         complement::{PreparedComplements, SnapshotId},
@@ -49,7 +43,6 @@ use std::{
     fs::File,
     io::{self, BufReader},
     path::Path,
-    pin::Pin,
     sync::Arc,
 };
 
@@ -138,25 +131,8 @@ impl Corpus {
     }
 }
 
-struct MemoryList(Arc<[DocId]>);
-
-impl DynPostingSource for MemoryList {
-    type D = DocId;
-    fn cursor(&self) -> Pin<Box<dyn Cursor<D = DocId> + '_>> {
-        Box::pin(BlockCursor::new(PostingBlockHandle::into_iter(
-            self.0.clone(),
-        )))
-    }
-    fn num_docs(&self) -> u64 {
-        self.0.len() as u64
-    }
-    fn num_blocks(&self) -> u64 {
-        u64::from(!self.0.is_empty())
-    }
-}
-
 enum FieldIndex {
-    Memory(InvertedIndex<'static, Term>),
+    Memory(InvertedIndex<'static>),
     Disk(Vec<BoundShard>),
 }
 
@@ -165,30 +141,23 @@ impl FieldIndex {
         let mut index = InvertedIndex::default();
         for (term, mut ids) in postings {
             ids.sort_unstable();
-            index.insert(PostingList::new(
-                term,
-                PostingSource::DocId(Box::new(MemoryList(ids.into()))),
-            ));
+            index.insert(term, Box::new(ids.into_boxed_slice()));
         }
         Self::Memory(index)
     }
 
     // Only bind postings mentioned in the DAG. RAM fields already have an index.
-    fn resolve(
-        &self,
-        query: &QueryDag,
-        field_name: &str,
-    ) -> io::Result<InvertedIndex<'static, Term>> {
+    fn resolve(&self, query: &QueryDag, field_name: &str) -> io::Result<InvertedIndex<'static>> {
         let mut index = InvertedIndex::default();
         if let Self::Disk(shards) = self {
             for node in query.nodes() {
                 if let Node::Load { field, term, .. } = node {
-                    if field.as_str() != field_name || index.get(term.as_str()).is_some() {
+                    if field.as_str() != field_name || index.contains_key(term) {
                         continue;
                     }
                     for shard in shards {
                         if let Some(posting) = shard.get(term)?
-                            && index.insert(posting).is_some()
+                            && index.insert(term.clone(), posting).is_some()
                         {
                             return Err(io::Error::other("duplicate term across shards"));
                         }
@@ -199,10 +168,7 @@ impl FieldIndex {
         Ok(index)
     }
 
-    fn index<'a>(
-        &'a self,
-        resolved: &'a InvertedIndex<'static, Term>,
-    ) -> &'a InvertedIndex<'static, Term> {
+    fn index<'a>(&'a self, resolved: &'a InvertedIndex<'static>) -> &'a InvertedIndex<'static> {
         match self {
             Self::Memory(index) => index,
             Self::Disk(_) => resolved,

@@ -5,7 +5,7 @@ use crate::core::DocId;
 use crate::index::format::*;
 use crate::index::storage::{compressed::CompressedSource, s_tree::STree};
 use crate::index::{
-    ii::{InvertedIndex, PostingList, PostingSource as TypedSource},
+    ii::{InvertedIndex, PostingList},
     storage::seq_docids::{IndexedSeqDocIdsSource, SeqDocIdsSource},
 };
 use fst::Streamer;
@@ -19,7 +19,7 @@ fn invalid(message: &str) -> io::Error {
 /// Open the whole index and load all directory entries once. Lists retain shared
 /// ownership of the Monoio file; constructing individual iterators does no I/O.
 /// Individual iterators use positional reads and independent block positions.
-pub async fn open(path: impl AsRef<Path>) -> io::Result<InvertedIndex<'static, Term>> {
+pub async fn open(path: impl AsRef<Path>) -> io::Result<InvertedIndex<'static>> {
     let mut index = InvertedIndex::default();
     open_into(path, &mut index).await?;
     Ok(index)
@@ -68,48 +68,45 @@ impl SharedShard {
 }
 impl BoundShard {
     /// Bind a posting for a plan without cloning its skip array.
-    pub fn get(&self, key: &str) -> io::Result<Option<PostingList<'static, Term>>> {
+    pub fn get(&self, key: &str) -> io::Result<Option<Box<PostingList<'static>>>> {
         let Some(slot) = self.shared.terms.get(key) else {
             return Ok(None);
         };
         let entry = &self.shared.entries[slot as usize];
-        let source = if entry.codec == RAW_U32_CODEC {
+        let source: Box<PostingList> = if entry.codec == RAW_U32_CODEC {
             let raw = SeqDocIdsSource::new(self.file.clone(), entry.offset, entry.docs)?;
             match &entry.maxima {
-                Some(maxima) => TypedSource::DocId(Box::new(IndexedSeqDocIdsSource::new_shared(
-                    raw,
-                    maxima.clone(),
-                )?)),
-                None => TypedSource::DocId(Box::new(raw)),
+                Some(maxima) => Box::new(IndexedSeqDocIdsSource::new_shared(raw, maxima.clone())?),
+                None => Box::new(raw),
             }
         } else {
-            TypedSource::DocId(Box::new(CompressedSource::new(
+            Box::new(CompressedSource::new(
                 self.file.clone(),
                 entry.offset,
                 entry.docs,
                 entry.blocks,
                 entry.codec == SHORT_U32_CODEC,
                 entry.maxima.clone(),
-            )))
+            ))
         };
-        Ok(Some(PostingList::new(Term::new(key), source)))
+        Ok(Some(source))
     }
 }
 
 /// Compatibility path for a single-runtime index; uses the same validated loader.
 pub async fn open_into(
     path: impl AsRef<Path>,
-    index: &mut InvertedIndex<'static, Term>,
+    index: &mut InvertedIndex<'static>,
 ) -> io::Result<()> {
     let shared = open_shared(path).await?;
     let bound = shared.bind()?;
     let mut stream = shared.terms.stream();
     while let Some((bytes, _)) = stream.next() {
         let key = std::str::from_utf8(bytes).map_err(|_| invalid("invalid UTF-8 key"))?;
-        if index.get(key).is_some() {
+        if index.contains_key(key) {
             return Err(invalid("duplicate posting key"));
         }
-        index.insert(bound.get(key)?.unwrap());
+        index.insert(Term::new(key), bound.get(key)?.unwrap());
     }
     Ok(())
 }

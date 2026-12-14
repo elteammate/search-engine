@@ -8,7 +8,7 @@ use engine::{
         block::{AdvanceDoc, PostingBlockHandle},
         cursor::{BlockCursor, Cursor},
         dyn_source::DynPostingSource,
-        ii::{InvertedIndex, PostingList, PostingSource},
+        ii::InvertedIndex,
         operators::AndStrategy,
     },
     query::{
@@ -138,18 +138,18 @@ fn index(
     stats: &Rc<Stats>,
     yielding: bool,
     failing: bool,
-) -> InvertedIndex<'static, engine::Term> {
+) -> InvertedIndex<'static> {
     let mut index = InvertedIndex::default();
     for (key, docs) in entries {
-        index.insert(PostingList::new(
+        index.insert(
             engine::Term::new(key),
-            PostingSource::DocId(Box::new(Source {
+            Box::new(Source {
                 docs: docs.to_vec(),
                 stats: stats.clone(),
                 yielding,
                 failing,
-            })),
-        ));
+            }),
+        );
     }
     index
 }
@@ -388,15 +388,15 @@ fn dag_expansion_is_bounded_before_execution() {
         let a = format!("a{i}");
         let b = format!("b{i}");
         for key in [&a, &b] {
-            index.insert(PostingList::new(
+            index.insert(
                 engine::Term::new(&key),
-                PostingSource::DocId(Box::new(Source {
+                Box::new(Source {
                     docs: vec![d(1)],
                     stats: stats.clone(),
                     yielding: false,
                     failing: false,
-                })),
-            ));
+                }),
+            );
         }
         let a = draft.load("content", a, PostingProperties::NONE).unwrap();
         let b = draft.load("content", b, PostingProperties::NONE).unwrap();
@@ -797,13 +797,13 @@ mod tracing_tests {
         let mut index = InvertedIndex::default();
         for ((field, term), (docs, replies)) in grouped {
             assert_eq!(field, "content");
-            index.insert(PostingList::new(
+            index.insert(
                 term.into(),
-                PostingSource::DocId(Box::new(ReplaySource {
+                Box::new(ReplaySource {
                     docs,
                     replies: RefCell::new(replies),
-                })),
-            ));
+                }),
+            );
         }
         let script = original
             .records
@@ -910,10 +910,7 @@ mod tracing_tests {
         }
         let trace = RecordingTracer::new();
         let mut index = InvertedIndex::default();
-        index.insert(PostingList::new(
-            "a".into(),
-            PostingSource::DocId(Box::new(BatchSource)),
-        ));
+        index.insert("a".into(), Box::new(BatchSource));
         let mut catalog = Catalog::new();
         catalog.insert("content", &index);
         let bound = plan(&evaluate(r#"load(CONTENT, "a", NONE)"#).unwrap(), &catalog).unwrap();
@@ -982,10 +979,7 @@ mod tracing_tests {
         }
         let saved = Rc::new(RefCell::new(None));
         let mut index = InvertedIndex::default();
-        index.insert(PostingList::new(
-            "a".into(),
-            PostingSource::DocId(Box::new(WaitingSource(saved.clone()))),
-        ));
+        index.insert("a".into(), Box::new(WaitingSource(saved.clone())));
         let mut catalog = Catalog::new();
         catalog.insert("content", &index);
         let bound = plan(&evaluate(r#"load(CONTENT, "a", NONE)"#).unwrap(), &catalog).unwrap();

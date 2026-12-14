@@ -5,15 +5,11 @@ use super::{
     DocumentField, Node, NodeId, PostingProperties, QueryDag,
     trace::{NodeSnapshot, OperationSnapshot, PlanSnapshot, PlannerEvent, TRACE_VERSION},
 };
-use crate::tracing::{NoopTracer, Tracer};
-use crate::{
-    core::DocId,
-    index::{
-        dyn_source::DynPostingSource,
-        ii::{InvertedIndex, PostingKind, PostingList, PostingSource},
-        operators::AndStrategy,
-    },
+use crate::index::{
+    ii::{InvertedIndex, PostingList},
+    operators::AndStrategy,
 };
+use crate::tracing::{NoopTracer, Tracer};
 use std::{collections::HashMap, fmt};
 
 /// Field namespaces backed by separate inverted indexes (and optionally files).
@@ -22,7 +18,7 @@ use std::{collections::HashMap, fmt};
 pub struct Catalog<'index> {
     pub(super) snapshot: super::complement::SnapshotId,
     pub(super) complements: Option<std::sync::Arc<super::complement::ComplementCache>>,
-    pub(super) fields: HashMap<DocumentField, &'index InvertedIndex<'index, crate::Term>>,
+    pub(super) fields: HashMap<DocumentField, &'index InvertedIndex<'index>>,
 }
 impl<'index> Catalog<'index> {
     pub fn new() -> Self {
@@ -31,7 +27,7 @@ impl<'index> Catalog<'index> {
     pub fn insert(
         &mut self,
         field: impl Into<DocumentField>,
-        index: &'index InvertedIndex<'index, crate::Term>,
+        index: &'index InvertedIndex<'index>,
     ) {
         if self.complements.take().is_some() {
             self.snapshot = super::complement::SnapshotId::new();
@@ -42,12 +38,12 @@ impl<'index> Catalog<'index> {
         &self,
         field: &DocumentField,
         term: &str,
-    ) -> Result<Option<&'index PostingList<'index, crate::Term>>, PlanError> {
+    ) -> Result<Option<&'index PostingList<'index>>, PlanError> {
         let index = self
             .fields
             .get(field)
             .ok_or_else(|| PlanError::UnknownField(field.clone()))?;
-        Ok(index.get(term))
+        Ok(index.get(term).map(Box::as_ref))
     }
 }
 
@@ -85,7 +81,7 @@ pub enum PlanOperation<'index> {
     Load {
         field: DocumentField,
         term: crate::Term,
-        source: &'index dyn DynPostingSource<D = DocId>,
+        source: &'index PostingList<'index>,
     },
     And {
         lhs: usize,
@@ -211,7 +207,7 @@ pub fn plan_traced<'index, T: Tracer>(
                         term: crate::Term::new("documents"),
                         source: &cache.live,
                     },
-                    estimated_docs: cache.live.0.len() as u64,
+                    estimated_docs: cache.live.len() as u64,
                     expanded_nodes: 1,
                 });
                 let (input, count) = match nodes[root].operation {
@@ -220,7 +216,7 @@ pub fn plan_traced<'index, T: Tracer>(
                 };
                 let filtered = nodes.len();
                 let left = nodes[input].estimated_docs;
-                let right = cache.live.0.len() as u64;
+                let right = cache.live.len() as u64;
                 let estimate = left.min(right);
                 let expanded = nodes[input].expanded_nodes.saturating_add(2);
                 nodes.push(PlanNode {
@@ -331,14 +327,13 @@ fn compile<'index, T: Tracer>(
                 field: field.as_str().into(),
                 term: term.clone(),
                 found: found.is_some(),
-                docs: found.map_or(0, |list| list.metadata().num_docs),
-                blocks: found.map_or(0, |list| list.metadata().num_blocks),
+                docs: found.map_or(0, |list| list.num_docs()),
+                blocks: found.map_or(0, |list| list.num_blocks()),
             });
             match found {
                 None => (PlanOperation::Empty, 0, 1),
                 Some(list) => {
-                    let PostingSource::DocId(source) = list.source(PostingKind::DocId).unwrap();
-                    let docs = list.metadata().num_docs;
+                    let docs = list.num_docs();
                     if docs == 0 {
                         (PlanOperation::Empty, 0, 1)
                     } else {
@@ -346,7 +341,7 @@ fn compile<'index, T: Tracer>(
                             PlanOperation::Load {
                                 field: field.clone(),
                                 term: term.clone(),
-                                source: source.as_ref(),
+                                source: list,
                             },
                             docs,
                             1,
@@ -483,17 +478,17 @@ fn compile<'index, T: Tracer>(
                             term: term.clone(),
                             source: inverse,
                         },
-                        estimated_docs: inverse.0.len() as u64,
+                        estimated_docs: inverse.len() as u64,
                         expanded_nodes: 1,
                     });
-                    let estimate = left.min(inverse.0.len() as u64);
+                    let estimate = left.min(inverse.len() as u64);
                     let expanded = nodes[lhs].expanded_nodes.saturating_add(2);
                     let physical = nodes.len();
                     nodes.push(PlanNode {
                         operation: PlanOperation::And {
                             lhs,
                             rhs: inverse_id,
-                            strategy: if left <= inverse.0.len() as u64 {
+                            strategy: if left <= inverse.len() as u64 {
                                 AndStrategy::LeftFirst
                             } else {
                                 AndStrategy::RightFirst

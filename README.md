@@ -223,8 +223,9 @@ separately from the key directory. The writer publishes the header last.
 See [the format](crates/engine/src/index/format.rs) and
 [the corpus builder](crates/engine/src/corpus/disk.rs).
 
-`engine::index::loader::open()` loads the directory into an `InvertedIndex`; posting metadata
-includes its key. Sources retain the file and load blocks lazily through the
+`engine::index::loader::open()` loads an `InvertedIndex` mapping each term
+to a source. Use `index.get(term)` and ask the source for `num_docs()` or
+`num_blocks()`. Sources retain the file and load blocks lazily through the
 existing dynamic cursor API. Asynchronous iterator and cursor operations return
 `io::Result`; in-memory block operations remain synchronous. Engine futures and
 cursors no longer require `Send`, so file-backed queries must stay on the

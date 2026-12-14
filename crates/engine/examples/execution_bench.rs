@@ -1,7 +1,7 @@
 //! Resident-posting benchmark: cargo run --release -p engine --example execution_bench
 //! Excludes parsing/planning, I/O, result materialization, and trace export.
 use engine::{
-    index::ii::{InvertedIndex, PostingList, PostingSource},
+    index::ii::InvertedIndex,
     query::{
         execute::execute_traced,
         language::evaluate,
@@ -69,10 +69,7 @@ fn main() {
         .collect();
     let mut index = InvertedIndex::default();
     for (key, docs) in [("a", a.as_slice()), ("b", b.as_slice())] {
-        index.insert(PostingList::new(
-            engine::Term::new(key),
-            PostingSource::DocId(Box::new(docs)),
-        ));
+        index.insert(engine::Term::new(key), Box::new(docs));
     }
     let mut catalog = Catalog::new();
     catalog.insert("content", &index);

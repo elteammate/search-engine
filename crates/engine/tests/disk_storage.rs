@@ -4,11 +4,7 @@ const fn d(value: u64) -> engine::core::DocId {
 }
 use engine::index::builder::DiskIndexWriter;
 use engine::index::format::{BLOCK_SIZE, DOCS_PER_BLOCK};
-use engine::index::{
-    block::AdvanceDoc,
-    cursor::CursorExt,
-    ii::{PostingKind, PostingSource},
-};
+use engine::index::{block::AdvanceDoc, cursor::CursorExt};
 use std::{
     io,
     path::PathBuf,
@@ -60,12 +56,10 @@ fn roundtrip_boundaries_metadata_and_independent_dyn_cursors() {
         assert!(index.get("missing").is_none());
         for n in [0u64, 1, 1023, 1024, 1025, 3073] {
             let key = n.to_string();
-            let metadata = index.get(key.as_str()).unwrap().metadata();
-            assert_eq!(metadata.key, key);
-            assert_eq!(metadata.num_docs, n);
-            assert_eq!(metadata.num_blocks, n.div_ceil(DOCS_PER_BLOCK as u64));
-            let PostingSource::DocId(source) =
-                index.source(key.as_str(), PostingKind::DocId).unwrap();
+            let (stored_key, source) = index.get_key_value(key.as_str()).unwrap();
+            assert_eq!(stored_key.as_str(), key);
+            assert_eq!(source.num_docs(), n);
+            assert_eq!(source.num_blocks(), n.div_ceil(DOCS_PER_BLOCK as u64));
             let mut cursor = source.cursor();
             let mut other = source.cursor();
             let mut actual = Vec::new();
@@ -84,7 +78,7 @@ fn roundtrip_boundaries_metadata_and_independent_dyn_cursors() {
                 AdvanceDoc::End
             ));
         }
-        let PostingSource::DocId(source) = index.source("café/数字", PostingKind::DocId).unwrap();
+        let source = &index["café/数字"];
         let mut cursor = source.cursor();
         assert_eq!(cursor.next().await.unwrap(), Some(d(1)));
         assert_eq!(cursor.next().await.unwrap(), Some(d(u32::MAX as u64)));
@@ -103,7 +97,7 @@ fn seeks_cross_blocks_and_batch_resumption_preserves_targets() {
             .unwrap();
         writer.finish().await.unwrap();
         let index = engine::index::loader::open(&path.0).await.unwrap();
-        let PostingSource::DocId(source) = index.source("term", PostingKind::DocId).unwrap();
+        let source = &index["term"];
         let mut cursor = source.cursor();
         let targets = [d(1023), d(1024), d(1), d(2400), d(9000), d(1)];
         let mut results = std::array::from_fn::<_, 6, _>(|_| None);
@@ -248,7 +242,7 @@ fn read_errors_propagate_through_dynamic_cursor_and_batches() {
             .unwrap()
             .set_len(BLOCK_SIZE as u64)
             .unwrap();
-        let PostingSource::DocId(source) = index.source("key", PostingKind::DocId).unwrap();
+        let source = &index["key"];
         let mut cursor = source.cursor();
         assert_eq!(
             cursor.next().await.unwrap_err().kind(),
@@ -290,7 +284,7 @@ fn separate_maxima_ram_skips_jump_over_unread_blocks() {
         corrupt.write_all(&u64::MAX.to_le_bytes()).unwrap();
         drop(corrupt);
         let loaded = engine::index::loader::open(&path.0).await.unwrap();
-        let PostingSource::DocId(source) = loaded.source("term", PostingKind::DocId).unwrap();
+        let source = &loaded["term"];
         let mut loaded_cursor = source.cursor();
         assert!(
             matches!(loaded_cursor.advance(d(n)).await.unwrap(), AdvanceDoc::Found(id) if id==d(n))
@@ -399,7 +393,7 @@ fn compressed_disk_layout_roundtrips_and_skips() {
             let long = DirectoryEntry::decode(&bytes[pos..pos + ENTRY_SIZE]).unwrap();
             assert_eq!(long.offset % BLOCK_SIZE as u64, 0);
             let index = engine::index::loader::open(&path.0).await.unwrap();
-            let PostingSource::DocId(source) = index.source("long", PostingKind::DocId).unwrap();
+            let source = &index["long"];
             let mut cursor = source.cursor();
             let mut actual = Vec::new();
             let mut out = [None; 257];

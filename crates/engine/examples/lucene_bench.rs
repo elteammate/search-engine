@@ -162,7 +162,7 @@ async fn bench(
             if let Some(terms) = wanted.get(name) {
                 for term in terms {
                     if let Some(posting) = bound.get(term)? {
-                        if index.insert(posting).is_some() {
+                        if index.insert(engine::Term::new(term), posting).is_some() {
                             return Err(io::Error::other("duplicate term across shards"));
                         }
                     }

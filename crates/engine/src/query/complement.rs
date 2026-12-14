@@ -5,17 +5,11 @@ use super::{DocumentField, budget::ExecutionOptions, plan::Catalog};
 use crate::{
     Term,
     core::DocId,
-    index::{
-        block::{AdvanceDoc, PostingBlockHandle},
-        cursor::{BlockCursor, Cursor, CursorExt},
-        dyn_source::DynPostingSource,
-        ii::PostingKind,
-    },
+    index::{block::AdvanceDoc, cursor::CursorExt},
 };
 use std::{
     collections::HashMap,
     io,
-    pin::Pin,
     sync::{
         Arc,
         atomic::{AtomicU64, Ordering},
@@ -45,21 +39,6 @@ pub struct ComplementReport {
     pub terms_skipped: usize,
     pub retained_bytes: usize,
     pub build_ms: f64,
-}
-pub(super) struct Docs(pub Box<[DocId]>);
-impl DynPostingSource for Docs {
-    type D = DocId;
-    fn num_docs(&self) -> u64 {
-        self.0.len() as u64
-    }
-    fn num_blocks(&self) -> u64 {
-        u64::from(!self.0.is_empty())
-    }
-    fn cursor(&self) -> Pin<Box<dyn Cursor<D = DocId> + '_>> {
-        Box::pin(BlockCursor::new(PostingBlockHandle::into_iter(
-            self.0.as_ref(),
-        )))
-    }
 }
 /// Identity of one immutable application index/live-document snapshot. Generate
 /// a new ID after any additions, deletions, field replacement, or index reload.
@@ -91,8 +70,8 @@ impl PreparedComplements {
     }
 }
 pub(super) struct ComplementCache {
-    pub live: Docs,
-    pub entries: HashMap<(DocumentField, Term), Docs>,
+    pub live: Box<[DocId]>,
+    pub entries: HashMap<(DocumentField, Term), Box<[DocId]>>,
     pub report: ComplementReport,
 }
 impl<'index> Catalog<'index> {
@@ -163,7 +142,7 @@ impl<'index> Catalog<'index> {
         work += live_docs.len() as u64;
         check(work)?;
         let mut cache = ComplementCache {
-            live: Docs(live_docs.into_boxed_slice()),
+            live: live_docs.into_boxed_slice(),
             entries: HashMap::new(),
             report: ComplementReport {
                 retained_bytes: bytes,
@@ -185,20 +164,18 @@ impl<'index> Catalog<'index> {
                 cache.report.terms_skipped += 1;
                 continue;
             };
-            if cache.live.0.is_empty()
-                || list.metadata().num_docs as f64 / (cache.live.0.len() as f64)
+            if cache.live.is_empty()
+                || list.num_docs() as f64 / (cache.live.len() as f64)
                     < options.min_document_frequency
             {
                 cache.report.terms_skipped += 1;
                 continue;
             }
-            let crate::index::ii::PostingSource::DocId(source) =
-                list.source(PostingKind::DocId).unwrap();
-            let mut cursor = source.cursor();
+            let mut cursor = list.cursor();
             let slots = (options.max_bytes - cache.report.retained_bytes) / size_of::<DocId>();
             let mut inverse = Vec::new();
             let mut overflow = false;
-            for targets in cache.live.0.chunks(256) {
+            for targets in cache.live.chunks(256) {
                 check(work)?;
                 let mut done = 0;
                 while done < targets.len() {
@@ -243,7 +220,7 @@ impl<'index> Catalog<'index> {
                 })
                 .await;
             }
-            let frequency = 1.0 - inverse.len() as f64 / cache.live.0.len() as f64;
+            let frequency = 1.0 - inverse.len() as f64 / cache.live.len() as f64;
             if overflow || frequency < options.min_document_frequency {
                 cache.report.terms_skipped += 1;
                 continue;
@@ -252,7 +229,7 @@ impl<'index> Catalog<'index> {
             cache.report.terms_built += 1;
             cache
                 .entries
-                .insert((field, term), Docs(inverse.into_boxed_slice()));
+                .insert((field, term), inverse.into_boxed_slice());
         }
         check(work)?;
         cache.report.build_ms = started.elapsed().as_secs_f64() * 1000.0;

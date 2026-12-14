@@ -7,7 +7,6 @@ const fn d(value: u64) -> engine::core::DocId {
 use engine::index::{
     builder::DiskIndexWriter,
     cursor::CursorExt,
-    ii::{PostingKind, PostingSource},
     loader::{self, SharedShard},
 };
 use std::sync::{Arc, Barrier};
@@ -51,8 +50,7 @@ fn immutable_directory_survives_runtime_and_path_replacement_with_independent_wo
                     .block_on(async {
                         let bound = shared.bind().unwrap();
                         assert!(bound.get("absent").unwrap().is_none());
-                        let list = bound.get("even").unwrap().unwrap();
-                        let PostingSource::DocId(source) = list.source(PostingKind::DocId).unwrap();
+                        let source = bound.get("even").unwrap().unwrap();
                         let mut a = source.cursor();
                         let mut b = source.cursor();
                         barrier.wait();
@@ -73,9 +71,7 @@ fn immutable_directory_survives_runtime_and_path_replacement_with_independent_wo
                             actual,
                             (0..2000u64).map(|n| d(n * 2 + 2)).collect::<Vec<_>>()
                         );
-                        let empty = bound.get("empty").unwrap().unwrap();
-                        let PostingSource::DocId(source) =
-                            empty.source(PostingKind::DocId).unwrap();
+                        let source = bound.get("empty").unwrap().unwrap();
                         assert_eq!(source.cursor().next().await.unwrap(), None);
                     });
             })
@@ -115,10 +111,9 @@ fn compact_dictionary_handles_unsorted_unicode_and_prefix_keys() {
             assert_eq!(shared.len(), keys.len());
             for (i, key) in keys.iter().enumerate() {
                 assert!(shared.contains_key(key));
-                assert!(index.get(*key).is_some());
-                let list = bound.get(key).unwrap().unwrap();
-                assert_eq!(list.metadata().key.as_str(), *key);
-                let PostingSource::DocId(source) = list.source(PostingKind::DocId).unwrap();
+                assert_eq!(index.get_key_value(*key).unwrap().0.as_str(), *key);
+                let source = bound.get(key).unwrap().unwrap();
+                assert_eq!(source.num_docs(), 1);
                 assert_eq!(source.cursor().next().await.unwrap(), Some(d(i as u64 + 1)));
             }
             for missing in ["alph", "alphabets", "é", "missing"] {

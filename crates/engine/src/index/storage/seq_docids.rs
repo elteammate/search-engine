@@ -187,7 +187,7 @@ impl Drop for SeqDocIdsBlock {
 }
 impl PostingBlockHandle for SeqDocIdsBlock {
     type D = DocId;
-    type Iterator = UncompressedSliceIter<DocId, Self>;
+    type Iterator = UncompressedSliceIter<Self>;
     fn into_iter(self) -> Self::Iterator {
         UncompressedSliceIter::new(self)
     }

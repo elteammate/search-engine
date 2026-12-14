@@ -1,7 +1,7 @@
 //! Allocation audit for the warmed resident execution path (not setup or I/O).
 use engine::core::DocId;
 use engine::{
-    index::ii::{InvertedIndex, PostingList, PostingSource},
+    index::ii::InvertedIndex,
     query::{
         execute::execute_traced,
         language::evaluate,
@@ -75,10 +75,7 @@ fn allocations<T: Tracer + 'static>(plan: &Plan<'_>, tracer: &T) -> usize {
 fn profile_adds_no_allocations_to_warmed_resident_batches() {
     let docs: Vec<DocId> = (1..100002).map(|id| DocId::new(id).unwrap()).collect();
     let mut index = InvertedIndex::default();
-    index.insert(PostingList::new(
-        "a".into(),
-        PostingSource::DocId(Box::new(docs.as_slice())),
-    ));
+    index.insert("a".into(), Box::new(docs.as_slice()));
     let mut catalog = Catalog::new();
     catalog.insert("content", &index);
     let query = evaluate("load(CONTENT,\"a\",NONE).limit(100000)").unwrap();

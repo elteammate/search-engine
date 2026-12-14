@@ -1,9 +1,6 @@
 //! cargo run -p engine --example disk_index -- /tmp/example-index.bin
 use engine::index::builder::DiskIndexWriter;
-use engine::index::{
-    cursor::CursorExt,
-    ii::{PostingKind, PostingSource},
-};
+use engine::index::cursor::CursorExt;
 
 fn main() -> std::io::Result<()> {
     let path = std::env::args()
@@ -27,7 +24,7 @@ fn main() -> std::io::Result<()> {
                 .await?;
             writer.finish().await?;
             let index = engine::index::loader::open(&path).await?;
-            let PostingSource::DocId(source) = index.source("rust", PostingKind::DocId).unwrap();
+            let source = &index["rust"];
             let mut cursor = source.cursor();
             let mut docs = [None; 16];
             loop {
