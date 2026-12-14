@@ -243,7 +243,12 @@ mod tests {
     async fn fixture(path: &std::path::Path) -> SeqDocIdsSource {
         let mut writer = DiskIndexWriter::create(path).await.unwrap();
         writer
-            .append("term", (1..=(DOCS_PER_BLOCK * 40 + 3) as u64).map(d))
+            .append(
+                "term",
+                (1..=(DOCS_PER_BLOCK * 40 + 3) as u64)
+                    .map(d)
+                    .collect::<Vec<_>>(),
+            )
             .await
             .unwrap();
         writer.finish().await.unwrap();

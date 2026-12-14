@@ -43,7 +43,10 @@ fn roundtrip_boundaries_metadata_and_independent_dyn_cursors() {
         let mut writer = DiskIndexWriter::create(&path.0).await.unwrap();
         for n in [0, 1, 1023, 1024, 1025, 3073] {
             writer
-                .append(n.to_string(), (0..n).map(|i| d(i * 2 + 2)))
+                .append(
+                    n.to_string(),
+                    (0..n).map(|i| d(i * 2 + 2)).collect::<Vec<_>>(),
+                )
                 .await
                 .unwrap();
         }
@@ -92,7 +95,7 @@ fn seeks_cross_blocks_and_batch_resumption_preserves_targets() {
     run(async {
         let mut writer = DiskIndexWriter::create(&path.0).await.unwrap();
         writer
-            .append("term", (0..1600).map(|i| d(i * 2 + 2)))
+            .append("term", (0..1600).map(|i| d(i * 2 + 2)).collect::<Vec<_>>())
             .await
             .unwrap();
         writer.finish().await.unwrap();
@@ -270,7 +273,10 @@ fn separate_maxima_ram_skips_jump_over_unread_blocks() {
     run(async {
         let n = 40 * DOCS_PER_BLOCK as u64 + 3;
         let mut writer = DiskIndexWriter::create(&path.0).await.unwrap();
-        writer.append("term", (1..=n).map(d)).await.unwrap();
+        writer
+            .append("term", (1..=n).map(d).collect::<Vec<_>>())
+            .await
+            .unwrap();
         writer.finish().await.unwrap();
         // Corrupt an intervening block, leaving its maximum intact. A seek
         // must jump over it without reading that block.
@@ -328,7 +334,10 @@ fn zero_is_rejected_in_skip_maxima_at_open() {
     let path = Temp::new();
     run(async {
         let mut writer = DiskIndexWriter::create(&path.0).await.unwrap();
-        writer.append("term", (1..=1025).map(d)).await.unwrap();
+        writer
+            .append("term", (1..=1025).map(d).collect::<Vec<_>>())
+            .await
+            .unwrap();
         writer.finish().await.unwrap();
     });
     let original = std::fs::read(&path.0).unwrap();
@@ -368,7 +377,7 @@ fn compressed_disk_layout_roundtrips_and_skips() {
                     d(value)
                 })
                 .collect();
-            writer.append("long", ids.iter().copied()).await.unwrap();
+            writer.append("long", &ids).await.unwrap();
             writer.append("tail", [d(8)]).await.unwrap();
             writer.finish().await.unwrap();
             let bytes = std::fs::read(&path.0).unwrap();

@@ -1,5 +1,3 @@
-use engine::core::DocId;
-
 const fn d(value: u64) -> engine::core::DocId {
     assert!(value <= u32::MAX as u64);
     engine::core::DocId::new(value as u32).unwrap()
@@ -24,13 +22,13 @@ fn immutable_directory_survives_runtime_and_path_replacement_with_independent_wo
         .block_on(async {
             let mut writer = DiskIndexWriter::create(&path).await.unwrap();
             writer
-                .append("even", (0..2000u64).map(|n| d(n * 2 + 2)))
+                .append(
+                    "even",
+                    (0..2000u64).map(|n| d(n * 2 + 2)).collect::<Vec<_>>(),
+                )
                 .await
                 .unwrap();
-            writer
-                .append("empty", std::iter::empty::<DocId>())
-                .await
-                .unwrap();
+            writer.append("empty", []).await.unwrap();
             writer.finish().await.unwrap();
             loader::open_shared(&path).await.unwrap()
         });

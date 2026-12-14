@@ -37,7 +37,10 @@ impl Drop for Temp {
 
 async fn source(path: &Path, docs: u64) -> SeqDocIdsSource {
     let mut writer = DiskIndexWriter::create(path).await.unwrap();
-    writer.append("term", (1..=docs).map(d)).await.unwrap();
+    writer
+        .append("term", (1..=docs).map(d).collect::<Vec<_>>())
+        .await
+        .unwrap();
     writer.finish().await.unwrap();
     // Exercise the concrete source before type erasure, using the fixture's
     // known directory entry. The public opener is covered by integration tests.

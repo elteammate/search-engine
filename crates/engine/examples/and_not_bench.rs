@@ -70,15 +70,13 @@ async fn run(root: &Path) -> io::Result<()> {
         ("rare", &rare),
         ("the", &negative),
     ] {
-        original.append(term, docs.iter().copied()).await?;
+        original.append(term, docs).await?;
     }
     original.finish().await?;
     let started = Instant::now();
     let mut inverse =
         DiskIndexWriter::create_compressed(root.join("complement.bin"), Codec::Learned).await?;
-    inverse
-        .append("withoutthe", complement.iter().copied())
-        .await?;
+    inverse.append("withoutthe", &complement).await?;
     inverse.finish().await?;
     let complement_write_us = started.elapsed().as_micros();
     let original = loader::open(root.join("postings.bin")).await?;

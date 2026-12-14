@@ -448,17 +448,17 @@ fn disk_query_runs_across_blocks_and_field_files() {
             let content_path = temp.0.join("content.bin");
             let mut title = DiskIndexWriter::create(&title_path).await.unwrap();
             title
-                .append("rust", (2..2002).step_by(2).map(d))
+                .append("rust", (2..2002).step_by(2).map(d).collect::<Vec<_>>())
                 .await
                 .unwrap();
             title.finish().await.unwrap();
             let mut content = DiskIndexWriter::create(&content_path).await.unwrap();
             content
-                .append("rust", (1..2000).step_by(2).map(d))
+                .append("rust", (1..2000).step_by(2).map(d).collect::<Vec<_>>())
                 .await
                 .unwrap();
             content
-                .append("search", (3..2003).step_by(3).map(d))
+                .append("search", (3..2003).step_by(3).map(d).collect::<Vec<_>>())
                 .await
                 .unwrap();
             content.finish().await.unwrap();

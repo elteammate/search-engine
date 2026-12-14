@@ -4,7 +4,7 @@ use crate::{
     core::DocId,
     index::{
         format::*,
-        storage::learned::{Block, Codec, MAX_PAGE_DOCS, SHORT_LIST},
+        storage::learned::{Block, Codec, MAX_PAGE_DOCS, SHORT_LIST, words},
     },
 };
 use monoio::fs::{File, OpenOptions};
@@ -90,10 +90,12 @@ impl DiskIndexWriter {
         let pad = (BLOCK_SIZE as u64 - self.offset % BLOCK_SIZE as u64) % BLOCK_SIZE as u64;
         self.write(vec![0; pad as usize]).await
     }
+    /// Append one materialized, strictly increasing list. The corpus merge
+    /// already groups IDs by term and reuses its buffer between calls.
     pub async fn append(
         &mut self,
         key: impl Into<Term>,
-        docs: impl IntoIterator<Item = DocId>,
+        docs: impl AsRef<[DocId]>,
     ) -> io::Result<()> {
         if self.poisoned {
             return Err(invalid("writer has an unfinished append"));
@@ -106,100 +108,50 @@ impl DiskIndexWriter {
             return Err(invalid("duplicate posting key"));
         }
         self.poisoned = true;
-        let mut input = docs.into_iter();
-        let mut previous = None;
-        let mut count = 0u64;
-        let mut next = || -> io::Result<Option<DocId>> {
-            let Some(id) = input.next() else {
-                return Ok(None);
-            };
-            if previous.is_some_and(|p| p >= id) {
-                return Err(invalid("document IDs must be strictly increasing"));
-            }
-            previous = Some(id);
-            count = count
-                .checked_add(1)
-                .ok_or_else(|| invalid("document count overflow"))?;
-            Ok(Some(id))
-        };
+        let ids = docs.as_ref();
+        if ids.windows(2).any(|pair| pair[0] >= pair[1]) {
+            return Err(invalid("document IDs must be strictly increasing"));
+        }
+        let mut maxima = Vec::new();
         let start;
         let codec;
-        let mut blocks = 0;
-        let mut maxima = Vec::new();
-        if let Some(selected) = self.codec {
-            let mut pending = Vec::new();
-            for _ in 0..=SHORT_LIST {
-                if let Some(id) = next()? {
-                    pending.push(id)
-                } else {
-                    break;
-                }
-            }
-            if pending.len() <= SHORT_LIST {
-                start = self.offset;
-                codec = SHORT_U32_CODEC;
-                blocks = u64::from(!pending.is_empty());
-                let mut bytes = Vec::with_capacity(pending.len() * 4);
-                for id in pending {
-                    bytes.extend_from_slice(&id.get().to_le_bytes()[..4]);
-                }
-                self.write(bytes).await?;
-            } else {
-                self.align().await?;
-                start = self.offset;
+        let blocks;
+        if self.codec.is_some() && ids.len() <= SHORT_LIST {
+            start = self.offset;
+            codec = SHORT_U32_CODEC;
+            blocks = u64::from(!ids.is_empty());
+            self.write(words(ids)).await?;
+        } else {
+            self.align().await?;
+            start = self.offset;
+            if let Some(selected) = self.codec {
                 codec = match selected {
                     Codec::Learned => LEARNED_CODEC,
                     Codec::Delta => DELTA_CODEC,
                 };
-                loop {
-                    while pending.len() < MAX_PAGE_DOCS {
-                        if let Some(id) = next()? {
-                            pending.push(id)
-                        } else {
-                            break;
-                        }
-                    }
-                    let mut used = 0;
-                    while used < pending.len() {
-                        let (page, n) = Block::build(&pending[used..], selected);
-                        used += n;
+                // Preserve the original v4 encoder's lookahead boundaries.
+                for chunk in ids.chunks(MAX_PAGE_DOCS) {
+                    for page in Block::pages(chunk, selected) {
                         maxima.push(page.max);
-                        blocks += 1;
                         self.check_maxima(maxima.len())?;
                         self.write(page.data).await?;
                     }
-                    if pending.len() < MAX_PAGE_DOCS {
-                        break;
-                    }
-                    pending.clear();
                 }
-            }
-        } else {
-            self.align().await?;
-            start = self.offset;
-            codec = RAW_U32_CODEC;
-            let mut page = vec![0; BLOCK_SIZE];
-            let mut used = 0;
-            while let Some(id) = next()? {
-                page[used * 4..used * 4 + 4].copy_from_slice(&id.get().to_le_bytes());
-                used += 1;
-                if used == DOCS_PER_BLOCK {
-                    maxima.push(id);
+            } else {
+                codec = RAW_U32_CODEC;
+                for chunk in ids.chunks(DOCS_PER_BLOCK) {
+                    maxima.push(*chunk.last().unwrap());
                     self.check_maxima(maxima.len())?;
-                    blocks += 1;
-                    self.write(std::mem::replace(&mut page, vec![0; BLOCK_SIZE]))
-                        .await?;
-                    used = 0;
+                    let mut page = words(chunk);
+                    page.resize(BLOCK_SIZE, 0);
+                    self.write(page).await?;
+                }
+                if ids.is_empty() {
+                    // The raw format reserves a page even for an empty list.
+                    self.write(vec![0; BLOCK_SIZE]).await?;
                 }
             }
-            if used != 0 || blocks == 0 {
-                if used != 0 {
-                    blocks += 1;
-                    maxima.push(previous.unwrap());
-                    self.check_maxima(maxima.len())?;
-                }
-                self.write(page).await?;
-            }
+            blocks = maxima.len() as u64;
         }
         if maxima.len() <= 1 {
             maxima.clear();
@@ -214,7 +166,7 @@ impl DiskIndexWriter {
                 posting_kind: DOC_ID_KIND,
                 codec,
                 offset: start,
-                docs: count,
+                docs: ids.len() as u64,
                 blocks,
                 bytes: self.offset - start,
                 maxima_offset,

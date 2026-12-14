@@ -208,9 +208,8 @@ async fn merge(
                 directory_bytes = 0;
             }
             directory_bytes += ENTRY_SIZE + term.len();
-            writer
-                .append(std::mem::take(&mut term), ids.drain(..))
-                .await?;
+            writer.append(std::mem::take(&mut term), &ids).await?;
+            ids.clear();
             count += 1;
             if count % 100_000 == 0 {
                 eprintln!("  {field}: {count} lists across {} files", shard + 1);

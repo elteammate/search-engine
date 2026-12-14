@@ -99,8 +99,28 @@ pub struct Block {
     pub(crate) max: DocId,
     tiny: bool,
 }
+/// Short lists and the raw baseline use the same little-endian words.
+pub(crate) fn words(ids: &[DocId]) -> Vec<u8> {
+    let mut data = Vec::with_capacity(ids.len() * 4);
+    for id in ids {
+        data.extend_from_slice(&id.get().to_le_bytes());
+    }
+    data
+}
+
 impl Block {
-    pub(crate) fn build(ids: &[DocId], codec: Codec) -> (Self, usize) {
+    pub(crate) fn pages(mut ids: &[DocId], codec: Codec) -> impl Iterator<Item = Self> + '_ {
+        std::iter::from_fn(move || {
+            if ids.is_empty() {
+                return None;
+            }
+            let (page, used) = Self::build(ids, codec);
+            ids = &ids[used..];
+            Some(page)
+        })
+    }
+
+    fn build(ids: &[DocId], codec: Codec) -> (Self, usize) {
         let mut segments = Vec::new();
         let mut payloads = Vec::new();
         let (mut docs, mut used) = (0, HEADER);
@@ -331,29 +351,13 @@ impl EncodedList {
         if ids.windows(2).any(|w| w[0] >= w[1]) {
             return Err(invalid("expected increasing nonzero 32-bit IDs"));
         }
-        let mut blocks = Vec::new();
-        if ids.len() <= SHORT_LIST {
-            if let Some(&max) = ids.last() {
-                let mut data = Vec::with_capacity(ids.len() * 4);
-                for id in ids {
-                    data.extend_from_slice(&id.get().to_le_bytes()[..4]);
-                }
-                blocks.push(Block {
-                    data,
-                    segments: Vec::new(),
-                    docs: ids.len(),
-                    max,
-                    tiny: true,
-                });
-            }
+        let blocks = if ids.is_empty() {
+            Vec::new()
+        } else if ids.len() <= SHORT_LIST {
+            vec![Block::decode_short(words(ids), ids.len())]
         } else {
-            let mut pos = 0;
-            while pos < ids.len() {
-                let (block, n) = Block::build(&ids[pos..], codec);
-                blocks.push(block);
-                pos += n;
-            }
-        }
+            Block::pages(ids, codec).collect()
+        };
         Ok(Self {
             blocks,
             docs: ids.len(),
@@ -427,13 +431,7 @@ impl EncodedList {
                 previous = id;
             }
             if docs != 0 {
-                blocks.push(Block {
-                    data: data[LIST_HEADER..].to_vec(),
-                    segments: Vec::new(),
-                    docs,
-                    max: DocId::new(previous).unwrap(),
-                    tiny: true,
-                });
+                blocks.push(Block::decode_short(data[LIST_HEADER..].to_vec(), docs));
             }
         } else {
             if kind != 1

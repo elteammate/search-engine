@@ -215,8 +215,10 @@ directly on Monoio.
 cargo run -p engine --example disk_index -- /tmp/example-index.bin
 ```
 
-`DiskIndexWriter::append(key, ids)` accepts strictly increasing `NonZeroU32`
-IDs. The example uses the raw writer. The corpus builder uses the existing
+`DiskIndexWriter::append(key, ids)` takes a slice, vector or array of strictly
+increasing `NonZeroU32` IDs. Materialize iterators one term at a time. The
+corpus merge reuses its existing per-term buffer. The example uses the raw
+writer. The corpus builder uses the existing
 compressed writer, which packs lists of up to 32 IDs consecutively and uses
 4 KiB SIMD pages for longer lists. Posting format **v4** stores block maxima
 separately from the key directory. The writer publishes the header last.

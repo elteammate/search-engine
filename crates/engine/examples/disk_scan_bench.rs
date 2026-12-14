@@ -40,7 +40,9 @@ fn main() -> io::Result<()> {
             writer
                 .append(
                     "term",
-                    (1..=n).map(|id| engine::core::DocId::new(id.try_into().unwrap()).unwrap()),
+                    (1..=n)
+                        .map(|id| engine::core::DocId::new(id.try_into().unwrap()).unwrap())
+                        .collect::<Vec<_>>(),
                 )
                 .await?;
             writer.finish().await?;
