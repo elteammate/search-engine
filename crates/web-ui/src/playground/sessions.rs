@@ -1,7 +1,10 @@
 //! Completed runs stay on the server. Page requests never execute a query again.
 use super::RunResponse;
-use engine::corpus::Documents;
-use serde::Deserialize;
+use engine::{
+    corpus::Documents,
+    tracing::{Record, RecordKind, RecordingLevel},
+};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, HashMap, VecDeque},
@@ -12,45 +15,51 @@ use std::{
 const TTL: Duration = Duration::from_secs(30 * 60);
 const MAX_RUNS: usize = 3;
 // Accounting includes serialized data and a conservative multiplier for the
-// parsed trace and derived intervals. This is a retention budget, not an RSS cap.
+// recording and derived intervals. This is a retention budget, not an RSS cap.
 const BUDGET: usize = 512 * 1024 * 1024;
 
-// Completed replies only; seek results are positions, not consumed documents.
-fn flow_docs(out: &Value) -> (usize, Vec<Value>) {
+// Timeline arrows and storage pages must agree about the valid prefix of a
+// batch. A seek reports a position. Pending responses and stale slots do not.
+fn observations(out: &Value, mut visit: impl FnMut(u64, &str)) -> u64 {
     if out["completion"]["status"] != "ready" {
-        return (0, vec![]);
+        return 0;
     }
-    let advance = matches!(out["operation"].as_str(), Some("advance" | "advance_batch"));
-    let batch = matches!(
-        out["operation"].as_str(),
-        Some("next_batch" | "advance_batch")
-    );
-    let single = [&out["completion"]["value"]];
-    let values: Vec<&Value> = if batch {
-        out["after"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .take(out["completion"]["value"].as_u64().unwrap_or(0) as usize)
-            .collect()
-    } else {
-        single.to_vec()
+    let result = &out["completion"]["value"];
+    let values = match out["operation"].as_str() {
+        Some("next" | "advance") => std::slice::from_ref(result),
+        Some("next_batch" | "advance_batch") => {
+            let count = result.as_u64().unwrap_or(0);
+            let Some(after) = out["after"].as_array() else {
+                return count;
+            };
+            &after[..after.len().min(count as usize)]
+        }
+        _ => return 0,
     };
-    let mut count = 0;
-    let mut docs = Vec::new();
+    let seek = matches!(out["operation"].as_str(), Some("advance" | "advance_batch"));
     for value in values {
-        let id = if advance {
-            value["doc"].as_u64()
-        } else {
-            value.as_u64()
-        };
-        if let Some(id) = id {
-            count += 1;
-            if docs.len() < 8 {
-                docs.push(json!({"id":id.to_string(),"kind":if advance {value["result"].as_str().unwrap_or("position")} else {"returned"}}));
+        if seek {
+            if let (Some(id), Some(kind @ ("found" | "not_found"))) =
+                (value["doc"].as_u64(), value["result"].as_str())
+            {
+                visit(id, kind);
             }
+        } else if let Some(id) = value.as_u64() {
+            visit(id, "returned");
         }
     }
+    0
+}
+
+fn flow_docs(out: &Value) -> (usize, Vec<Value>) {
+    let mut count = 0;
+    let mut docs = Vec::new();
+    observations(out, |id, kind| {
+        count += 1;
+        if docs.len() < 8 {
+            docs.push(json!({"id":id.to_string(),"kind":kind}));
+        }
+    });
     (count, docs)
 }
 
@@ -136,120 +145,129 @@ fn paged(items: &[Value], req: &PageRequest, default: usize, max: usize) -> Resu
     Ok(json!({"items": &items[start..end], "total": items.len(), "page": page, "size": size}))
 }
 
+#[derive(Serialize, Default)]
+struct Counts {
+    instances: u64,
+    polls: u64,
+    duration_ns: u64,
+    pending: u64,
+}
+
+#[derive(Serialize, Default)]
+struct Cursor {
+    physical: usize,
+    #[serde(skip)]
+    parent: Option<u64>,
+    #[serde(flatten)]
+    counts: Counts,
+}
+
+fn event(record: &Record) -> &Value {
+    match &record.kind {
+        RecordKind::Structured { value } => value,
+        _ => &Value::Null,
+    }
+}
+
 pub struct Session {
     run: RunResponse,
-    recording: Value,
-    cursors: HashMap<u64, Value>,
+    cursors: HashMap<u64, Cursor>,
     intervals: Vec<Value>,
     stages: Vec<Value>,
-    stats: HashMap<usize, Value>,
+    stats: HashMap<usize, Counts>,
     events: Vec<usize>,
-    by_sequence: HashMap<u64, usize>,
 }
 impl Session {
     pub fn new(run: RunResponse) -> Result<Self, String> {
-        let recording: Value = serde_json::from_str(&run.trace_json).map_err(|e| e.to_string())?;
         let mut session = Self {
             run,
-            recording,
             cursors: HashMap::new(),
             intervals: vec![],
             stages: vec![],
             stats: HashMap::new(),
             events: vec![],
-            by_sequence: HashMap::new(),
         };
         let mut opened = HashMap::new();
         let mut polls = HashMap::new();
-        let records = session.recording["records"]
-            .as_array()
-            .ok_or("Missing records")?;
+        let records = &session.run.recording.records;
         for (index, record) in records.iter().enumerate() {
-            let sequence = record["sequence"].as_u64().ok_or("Missing sequence")?;
-            session.by_sequence.insert(sequence, index);
-            let context = record["context"].as_u64().unwrap_or(0);
-            let time = record["timestamp_ns"].as_u64().unwrap_or(0);
-            let thread = record["thread_name"]
-                .as_str()
-                .or(record["thread_id"].as_str())
-                .unwrap_or("unknown");
-            if record["kind"] == "open" {
-                opened.insert(context, index);
+            // RecordingTracer keeps a contiguous prefix even when truncated.
+            let sequence = record.sequence;
+            if sequence != index as u64 {
+                return Err("Discontinuous trace sequence".into());
             }
-            if record["kind"] == "close"
-                && let Some(start) = opened.get(&context).map(|i| &records[*i])
-                && matches!(
-                    start["name"].as_str(),
-                    Some("language" | "plan" | "execute")
-                )
+            let time = record.timestamp_ns;
+            let thread = record.thread_name.as_ref().unwrap_or(&record.thread_id);
+            if let RecordKind::Open { name, .. } = &record.kind
+                && matches!(name.as_str(), "language" | "plan" | "execute")
             {
-                session.stages.push(json!({"start":start["timestamp_ns"],"end":time,"label":start["name"],"thread":thread,"threadId":record["thread_id"],"stage":true,"sequence":sequence,"request_sequence":start["sequence"]}));
+                opened.insert(record.context, (record, name));
             }
-            if record["kind"] != "structured" {
+            if matches!(record.kind, RecordKind::Close)
+                && let Some((start, name)) = opened.remove(&record.context)
+            {
+                session
+                    .stages
+                    .push(json!({"start":start.timestamp_ns,"end":time,"label":name,
+                    "thread":thread,"threadId":record.thread_id,"stage":true,
+                    "sequence":sequence,"request_sequence":start.sequence}));
+            }
+            let RecordKind::Structured { value: e } = &record.kind else {
                 continue;
-            }
+            };
             session.events.push(index);
-            let e = &record["value"];
             let cursor = e["cursor"].as_u64().unwrap_or(0);
             let poll = e["poll"].as_u64().unwrap_or(0);
             match e["event"].as_str() {
                 Some("cursor_created") => {
-                    let mut value = e.clone();
-                    value["thread"] = json!(thread); value["threadId"] = record["thread_id"].clone();
-                    session.cursors.insert(cursor, value);
-                }
-                Some("cursor_poll") => { polls.insert((cursor,poll),index); }
-                Some("cursor_returned") => if let Some(start) = polls.remove(&(cursor,poll)).map(|i| &records[i]) {
-                    // A child reply is delivered synchronously to its currently polling parent.
-                    // Match the concrete invocation, not equal DocIds or overlapping timestamps.
-                    let parent = session.cursors.get(&cursor).and_then(|c| c["parent"].as_u64());
-                    let parent_request = polls.iter().find_map(|(&(id, _), &i)| {
-                        (Some(id) == parent && records[i]["thread_id"] == record["thread_id"])
-                            .then(|| records[i]["sequence"].clone())
+                    let physical = e["physical"].as_u64().unwrap_or(0) as usize;
+                    session.stats.entry(physical).or_default().instances += 1;
+                    session.cursors.insert(cursor, Cursor {
+                        physical,
+                        parent: e["parent"].as_u64(),
+                        counts: Counts { instances: 1, ..Default::default() },
                     });
-                    session.intervals.push(json!({"start":start["timestamp_ns"],"end":time,"cursor":cursor,"thread":thread,"threadId":record["thread_id"],"label":start["value"]["request"]["operation"],"sequence":sequence,"request_sequence":start["sequence"],"parent_request":parent_request,"pending":e["outcome"]["completion"]["status"]=="pending"}));
-                },
-                Some("wake") => session.intervals.push(json!({"start":time,"end":time,"cursor":cursor,"thread":thread,"threadId":record["thread_id"],"label":"wake","sequence":sequence,"wake":true})),
+                }
+                Some("cursor_poll") => {
+                    polls.insert((cursor, poll), record);
+                }
+                Some("cursor_returned") => {
+                    let Some(start) = polls.remove(&(cursor, poll)) else {
+                        continue;
+                    };
+                    let pending = e["outcome"]["completion"]["status"] == "pending";
+                    // Count each completed poll once per instance and per physical node.
+                    let parent = if let Some(c) = session.cursors.get_mut(&cursor) {
+                        for counts in [&mut c.counts, session.stats.get_mut(&c.physical).unwrap()] {
+                            counts.polls += 1;
+                            counts.duration_ns += time.saturating_sub(start.timestamp_ns);
+                            counts.pending += u64::from(pending);
+                        }
+                        c.parent
+                    } else {
+                        None
+                    };
+                    // Match the parent's concrete invocation on this thread.
+                    let parent_request = polls.iter().find_map(|(&(id, _), r)| {
+                        (Some(id) == parent && r.thread_id == record.thread_id).then_some(r.sequence)
+                    });
+                    session.intervals.push(json!({
+                        "start": start.timestamp_ns, "end": time, "cursor": cursor,
+                        "thread": thread, "threadId": record.thread_id,
+                        "label": event(start)["request"]["operation"],
+                        "sequence": sequence, "request_sequence": start.sequence,
+                        "parent_request": parent_request, "pending": pending
+                    }));
+                }
+                Some("wake") => session.intervals.push(json!({
+                    "start": time, "end": time, "cursor": cursor, "thread": thread,
+                    "threadId": record.thread_id, "label": "wake", "sequence": sequence, "wake": true
+                })),
                 _ => {}
             }
         }
         if session.events.is_empty() {
             session.events = (0..records.len()).collect();
-        }
-        for cursor in session.cursors.values() {
-            let physical = cursor["physical"].as_u64().unwrap_or(0) as usize;
-            let stats = session
-                .stats
-                .entry(physical)
-                .or_insert_with(|| json!({"instances":0,"polls":0,"duration_ns":0,"pending":0}));
-            stats["instances"] = json!(stats["instances"].as_u64().unwrap() + 1);
-        }
-        for interval in &session.intervals {
-            if interval["wake"] == true {
-                continue;
-            }
-            if let Some(cursor) = session
-                .cursors
-                .get(&interval["cursor"].as_u64().unwrap_or(0))
-            {
-                let stats = session
-                    .stats
-                    .get_mut(&(cursor["physical"].as_u64().unwrap_or(0) as usize))
-                    .unwrap();
-                for (key, n) in [
-                    ("polls", 1),
-                    (
-                        "duration_ns",
-                        interval["end"]
-                            .as_u64()
-                            .unwrap()
-                            .saturating_sub(interval["start"].as_u64().unwrap()),
-                    ),
-                    ("pending", u64::from(interval["pending"] == true)),
-                ] {
-                    stats[key] = json!(stats[key].as_u64().unwrap() + n);
-                }
-            }
         }
         session.intervals.sort_by_key(|i| {
             (
@@ -263,55 +281,25 @@ impl Session {
         self.run.trace_json.len().saturating_mul(8)
             + self.run.query.results.capacity() * std::mem::size_of::<u64>()
     }
-    fn records(&self) -> &[Value] {
-        self.recording["records"].as_array().unwrap()
-    }
     fn execution_plan(&self) -> Value {
         let Some(plan) = &self.run.query.plan else {
             return Value::Null;
         };
         let original = serde_json::to_value(plan).unwrap();
-        let mut stats = HashMap::<u64, Value>::new();
-        for (&id, cursor) in &self.cursors {
-            stats.insert(id, json!({"physical":cursor["physical"],"instances":1,"polls":0,"pending":0,"duration_ns":0}));
-        }
-        for interval in &self.intervals {
-            if interval["wake"] == true {
-                continue;
-            }
-            if let Some(stat) = interval["cursor"]
-                .as_u64()
-                .and_then(|id| stats.get_mut(&id))
-            {
-                for (key, delta) in [
-                    ("polls", 1),
-                    ("pending", u64::from(interval["pending"] == true)),
-                    (
-                        "duration_ns",
-                        interval["end"]
-                            .as_u64()
-                            .unwrap_or(0)
-                            .saturating_sub(interval["start"].as_u64().unwrap_or(0)),
-                    ),
-                ] {
-                    stat[key] = json!(stat[key].as_u64().unwrap() + delta);
-                }
-            }
-        }
         // Match executor instantiation order, including repeated DAG children.
         // Profile has no cursor events: this is the inferred instance layout.
         fn expand(
             original: &Value,
             physical: usize,
             nodes: &mut Vec<Value>,
-            stats: &HashMap<u64, Value>,
+            stats: &HashMap<u64, Cursor>,
         ) -> usize {
             let id = nodes.len();
             nodes.push(original["nodes"][physical].clone());
             nodes[id]["physical"] = json!(physical);
             nodes[id]["cursor"] = json!(id);
             nodes[id]["recorded"] = json!(stats.contains_key(&(id as u64)));
-            nodes[id]["stats"] = stats.get(&(id as u64)).cloned().unwrap_or(Value::Null);
+            nodes[id]["stats"] = json!(stats.get(&(id as u64)));
             for input in ["lhs", "rhs", "input"] {
                 if let Some(child) = nodes[id]["operation"][input].as_u64() {
                     let instance = expand(original, child as usize, nodes, stats);
@@ -321,11 +309,12 @@ impl Session {
             id
         }
         let mut nodes = Vec::new();
-        let root = expand(&original, plan.root, &mut nodes, &stats);
+        let root = expand(&original, plan.root, &mut nodes, &self.cursors);
         json!({"root":root,"nodes":nodes})
     }
     pub fn summary(&self, id: &str) -> Value {
         let query = &self.run.query;
+        let recording = &self.run.recording;
         let ms = |duration: Duration| duration.as_secs_f64() * 1000.0;
         json!({
             "id": id,
@@ -342,22 +331,25 @@ impl Session {
             },
             "error": query.error,
             "truncated": query.truncated,
-            "trace_complete": self.run.trace_complete,
-            "replayable": self.run.replayable,
+            "trace_complete": recording.is_complete(),
+            "replayable": recording.is_replayable(),
             "recording": {
-                "level": self.recording["level"],
-                "count": self.records().len(),
-                "last_sequence": self.records().last().map(|r| &r["sequence"]),
-                "dropped_records": self.recording["dropped_records"],
-                "open_contexts": self.recording["open_contexts"],
-                "serialization_failures": self.recording["serialization_failures"],
+                "level": recording.level,
+                "count": recording.records.len(),
+                "last_sequence": recording.records.last().map(|r| r.sequence),
+                "dropped_records": recording.dropped_records,
+                "open_contexts": recording.open_contexts,
+                "serialization_failures": recording.serialization_failures,
             },
             "stats": self.stats,
             "expires_in_seconds": TTL.as_secs(),
         })
     }
-    pub fn record(&self, sequence: u64) -> Option<&Value> {
-        self.by_sequence.get(&sequence).map(|i| &self.records()[*i])
+    pub fn record(&self, sequence: u64) -> Option<&Record> {
+        self.run
+            .recording
+            .records
+            .get(usize::try_from(sequence).ok()?)
     }
     pub fn export(&self) -> &str {
         &self.run.trace_json
@@ -412,25 +404,29 @@ impl Session {
                 let rows: Vec<_> = self
                     .events
                     .iter()
-                    .map(|i| &self.records()[*i])
+                    .map(|i| &self.run.recording.records[*i])
                     .filter(|r| {
-                        let e = &r["value"];
+                        let e = event(r);
                         let matches = req.physical.is_none_or(|physical| {
                             e["physical"].as_u64() == Some(physical as u64)
                                 || e["cursor"]
                                     .as_u64()
                                     .and_then(|c| self.cursors.get(&c))
-                                    .is_some_and(|c| {
-                                        c["physical"].as_u64() == Some(physical as u64)
-                                    })
+                                    .is_some_and(|c| c.physical == physical)
                         });
                         matches
                             && req.cursor.is_none_or(|c| e["cursor"].as_u64() == Some(c))
-                            && (filter.is_empty() || r.to_string().to_lowercase().contains(&filter))
+                            && (filter.is_empty()
+                                || json!(r).to_string().to_lowercase().contains(&filter))
                     })
                     .collect();
                 let (page, start, end) = bounds(rows.len(), req.page, size);
-                let items:Vec<_>=rows[start..end].iter().map(|r|json!({"sequence":r["sequence"],"context":r["context"],"timestamp_ns":r["timestamp_ns"],"thread_id":r["thread_id"],"thread_name":r["thread_name"],"event":r["value"]["event"].as_str().or(r["kind"].as_str())})).collect();
+                let items:Vec<_>=rows[start..end].iter().map(|r| {
+                    let kind = event(r)["event"].clone();
+                    json!({"sequence":r.sequence,"context":r.context,"timestamp_ns":r.timestamp_ns,
+                        "thread_id":r.thread_id,"thread_name":r.thread_name,
+                        "event":if kind.is_string() { kind } else { json!(r)["kind"].clone() }})
+                }).collect();
                 Ok(json!({"items":items,"total":rows.len(),"page":page,"size":size}))
             }
             "timeline" => self.timeline(req),
@@ -495,8 +491,7 @@ impl Session {
                 let mut id = cursor;
                 let mut seen = std::collections::HashSet::new();
                 while seen.insert(id) {
-                    let Some(parent) = self.cursors.get(&id).and_then(|c| c["parent"].as_u64())
-                    else {
+                    let Some(parent) = self.cursors.get(&id).and_then(|c| c.parent) else {
                         break;
                     };
                     depth += 1;
@@ -582,7 +577,7 @@ impl Session {
         let mut flows = Vec::new();
         let mut flow_count = 0;
         let zoomed = (max - min) / (end - start) >= 4;
-        if zoomed && self.recording["level"] == "full" {
+        if zoomed && self.run.recording.level == RecordingLevel::Full {
             let exact: HashMap<_, _> = items
                 .iter()
                 .filter(|i| i["count"] == 1)
@@ -603,7 +598,7 @@ impl Session {
                 let Some(record) = child["sequence"].as_u64().and_then(|s| self.record(s)) else {
                     continue;
                 };
-                let (count, docs) = flow_docs(&record["value"]["outcome"]);
+                let (count, docs) = flow_docs(&event(record)["outcome"]);
                 if count == 0 {
                     continue;
                 }
@@ -642,62 +637,32 @@ impl Session {
         };
         let through = req.through.unwrap_or(u64::MAX);
         let mut metadata = Value::Null;
-        let mut cursors = std::collections::HashSet::new();
         let mut docs = BTreeMap::<u64, (u64, u64)>::new();
         let mut omitted = 0u64;
         for r in self
-            .records()
+            .run
+            .recording
+            .records
             .iter()
-            .take_while(|r| r["sequence"].as_u64().unwrap_or(0) <= through)
+            .take_while(|r| r.sequence <= through)
         {
-            let e = &r["value"];
+            let e = event(r);
             if e["event"] == "resolved" && e["field"] == *field && e["term"] == term.as_str() {
                 metadata = e.clone();
             }
-            if e["event"] == "cursor_created" && e["physical"].as_u64() == Some(physical as u64) {
-                cursors.insert(e["cursor"].as_u64().unwrap());
-            }
             let cursor = e["cursor"].as_u64().unwrap_or(u64::MAX);
             if e["event"] != "cursor_returned"
-                || !cursors.contains(&cursor)
+                || self
+                    .cursors
+                    .get(&cursor)
+                    .is_none_or(|c| c.physical != physical)
                 || req.cursor.is_some_and(|c| c != cursor)
             {
                 continue;
             }
-            let out = &e["outcome"];
-            if out["completion"]["status"] != "ready" {
-                continue;
-            }
-            let mut add = |v: &Value, advance: bool| {
-                let id = if advance {
-                    if matches!(v["result"].as_str(), Some("found" | "not_found")) {
-                        v["doc"].as_u64()
-                    } else {
-                        None
-                    }
-                } else {
-                    v.as_u64()
-                };
-                if let Some(id) = id {
-                    docs.entry(id)
-                        .or_insert((r["sequence"].as_u64().unwrap(), cursor));
-                }
-            };
-            match out["operation"].as_str() {
-                Some("next") => add(&out["completion"]["value"], false),
-                Some("advance") => add(&out["completion"]["value"], true),
-                Some("next_batch" | "advance_batch") => {
-                    let count = out["completion"]["value"].as_u64().unwrap_or(0);
-                    if let Some(after) = out["after"].as_array() {
-                        for v in after.iter().take(count as usize) {
-                            add(v, out["operation"] == "advance_batch");
-                        }
-                    } else {
-                        omitted += count;
-                    }
-                }
-                _ => {}
-            }
+            omitted += observations(&e["outcome"], |id, _| {
+                docs.entry(id).or_insert((r.sequence, cursor));
+            });
         }
         let observed = docs.len();
         let items:Vec<_>=docs.into_iter().filter(|(id,_)|id.to_string().contains(&req.q)).map(|(id,(sequence,cursor))|json!({"id":id.to_string(),"sequence":sequence,"cursor":cursor})).collect();
@@ -728,6 +693,11 @@ mod tests {
             r["context"] = json!(0);
             r["thread_id"] = json!("worker");
         }
+        let recording: engine::tracing::Recording = serde_json::from_value(json!({
+            "version":2,"level":"full","records":records,"dropped_records":0,
+            "open_contexts":[],"serialization_failures":0,"failures":[]
+        }))
+        .unwrap();
         RunResponse {
             query: engine::corpus::QueryResult {
                 results: (1..106).map(|id| engine::core::DocId::new(id).unwrap()).collect(),
@@ -736,9 +706,8 @@ mod tests {
             },
             queued: Duration::ZERO,
             elapsed: Duration::ZERO,
-            trace_complete: true,
-            replayable: true,
-            trace_json:json!({"level":"full","records":records,"dropped_records":0,"open_contexts":[],"serialization_failures":0}).to_string(),
+            trace_json: serde_json::to_string(&recording).unwrap(),
+            recording,
         }
     }
     #[test]
@@ -754,8 +723,14 @@ mod tests {
             json!({"event":"wake","cursor":0}),
         ];
         let records: Vec<_> = events.into_iter().enumerate().map(|(i,e)|json!({"sequence":i,"timestamp_ns":if i==6 {1000} else {i*10},"kind":"structured","context":0,"thread_id":"worker","value":e})).collect();
-        response.trace_json = json!({"level":"full","records":records}).to_string();
+        response.recording.records = serde_json::from_value(json!(records)).unwrap();
         let mut session = Session::new(response).unwrap();
+        assert_eq!(session.cursors[&0].counts.duration_ns, 30);
+        assert_eq!(session.cursors[&1].counts.duration_ns, 10);
+        assert_eq!(
+            session.summary("test")["stats"]["0"],
+            json!({"instances":2,"polls":2,"duration_ns":40,"pending":0})
+        );
         assert!(
             session.timeline(&PageRequest::default()).unwrap()["flows"]
                 .as_array()
@@ -775,7 +750,7 @@ mod tests {
         assert_eq!(flows[0]["count"], 2);
         assert_eq!(flows[0]["docs"][1]["id"], u64::MAX.to_string());
         assert_eq!(flows[0]["sequence"], 4);
-        session.recording["level"] = json!("trace");
+        session.run.recording.level = RecordingLevel::Trace;
         assert!(
             session.timeline(&req).unwrap()["flows"]
                 .as_array()
@@ -783,6 +758,19 @@ mod tests {
                 .is_empty()
         );
     }
+    #[test]
+    fn incomplete_trace_keeps_only_the_contiguous_prefix() {
+        let mut response = run();
+        response.recording.dropped_records = 2;
+        let session = Session::new(response).unwrap();
+        assert_eq!(session.summary("test")["replayable"], false);
+        assert_eq!(session.record(3).unwrap().sequence, 3);
+        assert!(session.record(4).is_none());
+        let mut broken = run();
+        broken.recording.records[1].sequence = 5;
+        assert!(Session::new(broken).is_err());
+    }
+
     #[test]
     fn flow_payloads_ignore_pending_and_stale_slots() {
         assert_eq!(
@@ -811,9 +799,13 @@ mod tests {
         let mut session = Session::new(response).unwrap();
         session.cursors.clear();
         for (cursor, physical) in [3, 2, 0, 1, 0].into_iter().enumerate() {
-            session
-                .cursors
-                .insert(cursor as u64, json!({"physical":physical}));
+            session.cursors.insert(
+                cursor as u64,
+                Cursor {
+                    physical,
+                    ..Default::default()
+                },
+            );
         }
         let tree = session.execution_plan();
         assert_eq!(tree["nodes"].as_array().unwrap().len(), 5);
@@ -926,7 +918,7 @@ mod tests {
         let events = session.page("events", &Default::default()).unwrap();
         assert!(events["items"][3].get("value").is_none());
         assert_eq!(
-            session.record(3).unwrap()["value"]["outcome"]["after"][1],
+            event(session.record(3).unwrap())["outcome"]["after"][1],
             u64::MAX
         );
         assert!(session.record(99).is_none());

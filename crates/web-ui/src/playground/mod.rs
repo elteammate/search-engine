@@ -4,7 +4,7 @@ pub mod sessions;
 
 use engine::{
     corpus::{AuxConfig, AuxiliaryInfo, Corpus, Documents, QueryRequest, QueryResult},
-    tracing::{RecordingLevel, RecordingTracer},
+    tracing::{Recording, RecordingLevel, RecordingTracer},
 };
 use serde::{Deserialize, Serialize};
 use std::{
@@ -35,8 +35,7 @@ pub struct RunResponse {
     query: QueryResult,
     queued: Duration,
     elapsed: Duration,
-    trace_complete: bool,
-    replayable: bool,
+    recording: Recording,
     // Preserve the original recording for lossless download.
     trace_json: String,
 }
@@ -54,9 +53,8 @@ async fn run(
     RunResponse {
         query,
         queued,
-        trace_complete: recording.is_complete(),
-        replayable: recording.is_replayable(),
         trace_json: serde_json::to_string(&recording).expect("recording contains JSON values"),
+        recording,
         elapsed: started.elapsed(),
     }
 }
@@ -216,9 +214,12 @@ mod tests {
                 let request = QueryRequest::new(script, 10, 2).unwrap();
                 let result = run(&corpus, &request, level, Duration::ZERO).await;
                 assert!(result.query.error.is_none());
-                assert!(result.trace_complete);
+                assert!(result.recording.is_complete());
                 assert!(!result.query.truncated);
-                assert_eq!(result.replayable, level == RecordingLevel::Full);
+                assert_eq!(
+                    result.recording.is_replayable(),
+                    level == RecordingLevel::Full
+                );
                 assert_eq!(
                     result.query.results,
                     [1, 2, u32::MAX].map(|id| engine::core::DocId::new(id).unwrap())

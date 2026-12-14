@@ -180,8 +180,7 @@ async fn run_record(
 ) -> Result<Json<serde_json::Value>, ApiError> {
     session(&state, &id)?
         .record(sequence)
-        .cloned()
-        .map(Json)
+        .map(|r| Json(serde_json::json!(r)))
         .ok_or_else(|| api_error(StatusCode::NOT_FOUND, "Record not present in this trace"))
 }
 async fn run_export(
