@@ -3,7 +3,7 @@
 //! pass reads just those spans and feeds the shared scorer in row order.
 use super::{Block, BlockWork, List, WIDTH};
 use crate::article::{
-    ArticleIndex, Coordinates, Page, Ranking, Stats, coordinate,
+    ArticleIndex, Coordinates, Page, Ranking, Stats,
     filters::Predicate,
     invalid,
     search::{MAX_WORDS, Match, Pool, Scored, Scorer, Source, bm25},
@@ -270,7 +270,7 @@ impl Batch {
                     present &= present - 1;
                     // The first delta refers to the previous (possibly
                     // skipped) block. The verified mask gives the exact row.
-                    if coordinate::take(&mut bytes)? == 0 {
+                    if crate::varint::take(&mut bytes)? == 0 {
                         return Err(invalid("zero block row delta"));
                     }
                     self.masks[pos] |= 1 << term;

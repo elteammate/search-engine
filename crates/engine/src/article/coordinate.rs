@@ -1,7 +1,10 @@
 //! L0 postings. Term frequencies cover each entire analyzed field. Coordinates
 //! are the first few **zero-based token offsets** in that field, never a phrase test.
 use super::invalid;
-use crate::{Document, Term, tokenizer};
+use crate::{
+    Document, Term, tokenizer,
+    varint::{put, take},
+};
 use serde::Serialize;
 use std::{collections::HashMap, io};
 
@@ -122,14 +125,6 @@ impl Coordinates {
     }
 }
 
-pub(super) fn put(out: &mut Vec<u8>, mut n: u32) {
-    while n >= 128 {
-        out.push(n as u8 | 128);
-        n >>= 7;
-    }
-    out.push(n as u8);
-}
-
 // The first few token gaps are usually one or two bytes. If either
 // byte ends the integer, consume exactly one or two without branching
 // on the length. Fall back for longer gaps and the end of a list.
@@ -143,25 +138,6 @@ fn take_position(input: &mut &[u8]) -> io::Result<u32> {
         return Ok(u32::from(a & 127) | ((u32::from(b) * u32::from(more)) << 7));
     }
     take(input)
-}
-
-#[inline]
-pub(super) fn take(input: &mut &[u8]) -> io::Result<u32> {
-    let mut n = 0;
-    for shift in [0, 7, 14, 21, 28] {
-        let Some((&b, rest)) = input.split_first() else {
-            return Err(invalid("truncated coordinate stream"));
-        };
-        *input = rest;
-        if shift == 28 && b >= 16 {
-            return Err(invalid("coordinate varint overflow"));
-        }
-        n |= u32::from(b & 127) << shift;
-        if b < 128 {
-            return Ok(n);
-        }
-    }
-    Err(invalid("invalid coordinate varint"))
 }
 
 #[cfg(test)]

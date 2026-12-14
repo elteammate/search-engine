@@ -32,7 +32,7 @@ def signature(root):
         *[f"bundle/{l}.{ext}" for l in LANGUAGES for ext in ("rank", "dense")],
     ]
     sources = [*HERE.glob("*.py"), HERE / "requirements.txt", HERE / "expected-inputs.json",
-               REPO / "Cargo.lock", REPO / "crates/engine/src/bin/rank.rs",
+               REPO / "Cargo.lock", REPO / "crates/engine/src/bin/rank.rs", REPO / "crates/engine/src/varint.rs",
                REPO / "crates/engine/src/tokenizer.rs", *(REPO / "crates/engine/src/ranking").glob("*.rs")]
     if read(root / "environment.json")["binary"] != checksum(BINARY):
         raise ValueError("use the release rank binary that generated the training pools")

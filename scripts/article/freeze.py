@@ -24,9 +24,9 @@ def build_freeze(binary, snapshot, panels, work, model):
     files = [root / "protocol.md", root / "dev-sha256.json", root / "entities.json",
              Path("scripts/ranking/expected-inputs.json"),
              *sorted(Path("scripts/article").glob("*.py")), Path("scripts/ranking/trees.py"),
-             *sorted(Path("crates/engine/src/article").glob("*.rs")),
+             *sorted(Path("crates/engine/src/article").rglob("*.rs")),
              Path("crates/engine/src/ranking/trees.rs"), Path("crates/engine/src/tokenizer.rs"),
-             Path("crates/engine/src/bin/article.rs"), Path("Cargo.lock")]
+             Path("crates/engine/src/varint.rs"), Path("crates/engine/src/bin/article.rs"), Path("Cargo.lock")]
     selected = json.loads((work/"selection.json").read_text())
     parity = json.loads((work/"parity.json").read_text())
     check(model_files(model) == selected["model"], "export drift")

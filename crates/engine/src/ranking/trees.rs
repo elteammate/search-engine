@@ -16,7 +16,7 @@ struct Tree {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Ensemble {
+pub(crate) struct Ensemble {
     schema: Vec<String>,
     scale: f64,
     bias: f64,

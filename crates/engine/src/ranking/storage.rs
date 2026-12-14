@@ -3,7 +3,10 @@
 //! field lengths, and a sorted term directory interleaved with posting streams.
 //! A stream repeats (row gap, title tf, body tf, title gaps, body gaps).
 //! Each integer is unsigned LEB128. Rows and field positions start at one.
-use crate::{Document, Term, tokenizer};
+use crate::{
+    Document, Term, tokenizer,
+    varint::{put, take},
+};
 use serde::Serialize;
 use std::{
     collections::{BTreeMap, HashMap},
@@ -22,32 +25,8 @@ fn invalid(reason: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, reason)
 }
 
-fn put(out: &mut Vec<u8>, mut n: u32) {
-    while n >= 128 {
-        out.push((n as u8) | 128);
-        n >>= 7;
-    }
-    out.push(n as u8);
-}
-
-fn get(bytes: &mut &[u8]) -> io::Result<u32> {
-    let mut n = 0;
-    for shift in (0..=28).step_by(7) {
-        let (&byte, tail) = bytes.split_first().ok_or_else(|| invalid("short varint"))?;
-        if shift == 28 && byte > 15 {
-            return Err(invalid("varint exceeds u32"));
-        }
-        *bytes = tail;
-        n |= u32::from(byte & 127) << shift;
-        if byte < 128 {
-            return Ok(n);
-        }
-    }
-    Err(invalid("unterminated varint"))
-}
-
 fn next(bytes: &mut &[u8], last: u32, end: u32) -> io::Result<u32> {
-    last.checked_add(get(bytes)?)
+    last.checked_add(take(bytes)?)
         .filter(|&n| n > last && n <= end)
         .ok_or_else(|| invalid("invalid posting gap"))
 }
@@ -105,7 +84,7 @@ impl List {
         while !input.is_empty() {
             id = next(&mut input, id, docs.len() as u32)?;
             let row = (id - 1) as usize;
-            let counts = [get(&mut input)?, get(&mut input)?];
+            let counts = [take(&mut input)?, take(&mut input)?];
             if counts == [0, 0] {
                 return Err(invalid("empty posting"));
             }
@@ -132,7 +111,7 @@ impl List {
             let mut pos = 0;
             (0..count)
                 .map(|_| {
-                    pos += get(&mut input).expect("validated posting");
+                    pos += take(&mut input).expect("validated posting");
                     pos
                 })
                 .collect()
@@ -385,11 +364,11 @@ mod tests {
         }
         let mut bytes = &data[..];
         for n in [0, 1, 127, 128, 16383, 16384, u32::MAX] {
-            assert_eq!(get(&mut bytes).unwrap(), n);
+            assert_eq!(take(&mut bytes).unwrap(), n);
         }
         assert!(bytes.is_empty());
-        assert!(get(&mut &[0x80][..]).is_err());
-        assert!(get(&mut &[0xff; 5][..]).is_err());
+        assert!(take(&mut &[0x80][..]).is_err());
+        assert!(take(&mut &[0xff; 5][..]).is_err());
         assert!(next(&mut &[0][..], 1, 4).is_err());
         assert!(next(&mut &[1][..], u32::MAX, u32::MAX).is_err());
     }

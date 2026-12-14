@@ -1,7 +1,7 @@
 //! K-way merge in term order. Rebase only the first ID of each sorted run
 //! fragment. Postings for a term are contiguous across languages. The checkpoint
 //! stores the byte offset of each first *unconsumed* key, including read-ahead.
-use super::{build::Space, coordinate, format::*, invalid};
+use super::{build::Space, format::*, invalid};
 use crate::Term;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -62,7 +62,7 @@ impl Input<'_> {
         self.reader.read_exact(fragment)?;
         self.offset += 16 + key.len() as u64 + u64::from(n);
         let mut data = &fragment[..];
-        let first = coordinate::take(&mut data)?;
+        let first = crate::varint::take(&mut data)?;
         if first < self.run.first_row
             || first > last
             || first <= dst.last
@@ -70,7 +70,7 @@ impl Input<'_> {
         {
             return Err(invalid("overlapping run IDs"));
         }
-        coordinate::put(&mut dst.bytes, first - dst.last);
+        crate::varint::put(&mut dst.bytes, first - dst.last);
         dst.bytes.extend_from_slice(data);
         dst.df += count;
         dst.last = last;

@@ -11,6 +11,7 @@ pub mod query;
 pub mod ranking;
 pub mod tokenizer;
 pub mod tracing;
+mod varint;
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Document {

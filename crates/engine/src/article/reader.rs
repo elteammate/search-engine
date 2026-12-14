@@ -1,4 +1,4 @@
-use super::{Coordinates, coordinate, format::*, invalid};
+use super::{Coordinates, format::*, invalid};
 use std::{
     fs::File,
     io::{self, BufReader, Read},
@@ -151,7 +151,7 @@ impl Cursor<'_> {
             }
             return Ok(false);
         }
-        let delta = coordinate::take(&mut self.data)?;
+        let delta = crate::varint::take(&mut self.data)?;
         if delta == 0 {
             return Err(invalid("zero row delta"));
         }

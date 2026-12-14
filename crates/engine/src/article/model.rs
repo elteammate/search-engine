@@ -1,6 +1,7 @@
 //! CPU CatBoost inference uses the same numeric tree reader as the frozen
 //! v1 experiment. Article and quorum schemas are distinct from v1.
-use super::{ARTICLE_FEATURES, QUORUM_FEATURES, invalid, trees::Ensemble};
+use super::{ARTICLE_FEATURES, QUORUM_FEATURES, invalid};
+use crate::ranking::trees::Ensemble;
 use serde::{Deserialize, Serialize};
 use std::{
     fs::File,

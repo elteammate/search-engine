@@ -12,14 +12,6 @@ mod model;
 mod reader;
 mod search;
 mod snapshot;
-// Reuse the pinned numeric decoder without changing v1's private interface
-// or any file covered by its source hashes.
-#[allow(
-    clippy::duplicate_mod,
-    reason = "v1's private tree module and source hashes remain frozen"
-)]
-#[path = "../ranking/trees.rs"]
-mod trees;
 
 pub use blocks::{BlockInfo, BlockWork, SearchAudit};
 pub use build::{BuildOptions, BuildReport, build};

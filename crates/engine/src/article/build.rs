@@ -241,7 +241,7 @@ fn spill(root: &Path, b: &Batch, docs: Vec<Document>) -> io::Result<Run> {
         run.postings += local.len() as u64;
         for (term, hit) in local.drain() {
             let list = vocab.entry(term).or_default();
-            coordinate::put(&mut list.bytes, row - list.last);
+            crate::varint::put(&mut list.bytes, row - list.last);
             hit.encode(&mut list.bytes);
             list.last = row;
             list.count += 1;

@@ -6,7 +6,7 @@ mod pipeline;
 mod quorum;
 mod rerank;
 mod storage;
-mod trees;
+pub(crate) mod trees;
 
 use crate::{Term, tokenizer};
 pub use dense::{DenseHit, DenseIndex};
@@ -108,7 +108,7 @@ impl Config {
     }
 }
 
-#[derive(Debug, Serialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Serialize, PartialEq)]
 pub struct Hit {
     pub id: u32,
     pub score: f64,

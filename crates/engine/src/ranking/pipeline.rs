@@ -239,8 +239,21 @@ impl SearchBundle {
         } else {
             Vec::new()
         };
+        // Source ranks address only the prefixes actually consumed. Never
+        // attach evidence from below the fusion budget, even for a known ID.
+        let row = |i, id, score, ranks: [Option<usize>; 2]| PassageScore {
+            id,
+            score,
+            base_rank: i + 1,
+            base_score: score,
+            source_ranks: ranks,
+            lexical: ranks[0].map(|r| lexical[r - 1]),
+            cosine: ranks[1].map(|r| dense[r - 1].cosine),
+            relative: None,
+            margin: None,
+        };
         let mut consumed = [lexical.len(), dense.len()];
-        let mut hits: Vec<PassageScore> = match plan.source {
+        let mut hits: Vec<_> = match plan.source {
             Source::Hybrid => {
                 let start = Instant::now();
                 let fused = fuse(
@@ -251,36 +264,22 @@ impl SearchBundle {
                 )?;
                 consumed = fused.consumed;
                 timings.fusion_ns = ns(start);
-                let mut lexical: HashMap<_, _> = lexical.into_iter().map(|h| (h.id, h)).collect();
                 fused
                     .hits
                     .into_iter()
                     .enumerate()
-                    .map(|(i, h)| {
-                        let mut row = PassageScore::new(h.id, i, h.score, h.ranks);
-                        row.lexical = h.ranks[0].and_then(|_| lexical.remove(&h.id));
-                        row.cosine = h.ranks[1].map(|r| dense[r - 1].cosine);
-                        row
-                    })
+                    .map(|(i, h)| row(i, h.id, h.score, h.ranks))
                     .collect()
             }
             Source::Dense => dense
-                .into_iter()
+                .iter()
                 .enumerate()
-                .map(|(i, h)| {
-                    let mut row = PassageScore::new(h.id, i, h.cosine.into(), [None, Some(i + 1)]);
-                    row.cosine = Some(h.cosine);
-                    row
-                })
+                .map(|(i, h)| row(i, h.id, h.cosine.into(), [None, Some(i + 1)]))
                 .collect(),
             _ => lexical
-                .into_iter()
+                .iter()
                 .enumerate()
-                .map(|(i, h)| {
-                    let mut row = PassageScore::new(h.id, i, h.score, [Some(i + 1), None]);
-                    row.lexical = Some(h);
-                    row
-                })
+                .map(|(i, h)| row(i, h.id, h.score, [Some(i + 1), None]))
                 .collect(),
         };
         if plan.rescore != Rescore::None {
@@ -316,21 +315,5 @@ impl SearchBundle {
             consumed,
             hits,
         })
-    }
-}
-
-impl PassageScore {
-    fn new(id: u32, i: usize, score: f64, ranks: [Option<usize>; 2]) -> Self {
-        Self {
-            id,
-            score,
-            base_rank: i + 1,
-            base_score: score,
-            source_ranks: ranks,
-            lexical: None,
-            cosine: None,
-            relative: None,
-            margin: None,
-        }
     }
 }
