@@ -196,17 +196,22 @@ PY=python3.14
 "$PY" -B scripts/ranking/test_protocol.py
 ```
 
-All five protocol tests passed. To audit the **existing** package first,
-the following reads the selected models, evidence and original public
-qrels. It performs no new retrieval or training.
+All five protocol tests passed. To audit the **existing** package,
+use the source revision covered by its freeze. The following reads the
+selected models, evidence and original public qrels without retrieval
+or training. Point `DEMO` at the existing package and set `PY` to an
+absolute interpreter path if using a local environment.
 
-```sh
-DEMO=data/ranking-demo-v1
+```bash
+set -eo pipefail
+DEMO=$(realpath "${DEMO:-data/ranking-demo-v1}")
+audit=$(mktemp -d)
+git archive 4a3efa7 | tar -x -C "$audit"
 (
   export CARGO_TARGET_DIR="$DEMO"
-  "$PY" -B scripts/ranking/evaluate.py verify "$DEMO"
-  "$PY" -B scripts/ranking/audit.py validation "$DEMO/source" "$DEMO"
-  "$PY" -B scripts/ranking/audit.py test "$DEMO/source" "$DEMO"
+  "$PY" -B "$audit/scripts/ranking/evaluate.py" verify "$DEMO"
+  "$PY" -B "$audit/scripts/ranking/audit.py" validation "$DEMO/source" "$DEMO"
+  "$PY" -B "$audit/scripts/ranking/audit.py" test "$DEMO/source" "$DEMO"
 )
 ```
 

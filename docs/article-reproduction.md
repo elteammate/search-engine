@@ -159,7 +159,7 @@ export A="$CARGO_TARGET_DIR/release/article" WEB="$CARGO_TARGET_DIR/release/web-
 (cd "$V1" && sha256sum --quiet -c SHA256SUMS)
 python3 scripts/article/inventory.py "$ORIG" | cmp - "$H/source-before.json"
 "$A" check "$SNAP" --samples 16
-T=$(mktemp -d "$H/replay-XXXXXXXX")
+T=$(mktemp -d "${REPLAY_HOME:-/hdd/search-engine}/article-replay-XXXXXXXX")
 PAN="$T/panels" RET="$T/retrieval" FIT="$T/fit" MODEL="$T/model" RES="$T/results"
 mkdir -- "$PAN" "$RET" "$FIT" "$MODEL" "$RES"
 DEV="$H/miracl-dev"
@@ -172,7 +172,8 @@ run_capped() {
 
 A fresh checkout also needs the v5 input, the 60k pilot and full snapshot
 and the previously [verified v1 data tables](ranking-reproduction.md).
-Use the existing local inputs where possible. Preserve `T` to resume.
+Use the existing local inputs where possible. Set `REPLAY_HOME` to the
+absolute path of a writable HDD directory for new outputs. Preserve `T` to resume.
 The reference run used `H` itself for the experiment outputs. It keeps
 the first candidate replay under `$H/retrieval` and the final run under
 `$H/final-retrieval`.
@@ -202,7 +203,7 @@ Setting Python's hash seed explicitly and using the final analyzer
 binary yielded byte-identical assignments.
 
 ```bash
-REPEAT=$(mktemp -d "$H/split-replay-XXXXXXXX")
+REPEAT=$(mktemp -d "$T/split-replay-XXXXXXXX")
 for table in links titles passages topics; do
   ln -s "$PAN/$table.jsonl" "$REPEAT/$table.jsonl"
 done
@@ -279,12 +280,18 @@ vectors, including zeros for padding, followed by the float32 query vectors.
 Only the unpadded rows are used for fitting and scoring.
 
 To replay the recorded aggregate evaluation without refitting or issuing
-new searches, set `H` and `PY` as above. Keep the checked-in freeze and
-the original native model and batch files together.
+new searches, set `H` and `PY` as above. The original freeze checks source
+hashes relative to the working directory. Run that audit in a private export
+of the matching revision. Use absolute paths for the interpreter and data.
 
 ```bash
-run_capped 4096 1800 "$PY" scripts/article/evaluate.py "$H/panels" "$H/final-retrieval" "$H/fit" \
-  test "$T/verified-test.json" --freeze experiments/article-v2/freeze.json
+audit=$(mktemp -d)
+git archive f5d8f2d | tar -x -C "$audit"
+(
+  cd "$audit"
+  run_capped 4096 1800 "$PY" scripts/article/evaluate.py "$H/panels" "$H/final-retrieval" "$H/fit" \
+    test "$T/verified-test.json" --freeze experiments/article-v2/freeze.json
+)
 cmp "$T/verified-test.json" "$H/results/test.json"
 ```
 
@@ -299,11 +306,16 @@ not recompute bootstrap intervals or offline ablations.
 
 ```bash
 H=/hdd/search-engine/ranking-scale-20261213
-for split in validation test; do
-  python3 scripts/article/measure.py --memory-mib 1024 --cpu-seconds 600 \
-    python3 scripts/article/check_scores.py "$H/articles-v2" "$H/panels" \
-    "$H/final-retrieval" "$H/results/$split.json"
-done
+audit=$(mktemp -d)
+git archive f5d8f2d | tar -x -C "$audit"
+(
+  cd "$audit"
+  for split in validation test; do
+    python3 scripts/article/measure.py --memory-mib 1024 --cpu-seconds 600 \
+      python3 scripts/article/check_scores.py "$H/articles-v2" "$H/panels" \
+      "$H/final-retrieval" "$H/results/$split.json"
+  done
+)
 ```
 
 To compare the first and final engines on the reference machine, run
