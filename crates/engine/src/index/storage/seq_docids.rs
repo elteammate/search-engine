@@ -1,19 +1,16 @@
 //! Runtime access to sequential, uncompressed document-ID blocks.
 //! File creation and directory loading belong to `index::builder` and `index::loader`.
 
+use super::{pages::PageWindow, s_tree::STree};
 use crate::index::format::{BLOCK_SIZE, DOCS_PER_BLOCK, logical_blocks};
 use crate::index::{block::PostingBlockHandle, storage::ram::UncompressedSliceIter};
 use crate::{
     core::DocId,
-    index::source::{
-        PostingIter, PostingIterSkipSpans, PostingSource, PostingSourceFixedBlock,
-        PostingSourceSkipSpans,
-    },
+    index::source::{PostingIter, PostingIterSkipSpans, PostingSource, PostingSourceSkipSpans},
 };
-use monoio::{buf::IoBufMut, fs::File};
+use monoio::fs::File;
 use std::{cell::RefCell, io, rc::Rc, sync::Arc};
 
-const MAX_READ_BLOCKS: usize = 16;
 const MAX_POOLED_BLOCKS: usize = 2;
 
 fn invalid(message: &str) -> io::Error {
@@ -27,6 +24,7 @@ pub struct SeqDocIdsSource {
     offset: u64,
     docs: u64,
     blocks: u64,
+    maxima: Option<Arc<STree>>,
 }
 
 impl SeqDocIdsSource {
@@ -48,7 +46,20 @@ impl SeqDocIdsSource {
             offset,
             docs,
             blocks,
+            maxima: None,
         })
+    }
+
+    /// Supply one maximum per logical block, in order, from the same file.
+    pub fn with_maxima(mut self, maxima: Option<Arc<STree>>) -> io::Result<Self> {
+        if maxima
+            .as_ref()
+            .is_some_and(|tree| tree.len() as u64 != self.blocks)
+        {
+            return Err(invalid("invalid skip index count"));
+        }
+        self.maxima = maxima;
+        Ok(self)
     }
 }
 
@@ -59,13 +70,8 @@ impl PostingSource for SeqDocIdsSource {
         SeqDocIdsIter {
             source: self,
             position: 0,
-            bytes: Vec::new(),
-            window_start: 0,
-            window_blocks: 0,
-            demand: 1,
+            window: PageWindow::default(),
             pool: Rc::new(RefCell::new(Vec::new())),
-            #[cfg(test)]
-            reads: 0,
             #[cfg(test)]
             allocations: 0,
         }
@@ -77,12 +83,6 @@ impl PostingSource for SeqDocIdsSource {
         self.blocks
     }
 }
-impl PostingSourceFixedBlock for SeqDocIdsSource {
-    fn block_size(&self) -> u64 {
-        DOCS_PER_BLOCK as u64
-    }
-}
-
 impl<'a> PostingSourceSkipSpans<'a> for SeqDocIdsSource {
     fn num_skip_spans(&self) -> u64 {
         // The reserved allocation of an empty list is not a logical span.
@@ -90,69 +90,11 @@ impl<'a> PostingSourceSkipSpans<'a> for SeqDocIdsSource {
     }
 }
 
-/// Immutable block maxima shared by all cursors, held entirely in RAM.
-pub struct RamSkipIndex(Arc<super::s_tree::STree>);
-impl crate::index::block::PostingBlock for RamSkipIndex {
-    type D = DocId;
-    type Iterator<'a> = super::s_tree::Iter<'a>;
-    fn iter(&self) -> Self::Iterator<'_> {
-        crate::index::block::PostingBlock::iter(self.0.as_ref())
-    }
-    fn len(&self) -> u64 {
-        self.0.len() as u64
-    }
-}
-
-/// Sequential postings with a RAM-backed skip list; no per-cursor index copies.
-pub struct IndexedSeqDocIdsSource {
-    source: SeqDocIdsSource,
-    index: RamSkipIndex,
-}
-impl IndexedSeqDocIdsSource {
-    pub fn new(source: SeqDocIdsSource, maxima: Vec<DocId>) -> io::Result<Self> {
-        if maxima.len() as u64 != source.blocks || maxima.windows(2).any(|w| w[0] >= w[1]) {
-            return Err(invalid("invalid skip index count or ordering"));
-        }
-        Self::new_shared(source, Arc::new(super::s_tree::STree::new(&maxima)))
-    }
-    /// Bind immutable, shared block maxima to a runtime-local posting source.
-    pub fn new_shared(
-        source: SeqDocIdsSource,
-        maxima: Arc<super::s_tree::STree>,
-    ) -> io::Result<Self> {
-        if maxima.len() as u64 != source.blocks {
-            return Err(invalid("invalid skip index count or ordering"));
-        }
-        Ok(Self {
-            source,
-            index: RamSkipIndex(maxima),
-        })
-    }
-}
-impl PostingSource for IndexedSeqDocIdsSource {
-    type D = DocId;
-    type Iterator<'a> = super::skip_list::SkipListStorageIter<'a, SeqDocIdsSource, RamSkipIndex>;
-    fn posting_iter(&self) -> Self::Iterator<'_> {
-        super::skip_list::SkipListStorageIter::new(&self.source, &self.index)
-    }
-    fn num_docs(&self) -> u64 {
-        self.source.docs
-    }
-    fn num_blocks(&self) -> u64 {
-        self.source.blocks
-    }
-}
-
 pub struct SeqDocIdsIter<'a> {
     source: &'a SeqDocIdsSource,
     position: u64,
-    bytes: Vec<u8>,
-    window_start: u64,
-    window_blocks: u64,
-    demand: usize,
+    window: PageWindow,
     pool: Rc<RefCell<Vec<Vec<DocId>>>>,
-    #[cfg(test)]
-    reads: usize,
     #[cfg(test)]
     allocations: usize,
 }
@@ -196,7 +138,7 @@ impl PostingBlockHandle for SeqDocIdsBlock {
 impl<'a> PostingIter<'a> for SeqDocIdsIter<'a> {
     type Block = SeqDocIdsBlock;
     fn set_batch_hint(&mut self, documents: usize) {
-        self.demand = documents.max(1);
+        self.window.demand = documents;
     }
     fn block_position(&self) -> u64 {
         self.position
@@ -205,39 +147,16 @@ impl<'a> PostingIter<'a> for SeqDocIdsIter<'a> {
         if self.position == self.source.blocks {
             return Ok(None);
         }
-        if self.position < self.window_start
-            || self.position >= self.window_start + self.window_blocks
-        {
-            let blocks = self
-                .demand
-                .div_ceil(DOCS_PER_BLOCK)
-                .clamp(1, MAX_READ_BLOCKS)
-                .min((self.source.blocks - self.position) as usize);
-            let offset = self.source.offset + self.position * BLOCK_SIZE as u64;
-            let mut bytes = std::mem::take(&mut self.bytes);
-            bytes.resize(blocks * BLOCK_SIZE, 0);
-            // Cancellation or errors leave no usable read window. Position is
-            // committed only after the requested logical block validates.
-            self.window_blocks = 0;
-            #[cfg(test)]
-            {
-                self.reads += 1;
-            }
-            // Monoio uses Vec capacity, not length. Bound the owned slice so a
-            // reused larger buffer cannot read beyond this window/list.
-            let (result, bytes) = self
-                .source
-                .file
-                .read_exact_at(bytes.slice_mut(..blocks * BLOCK_SIZE), offset)
-                .await;
-            self.bytes = bytes.into_inner();
-            result?;
-            self.window_start = self.position;
-            self.window_blocks = blocks as u64;
-        }
-        self.demand = 1;
-        let begin = (self.position - self.window_start) as usize * BLOCK_SIZE;
-        let bytes = &self.bytes[begin..begin + BLOCK_SIZE];
+        let bytes = self
+            .window
+            .page(
+                &self.source.file,
+                self.source.offset,
+                self.position,
+                self.source.blocks,
+                DOCS_PER_BLOCK,
+            )
+            .await?;
         let count = (self.source.docs - self.position * DOCS_PER_BLOCK as u64)
             .min(DOCS_PER_BLOCK as u64) as usize;
         let pooled = self.pool.borrow_mut().pop();
@@ -268,15 +187,15 @@ impl<'a> PostingIter<'a> for SeqDocIdsIter<'a> {
         }
         Ok(out.len())
     }
-    async fn advance(&mut self, _: DocId) -> io::Result<Option<Self::Block>> {
-        // Conservative sequential candidate: SourceCursor resolves the seek.
+    async fn advance(&mut self, target: DocId) -> io::Result<Option<Self::Block>> {
+        if let Some(maxima) = &self.source.maxima {
+            maxima.skip_before(self, target);
+        }
         self.next_block().await
     }
 }
 
 /// Each logical block is one span, including a partially filled final block.
-/// Skipped blocks are not validated; a preceding batch read may have prefetched their bytes. Ordering checks still compare
-/// subsequently read IDs against the last ID actually read by this iterator.
 impl<'a> PostingIterSkipSpans<'a> for SeqDocIdsIter<'a> {
     fn span_position(&self) -> u64 {
         self.position
@@ -347,7 +266,7 @@ mod tests {
                 for _ in 0..8 {
                     drop(scalar.next_block().await.unwrap().unwrap());
                 }
-                assert_eq!(scalar.reads, 8);
+                assert_eq!(scalar.window.reads, 8);
                 assert_eq!(scalar.allocations, 1);
                 let mut batched = source.posting_iter();
                 batched.set_batch_hint(8 * DOCS_PER_BLOCK);
@@ -356,29 +275,29 @@ mod tests {
                     assert_eq!(block[0], d(i * DOCS_PER_BLOCK as u64 + 1));
                     drop(block);
                 }
-                assert_eq!(batched.reads, 1);
+                assert_eq!(batched.window.reads, 1);
                 assert_eq!(batched.allocations, 1);
-                let raw_capacity = batched.bytes.capacity();
+                let raw_capacity = batched.window.bytes.capacity();
                 batched.set_batch_hint(usize::MAX);
                 drop(batched.next_block().await.unwrap());
-                assert_eq!(batched.window_blocks, 16);
-                assert!(batched.bytes.capacity() >= raw_capacity);
+                assert_eq!(batched.window.blocks, 16);
+                assert!(batched.window.bytes.capacity() >= raw_capacity);
                 assert_eq!(batched.position, 9); // Physical read-ahead never consumes logical blocks.
                 // Reuse the large allocation for a short final window at EOF.
                 batched.skip_spans(31);
                 batched.set_batch_hint(8 * DOCS_PER_BLOCK);
                 let tail = batched.next_block().await.unwrap().unwrap();
                 assert_eq!(tail.as_ref(), &const { [d(40961), d(40962), d(40963)] });
-                assert_eq!(batched.window_blocks, 1);
+                assert_eq!(batched.window.blocks, 1);
                 assert!(batched.next_block().await.unwrap().is_none());
                 let mut small = source.posting_iter();
                 small.set_batch_hint(10);
                 drop(small.next_block().await.unwrap());
-                assert_eq!(small.window_blocks, 1);
+                assert_eq!(small.window.blocks, 1);
                 let mut held = source.posting_iter();
                 let mut blocks = [None, None, None];
                 held.next_n(&mut blocks).await.unwrap();
-                assert_eq!(held.reads, 1);
+                assert_eq!(held.window.reads, 1);
                 assert_eq!(held.allocations, 3);
                 let block = blocks[0].take().unwrap();
                 drop(held);
@@ -407,12 +326,12 @@ mod tests {
                 let mut iter = source.posting_iter();
                 iter.set_batch_hint(8 * DOCS_PER_BLOCK);
                 drop(iter.next_block().await.unwrap());
-                assert_eq!(iter.reads, 1);
+                assert_eq!(iter.window.reads, 1);
                 let block = iter.next_block().await.unwrap().unwrap();
                 assert_eq!(block[1], d(1)); // Deliberately unordered payload is trusted.
                 assert_eq!(iter.position, 2);
                 assert_eq!(iter.next_block().await.unwrap().unwrap()[0], d(2049));
-                assert_eq!(iter.reads, 1);
+                assert_eq!(iter.window.reads, 1);
                 // A small limit does not consume the next block.
                 let mut limited = Limit::new(source.posting_iter().into_cursor(), 10);
                 let mut out = [None; 4096];

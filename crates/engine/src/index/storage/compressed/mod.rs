@@ -3,15 +3,15 @@ use crate::{
     core::DocId,
     index::{
         block::PostingBlockHandle,
-        format::BLOCK_SIZE,
         source::{PostingIter, PostingIterSkipSpans, PostingSource, PostingSourceSkipSpans},
         storage::{
             learned::{Block, BlockIter},
+            pages::PageWindow,
             s_tree::STree,
         },
     },
 };
-use monoio::{buf::IoBufMut, fs::File};
+use monoio::fs::File;
 use std::{io, rc::Rc, sync::Arc};
 pub struct CompressedSource {
     file: Rc<File>,
@@ -19,6 +19,7 @@ pub struct CompressedSource {
     docs: u64,
     blocks: u64,
     short: bool,
+    docs_per_block: usize,
     maxima: Option<Arc<STree>>,
 }
 impl CompressedSource {
@@ -37,6 +38,7 @@ impl CompressedSource {
             docs,
             blocks,
             short,
+            docs_per_block: (docs / blocks.max(1)).max(1) as usize,
             maxima,
         }
     }
@@ -52,10 +54,7 @@ impl PostingBlockHandle for OwnedBlock {
 pub struct Iter<'a> {
     source: &'a CompressedSource,
     position: u64,
-    bytes: Vec<u8>,
-    window_start: u64,
-    window_blocks: u64,
-    demand: usize,
+    window: PageWindow,
 }
 impl PostingSource for CompressedSource {
     type D = DocId;
@@ -64,10 +63,7 @@ impl PostingSource for CompressedSource {
         Iter {
             source: self,
             position: 0,
-            bytes: Vec::new(),
-            window_start: 0,
-            window_blocks: 0,
-            demand: 1,
+            window: PageWindow::default(),
         }
     }
     fn num_docs(&self) -> u64 {
@@ -88,7 +84,7 @@ impl<'a> PostingIter<'a> for Iter<'a> {
         self.position
     }
     fn set_batch_hint(&mut self, documents: usize) {
-        self.demand = documents.max(1);
+        self.window.demand = documents;
     }
     async fn next_block(&mut self) -> io::Result<Option<OwnedBlock>> {
         if self.position == self.source.blocks {
@@ -103,42 +99,24 @@ impl<'a> PostingIter<'a> for Iter<'a> {
             result?;
             Block::decode_short(bytes, self.source.docs as usize)
         } else {
-            if self.position < self.window_start
-                || self.position >= self.window_start + self.window_blocks
-            {
-                let average = (self.source.docs / self.source.blocks).max(1) as usize;
-                let blocks = self
-                    .demand
-                    .div_ceil(average)
-                    .clamp(1, 16)
-                    .min((self.source.blocks - self.position) as usize);
-                let mut bytes = std::mem::take(&mut self.bytes);
-                bytes.resize(blocks * BLOCK_SIZE, 0);
-                self.window_blocks = 0;
-                let (result, bytes) = self
-                    .source
-                    .file
-                    .read_exact_at(
-                        bytes.slice_mut(..blocks * BLOCK_SIZE),
-                        self.source.offset + self.position * BLOCK_SIZE as u64,
-                    )
-                    .await;
-                self.bytes = bytes.into_inner();
-                result?;
-                self.window_start = self.position;
-                self.window_blocks = blocks as u64;
-            }
-            let start = (self.position - self.window_start) as usize * BLOCK_SIZE;
-            Block::decode(&self.bytes[start..start + BLOCK_SIZE])
+            let page = self
+                .window
+                .page(
+                    &self.source.file,
+                    self.source.offset,
+                    self.position,
+                    self.source.blocks,
+                    self.source.docs_per_block,
+                )
+                .await?;
+            Block::decode(page)
         };
-        self.demand = 1;
         self.position += 1;
         Ok(Some(OwnedBlock(Rc::new(page))))
     }
     async fn advance(&mut self, target: DocId) -> io::Result<Option<OwnedBlock>> {
         if let Some(index) = &self.source.maxima {
-            let next = self.position.max(index.lower_bound(target.get()) as u64);
-            self.position = next;
+            index.skip_before(self, target);
         }
         self.next_block().await
     }

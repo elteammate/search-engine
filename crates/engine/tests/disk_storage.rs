@@ -260,7 +260,7 @@ fn read_errors_propagate_through_dynamic_cursor_and_batches() {
 fn separate_maxima_ram_skips_jump_over_unread_blocks() {
     use engine::index::{
         source::{PostingIter, PostingSource as Source},
-        storage::seq_docids::{IndexedSeqDocIdsSource, SeqDocIdsSource},
+        storage::{s_tree::STree, seq_docids::SeqDocIdsSource},
     };
     use std::{
         io::{Seek, Write},
@@ -294,15 +294,13 @@ fn separate_maxima_ram_skips_jump_over_unread_blocks() {
         let maxima = (1..=n.div_ceil(DOCS_PER_BLOCK as u64))
             .map(|b| d((b * DOCS_PER_BLOCK as u64).min(n)))
             .collect::<Vec<_>>();
-        let src = IndexedSeqDocIdsSource::new(
-            SeqDocIdsSource::new(
-                Rc::new(monoio::fs::File::open(&path.0).await.unwrap()),
-                BLOCK_SIZE as u64,
-                n,
-            )
-            .unwrap(),
-            maxima,
+        let src = SeqDocIdsSource::new(
+            Rc::new(monoio::fs::File::open(&path.0).await.unwrap()),
+            BLOCK_SIZE as u64,
+            n,
         )
+        .unwrap()
+        .with_maxima(Some(STree::new(&maxima).unwrap().into()))
         .unwrap();
         let mut cursor = src.posting_iter().into_cursor();
         let details = cursor.advance_details(d(n)).await.unwrap();

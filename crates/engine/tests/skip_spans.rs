@@ -4,7 +4,7 @@ const fn d(value: u64) -> engine::core::DocId {
 }
 use engine::index::builder::DiskIndexWriter;
 use engine::index::format::BLOCK_SIZE;
-use engine::index::{block::AdvanceDoc, storage::skip_list::SkipListStorage};
+use engine::index::{block::AdvanceDoc, storage::s_tree::STree};
 use engine::{
     core::DocId,
     index::{
@@ -137,7 +137,7 @@ fn empty_list_has_no_spans_and_skips_do_not_read_blocks() {
 }
 
 #[test]
-fn disk_source_composes_with_skip_list_and_source_cursor() {
+fn disk_source_composes_with_resident_maxima_and_source_cursor() {
     let path = Temp::new();
     monoio::RuntimeBuilder::<monoio::FusionDriver>::new()
         .build()
@@ -145,7 +145,9 @@ fn disk_source_composes_with_skip_list_and_source_cursor() {
         .block_on(async {
             let source = source(&path.0, 3073).await;
             let ends: &[DocId] = &const { [d(1024), d(2048), d(3072), d(3073)] };
-            let storage = SkipListStorage::new(&source, ends);
+            let storage = source
+                .with_maxima(Some(STree::new(ends).unwrap().into()))
+                .unwrap();
             let mut cursor = storage.posting_iter().into_cursor();
             assert_eq!(cursor.next().await.unwrap(), Some(d(1)));
             assert!(matches!(
@@ -156,5 +158,20 @@ fn disk_source_composes_with_skip_list_and_source_cursor() {
             // Discard the buffered block and skip the last unread block.
             cursor.skip_spans(1);
             assert!(cursor.next().await.unwrap().is_none());
+        });
+}
+
+#[test]
+fn malformed_maxima_are_refused_before_traversal() {
+    assert!(STree::new(&[d(2), d(1)]).is_err());
+    assert!(STree::new(&[d(3), d(3)]).is_err());
+    let path = Temp::new();
+    monoio::RuntimeBuilder::<monoio::FusionDriver>::new()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let maxima = STree::new(&[d(1024)]).unwrap();
+            let raw = source(&path.0, 1025).await;
+            assert!(raw.with_maxima(Some(maxima.into())).is_err());
         });
 }

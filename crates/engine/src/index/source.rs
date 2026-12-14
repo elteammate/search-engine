@@ -106,11 +106,6 @@ pub trait PostingSource {
     fn num_blocks(&self) -> u64;
 }
 
-pub trait PostingSourceFixedBlock: PostingSource {
-    /// Returns the number of elements in the block.
-    fn block_size(&self) -> u64;
-}
-
 /// Marks that the posting source supports skip spans. A skip span is an
 /// arbitrary region of the posting list that can be easily skipped over
 /// en mass. For example, a varint encoded list is hard to skip over, so
@@ -186,12 +181,6 @@ impl<T: PostingBlock> PostingSource for T {
 
     fn num_blocks(&self) -> u64 {
         1
-    }
-}
-
-impl<T: PostingBlock> PostingSourceFixedBlock for T {
-    fn block_size(&self) -> u64 {
-        self.len()
     }
 }
 

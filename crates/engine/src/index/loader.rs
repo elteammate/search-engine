@@ -6,7 +6,7 @@ use crate::index::format::*;
 use crate::index::storage::{compressed::CompressedSource, s_tree::STree};
 use crate::index::{
     ii::{InvertedIndex, PostingList},
-    storage::seq_docids::{IndexedSeqDocIdsSource, SeqDocIdsSource},
+    storage::seq_docids::SeqDocIdsSource,
 };
 use fst::Streamer;
 use monoio::fs::File;
@@ -75,10 +75,7 @@ impl BoundShard {
         let entry = &self.shared.entries[slot as usize];
         let source: Box<PostingList> = if entry.codec == RAW_U32_CODEC {
             let raw = SeqDocIdsSource::new(self.file.clone(), entry.offset, entry.docs)?;
-            match &entry.maxima {
-                Some(maxima) => Box::new(IndexedSeqDocIdsSource::new_shared(raw, maxima.clone())?),
-                None => Box::new(raw),
-            }
+            Box::new(raw.with_maxima(entry.maxima.clone())?)
         } else {
             Box::new(CompressedSource::new(
                 self.file.clone(),
@@ -227,10 +224,7 @@ pub async fn open_shared(path: impl AsRef<Path>) -> io::Result<Arc<SharedShard>>
                         .ok_or_else(|| invalid("zero maximum"))
                 })
                 .collect::<io::Result<Vec<_>>>()?;
-            if keys.windows(2).any(|w| w[0] >= w[1]) {
-                return Err(invalid("unordered maxima"));
-            }
-            Some(Arc::new(STree::new(&keys)))
+            Some(Arc::new(STree::new(&keys)?))
         } else {
             None
         };
