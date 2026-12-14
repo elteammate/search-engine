@@ -27,8 +27,7 @@ def fingerprint(root, binary):
     common.BINARY = binary
     result = sha256()
     for lang in LANGUAGES:
-        with engine(root, lang, "--gate", bundle / "quorum.json", "--l2", bundle / "l2-full.json",
-                    "--dense", bundle / f"{lang}.dense") as rank:
+        with engine(root, lang, gate=True, dense=True, models=("full",)) as rank:
             count = 0
             for q in queries(root, lang, "validation"):
                 primary = rank(q["query"], runs=[lexical], hybrid=True, details=True,

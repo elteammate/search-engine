@@ -66,8 +66,7 @@ def probe(root, split, folder):
     for lang in LANGUAGES:
         parents, local, counts = cases(root, lang, split)
         table = {label: defaultdict(list) for label in counts}
-        with engine(root, lang, "--dense", root / "bundle" / f"{lang}.dense",
-                    "--l2", root / "bundle" / "l2-full.json") as rank:
+        with engine(root, lang, dense=True, models=("full",)) as rank:
             for label, group, key, text in local:
                 answer = rank(text, runs=[settings["lexical"]], hybrid=True, blend=settings["blend"])
                 run = answer["results"][0]

@@ -5,10 +5,10 @@ import json
 from pathlib import Path
 import subprocess
 
-from common import BINARY, BUDGET, LANGUAGES, QueryRejected, checksum, queries, read, write
+from common import BINARY, BUDGET, LANGUAGES, MODELS, QueryRejected, checksum, engine, queries, read, write
 from estimates import DRAWS, PRIMARY, SEED, comparisons, describe
 from known import CAP, probe
-from runs import MODELS, configurations, driver, measure, methods, rejected
+from runs import configurations, measure, methods, rejected
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
@@ -94,7 +94,7 @@ def score(root, split):
         for lang in LANGUAGES:
             snapshot = checksum(root / "bundle" / f"{lang}.rank")
             count = 0
-            with driver(root, lang) as rank:
+            with engine(root, lang, gate=True, dense=True, models=MODELS) as rank:
                 for q in queries(root, lang, split, held_out=held_out):
                     key = (lang, q["qid"])
                     if q["lang"] != lang or key in seen or q["group"] in excluded:

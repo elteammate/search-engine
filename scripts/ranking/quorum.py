@@ -54,7 +54,7 @@ def calibrate(root, model, counts):
     features, margins = [], []
     rows = {lang: [] for lang in LANGUAGES}
     for lang in LANGUAGES:
-        with engine(root, lang, "--gate", root / "bundle" / "quorum.json") as rank:
+        with engine(root, lang, gate=True) as rank:
             for q in queries(root, lang, "validation"):
                 result = rank(q["query"], runs=[], inspect=list(q["labels"]), cuts=CUTS)
                 hits = result["inspected"]
@@ -113,7 +113,7 @@ def validate_gates(root):
     lexical = read(root / "lexical.json")["configs"]["lexical"]
     rows = {}
     for lang in LANGUAGES:
-        with engine(root, lang, "--gate", root / "bundle" / "quorum.json") as rank:
+        with engine(root, lang, gate=True) as rank:
             for q in queries(root, lang, "validation"):
                 words = rank(q["query"], runs=[])["distinct"]
                 configs = gates(report, words, lexical)

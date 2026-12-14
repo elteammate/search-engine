@@ -6,20 +6,9 @@ from pathlib import Path
 import numpy as np
 from catboost import CatBoostRanker, Pool
 
-from common import LANGUAGES, engine, metrics, queries, read, summarize, write
+from common import LANGUAGES, MODELS, engine, metrics, queries, read, summarize, write
 from prepare import digest, write_jsonl
 from trees import PARAMS, export, verify
-
-FAMILIES = ("l1", "coverage", "title", "body", "position")
-MODELS = ("full", "score_only", *("without_" + family for family in FAMILIES))
-
-
-def path(root, name):
-    return root / "bundle" / f"l2-{name}.json"
-
-
-def options(root):
-    return [arg for name in MODELS for arg in ("--l2", path(root, name))]
 
 
 def pool_id(q, ids):
@@ -86,8 +75,9 @@ def fit(root, config):
         masked[:, np.logical_not(keep)] = 0.
         model = CatBoostRanker(loss_function="PairLogit", **PARAMS)
         model.fit(Pool(masked, **params))
-        export(model, schema, path(root, name))
-        if any(not keep[feature] for tree in read(path(root, name))["trees"]
+        path = root / "bundle" / f"l2-{name}.json"
+        export(model, schema, path)
+        if any(not keep[feature] for tree in read(path)["trees"]
                for feature, _ in tree["splits"]):
             raise ValueError("masked feature in exported tree")
         models[name] = model
@@ -99,7 +89,7 @@ def validate(root, config, models, counts, schema):
     features = []
     margins = {name: [] for name in MODELS}
     for lang in LANGUAGES:
-        with engine(root, lang, *options(root)) as rank:
+        with engine(root, lang, models=MODELS) as rank:
             for q in queries(root, lang, "validation"):
                 result = rank(q["query"], runs=[config], features=True, rerank=True)
                 run = result["results"][0]

@@ -10,6 +10,8 @@ import subprocess
 
 LANGUAGES = ("en", "fr")
 BUDGET = 100
+FAMILIES = ("l1", "coverage", "title", "body", "position")
+MODELS = ("full", "score_only", *("without_" + family for family in FAMILIES))
 BINARY = Path(os.environ.get("CARGO_TARGET_DIR", "target")) / "release" / "rank"
 
 
@@ -44,8 +46,16 @@ def queries(root, lang, split, *, held_out=False):
 
 
 @contextmanager
-def engine(root, lang, *options):
-    with subprocess.Popen([BINARY, "batch", root / "bundle" / f"{lang}.rank", *options],
+def engine(root, lang, *, gate=False, dense=False, models=()):
+    bundle = root / "bundle"
+    command = [BINARY, "batch", bundle / f"{lang}.rank"]
+    if gate:
+        command.extend(["--gate", bundle / "quorum.json"])
+    if dense:
+        command.extend(["--dense", bundle / f"{lang}.dense"])
+    for name in models:
+        command.extend(["--l2", bundle / f"l2-{name}.json"])
+    with subprocess.Popen(command,
                           stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                           text=True, encoding="utf-8") as child:
         def call(query, **args):

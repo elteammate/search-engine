@@ -74,7 +74,7 @@ def validate(root):
     checks = {}
     for lang, terms in [("en", ["climate", "change"]), ("fr", ["révolution", "française"])]:
         model = root / "bundle" / f"{lang}.dense"
-        with engine(root, lang, "--dense", model, "--l2", root / "bundle" / "l2-full.json") as rank:
+        with engine(root, lang, dense=True, models=("full",)) as rank:
             checks[lang] = check_cosines(model, rank, terms)
             print(lang, checks[lang], flush=True)
             for q in queries(root, lang, "validation"):

@@ -64,9 +64,7 @@ def smoke(root, binary):
         assert info["settings"]["blend"] == weight
         for lang, query in EXAMPLES.items():
             assert info[lang]["documents"] > 0 and info[lang]["dimensions"] > 0
-            options = ["--gate", bundle / "quorum.json", "--dense", bundle / f"{lang}.dense",
-                       "--l2", bundle / "l2-full.json"]
-            with engine(root, lang, *options) as batch:
+            with engine(root, lang, gate=True, dense=True, models=("full",)) as batch:
                 controls = {"or": {}, "half": {"min_fraction": .5},
                             "boosted": {"quorum_margin": config["quorum_margin"]},
                             "recall": {"quorum_margin": config["recall_margin"]},

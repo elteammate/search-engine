@@ -2,10 +2,9 @@
 import math
 from struct import pack, unpack
 
-from common import BUDGET, engine, gates, metrics, read
+from common import BUDGET, MODELS, gates, metrics, read
 from hybrid import verify_fusion
 from prepare import digest
-from rerank import MODELS, options
 
 
 def configurations(root):
@@ -138,12 +137,6 @@ class Record:
         return {k: self.q[k] for k in ("lang", "qid", "group")} | dict(
             distinct=distinct, positives=sum(self.q["labels"].values()), judged=len(self.q["labels"]),
             scores=self.scores, error=error, runs=self.runs)
-
-
-def driver(root, lang):
-    bundle = root / "bundle"
-    return engine(root, lang, "--gate", bundle / "quorum.json", "--dense", bundle / f"{lang}.dense",
-                  *options(root))
 
 
 def measure(q, rank, snapshot, configs):

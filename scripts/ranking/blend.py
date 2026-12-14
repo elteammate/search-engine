@@ -11,7 +11,7 @@ def calibrate(root):
     config = read(root / "lexical.json")["configs"]["lexical"]
     observations = {w: {l: [] for l in LANGUAGES} for w in [*WEIGHTS, "raw"]}
     for lang in LANGUAGES:
-        with engine(root, lang, "--l2", root / "bundle" / "l2-full.json") as rank:
+        with engine(root, lang, models=("full",)) as rank:
             for q in queries(root, lang, "validation"):
                 answer = rank(q["query"], runs=[config], rerank=True, features=True)
                 run = answer["results"][0]
@@ -34,7 +34,7 @@ def calibrate(root):
     best = max(WEIGHTS, key=lambda w: summary[str(w)]["macro"]["ndcg10"])
     checked = 0
     for lang in LANGUAGES:
-        with engine(root, lang, "--l2", root / "bundle" / "l2-full.json") as rank:
+        with engine(root, lang, models=("full",)) as rank:
             for q in queries(root, lang, "validation"):
                 answer = rank(q["query"], runs=[config], rerank=True, features=True, blend=best)
                 row = answer["results"][0]
