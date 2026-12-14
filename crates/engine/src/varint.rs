@@ -9,8 +9,18 @@ pub(crate) fn put(out: &mut Vec<u8>, mut n: u32) {
     out.push(n as u8);
 }
 
+// Row gaps and frequencies are usually single bytes. Keep that case
+// inline in the cursor without expanding the overflow checks there.
 #[inline]
 pub(crate) fn take(input: &mut &[u8]) -> io::Result<u32> {
+    if let [byte @ 0..=127, rest @ ..] = *input {
+        *input = rest;
+        return Ok(u32::from(*byte));
+    }
+    decode(input)
+}
+
+fn decode(input: &mut &[u8]) -> io::Result<u32> {
     let mut n = 0;
     for shift in [0, 7, 14, 21, 28] {
         let Some((&b, rest)) = input.split_first() else {
