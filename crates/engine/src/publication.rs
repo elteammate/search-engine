@@ -8,7 +8,7 @@ use std::{
 /// Resolve existing parents (including symlinks) before writing. The
 /// destination itself may be an existing snapshot for an idempotent check.
 /// Builds use private directories with no concurrent renames.
-pub(crate) fn destination(root: &Path) -> io::Result<PathBuf> {
+pub fn destination(root: &Path) -> io::Result<PathBuf> {
     let path = if root.try_exists()? {
         root.canonicalize()?
     } else {

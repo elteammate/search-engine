@@ -7,7 +7,7 @@ pub mod article;
 pub mod core;
 pub mod corpus;
 pub mod index;
-mod publication;
+pub mod publication;
 pub mod query;
 pub mod ranking;
 pub mod tokenizer;

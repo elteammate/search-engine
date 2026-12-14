@@ -407,6 +407,12 @@ not cold HDD throughput. Tests separately verify eight logical blocks use one
 physical read, buffer recycling, bounded small reads, final short windows, and
 validation of prefetched blocks only when consumed.
 
+Run `cargo run --release -p engine --example learned_bench -- NEW_DIR [TOKENS_BIN]`
+to compare raw, delta and learned lists in memory. Use a fresh directory
+outside snapshots. The optional [Lucene export](benchmarks/lucene/README.md)
+adds ten real lists to the synthetic ones. Each run reads that export again
+so a stale `postings.json` cannot stand in for a different input.
+
 ### Batched intersections and RAM skip indexes
 
 The DocId executor uses `BatchedAnd` for LeftFirst and RightFirst. It reads up to

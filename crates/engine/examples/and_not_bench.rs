@@ -31,7 +31,7 @@ async fn count(plan: &engine::query::plan::Plan<'_>) -> io::Result<(usize, u64)>
     Ok((n, checksum))
 }
 async fn run(root: &Path) -> io::Result<()> {
-    std::fs::create_dir(root)?; // create-new: never overwrite a previous experiment
+    std::fs::create_dir(engine::publication::destination(root)?)?;
     let universe: Vec<_> = (1..=100_000u32)
         .filter(|i| i % 29 != 0)
         .map(|i| DocId::new(2 * i + 1).unwrap())

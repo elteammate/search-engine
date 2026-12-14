@@ -1,5 +1,5 @@
 //! Resident codec comparison, not a disk-I/O benchmark.
-//! cargo run --release -p engine --example learned_bench -- OUTPUT_DIR [TOKENS_BIN]
+//! cargo run --release -p engine --example learned_bench -- NEW_DIRECTORY [TOKENS_BIN]
 use engine::{
     core::DocId,
     index::{
@@ -15,26 +15,11 @@ use std::{
     collections::BTreeMap,
     fs,
     hint::black_box,
-    io::{self, BufReader, Read},
+    io::{self, BufReader, Read, Write},
     path::Path,
     task::{Context, Poll, Waker},
     time::Instant,
 };
-struct Raw<'a>(&'a [DocId]);
-impl DynPostingSource for Raw<'_> {
-    type D = DocId;
-    fn cursor(&self) -> std::pin::Pin<Box<dyn Cursor<D = DocId> + '_>> {
-        Box::pin(engine::index::cursor::BlockCursor::new(
-            engine::index::block::PostingBlockHandle::into_iter(self.0),
-        ))
-    }
-    fn num_docs(&self) -> u64 {
-        self.0.len() as u64
-    }
-    fn num_blocks(&self) -> u64 {
-        1
-    }
-}
 fn d<T: TryInto<u32>>(v: T) -> DocId
 where
     T::Error: std::fmt::Debug,
@@ -89,7 +74,7 @@ fn read_u32(r: &mut impl Read) -> io::Result<u32> {
     r.read_exact(&mut b)?;
     Ok(u32::from_be_bytes(b))
 }
-fn postings(path: &Path) -> io::Result<BTreeMap<String, Vec<DocId>>> {
+fn postings(source: impl Read) -> io::Result<BTreeMap<String, Box<[DocId]>>> {
     let mut lists: BTreeMap<_, Vec<_>> = [
         "title:anarchism",
         "title:history",
@@ -105,10 +90,12 @@ fn postings(path: &Path) -> io::Result<BTreeMap<String, Vec<DocId>>> {
     .into_iter()
     .map(|s| (s.to_string(), Vec::new()))
     .collect();
-    let mut r = BufReader::with_capacity(1 << 20, fs::File::open(path)?);
+    let mut r = BufReader::with_capacity(1 << 20, source);
     let mut magic = [0; 8];
     r.read_exact(&mut magic)?;
-    assert_eq!(&magic, b"L0TOK001");
+    if &magic != b"L0TOK001" {
+        return Err(io::Error::other("invalid token header"));
+    }
     let mut term = Vec::new();
     let mut documents = 0;
     loop {
@@ -118,20 +105,19 @@ fn postings(path: &Path) -> io::Result<BTreeMap<String, Vec<DocId>>> {
         }
         r.read_exact(&mut id[1..])?;
         let id = d(u64::from_be_bytes(id));
-        for field in ["title", "content"] {
+        for field in ["title:", "content:"] {
+            term.clear();
+            term.extend_from_slice(field.as_bytes());
             for _ in 0..read_u32(&mut r)? {
                 let n = read_u32(&mut r)? as usize;
                 if n > 1 << 24 {
                     return Err(io::Error::other("invalid token length"));
                 }
-                term.resize(n, 0);
-                r.read_exact(&mut term)?;
-                // Only ten selected terms; avoid allocating a String per corpus token.
-                for (key, ids) in &mut lists {
-                    let (f, t) = key.split_once(':').unwrap();
-                    if f == field && t.as_bytes() == term {
-                        ids.push(id);
-                    }
+                term.resize(field.len() + n, 0);
+                r.read_exact(&mut term[field.len()..])?;
+                let key = std::str::from_utf8(&term).map_err(io::Error::other)?;
+                if let Some(ids) = lists.get_mut(key) {
+                    ids.push(id);
                 }
             }
         }
@@ -140,23 +126,21 @@ fn postings(path: &Path) -> io::Result<BTreeMap<String, Vec<DocId>>> {
             eprintln!("Read {documents} documents");
         }
     }
-    Ok(lists)
+    Ok(lists
+        .into_iter()
+        .map(|(key, ids)| (key, ids.into_boxed_slice()))
+        .collect())
 }
 fn main() -> io::Result<()> {
     let args: Vec<_> = std::env::args().collect();
-    let out = Path::new(args.get(1).expect("OUTPUT_DIR [TOKENS_BIN]"));
-    fs::create_dir_all(out)?;
-    let mut lists: BTreeMap<String, Vec<DocId>> = BTreeMap::new();
-    if let Some(tokens) = args.get(2) {
-        let cache = out.join("postings.json");
-        lists = if cache.exists() {
-            serde_json::from_slice(&fs::read(cache)?)?
-        } else {
-            let p = postings(Path::new(tokens))?;
-            fs::write(cache, serde_json::to_vec(&p)?)?;
-            p
-        };
-    }
+    let out = Path::new(args.get(1).expect("NEW_DIRECTORY [TOKENS_BIN]"));
+    fs::create_dir(engine::publication::destination(out)?)?;
+    // A cached subset keyed only by the output directory could belong to
+    // another export. Always derive the ten lists from the requested input.
+    let mut lists = match args.get(2) {
+        Some(tokens) => postings(fs::File::open(tokens)?)?,
+        None => BTreeMap::new(),
+    };
     lists.insert("synthetic:dense".into(), (1..=200000).map(d).collect());
     lists.insert(
         "synthetic:stride".into(),
@@ -177,25 +161,24 @@ fn main() -> io::Result<()> {
     let mut rows = Vec::<Value>::new();
     let mut encoded = BTreeMap::new();
     for (name, ids) in &lists {
-        let raw = Raw(ids);
-        let expected = scan(raw.cursor());
+        let expected = scan(ids.cursor());
         let targets: Vec<_> = ids
             .iter()
             .step_by((ids.len() / 1000).max(1))
             .map(|v| d(v.get().saturating_sub(1).max(1)))
             .collect();
-        let expected_seeks = seeks(&raw, &targets);
+        let expected_seeks = seeks(ids, &targets);
         let raw_us = median(|| {
-            black_box(scan(raw.cursor()));
+            black_box(scan(ids.cursor()));
         });
-        rows.push(json!({"list":name,"codec":"raw32","documents":ids.len(),"bytes":ids.len()*4,"posting_page_bytes":ids.len().div_ceil(1024).max(1)*4096,"scan_us":raw_us,"seek_us":median(||{black_box(seeks(&raw,&targets));}),"seek_count":targets.len()}));
+        rows.push(json!({"list":name,"codec":"raw32","documents":ids.len(),"bytes":ids.len()*4,"posting_page_bytes":ids.len().div_ceil(1024).max(1)*4096,"scan_us":raw_us,"seek_us":median(||{black_box(seeks(ids,&targets));}),"seek_count":targets.len()}));
         for (label, codec) in [("learned", Codec::Learned), ("delta", Codec::Delta)] {
             let start = Instant::now();
             let list = EncodedList::encode(ids, codec)?;
             let build_ms = start.elapsed().as_secs_f64() * 1000.;
             let stats = list.statistics();
             let path = out.join(format!("{}-{label}.bin", name.replace(':', "-")));
-            fs::write(&path, list.to_bytes())?;
+            fs::File::create_new(&path)?.write_all(&list.to_bytes())?;
             let loaded = EncodedList::from_bytes(&fs::read(path)?)?;
             assert_eq!(scan(loaded.cursor()), expected);
             assert_eq!(seeks(&loaded, &targets), expected_seeks);
@@ -230,15 +213,13 @@ fn main() -> io::Result<()> {
                 AndStrategy::LeftFirst,
             ))
         };
-        let left = Raw(left);
-        let right = Raw(right);
-        let expected = run(&left, &right);
+        let expected = run(left, right);
         for label in ["raw32", "learned", "delta"] {
             let (l, r): (
                 &dyn DynPostingSource<D = DocId>,
                 &dyn DynPostingSource<D = DocId>,
             ) = if label == "raw32" {
-                (&left, &right)
+                (left, right)
             } else {
                 (
                     &encoded[&(a.to_string(), label)],
@@ -253,11 +234,40 @@ fn main() -> io::Result<()> {
                 .push(json!({"left":a,"right":b,"codec":label,"documents":expected.0,"us":us}));
         }
     }
-    fs::write(
-        out.join("report.json"),
-        serde_json::to_vec_pretty(
-            &json!({"method":"resident encoded sources; bitpacking 0.9.3 BitPacker4x runtime SIMD dispatch; cached 128-value tiles; median of nine warmed runs; scan batches 256; timings include cursor construction; seek timing includes result-vector allocation; frame bytes include metadata and page padding; raw32 bytes exclude metadata; no disk I/O in timed region","lists":rows,"intersections":intersections}),
-        )?,
-    )?;
+    let report = json!({
+        "method": "resident encoded sources; bitpacking 0.9.3 BitPacker4x runtime SIMD dispatch; cached 128-value tiles; median of nine warmed runs; scan batches 256; timings include cursor construction; seek timing includes result-vector allocation; frame bytes include metadata and page padding; raw32 bytes exclude metadata; no disk I/O in timed region",
+        "lists": rows,
+        "intersections": intersections,
+    });
+    fs::File::create_new(out.join("report.json"))?
+        .write_all(&serde_json::to_vec_pretty(&report)?)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selected_terms_use_their_exact_exported_field() {
+        let mut stream = b"L0TOK001".to_vec();
+        for (id, fields) in [
+            (7_u64, ["history", "notselected"]),
+            (4_294_967_295, ["art", "history"]),
+        ] {
+            stream.extend(id.to_be_bytes());
+            for field in fields {
+                stream.extend(1_u32.to_be_bytes());
+                stream.extend((field.len() as u32).to_be_bytes());
+                stream.extend(field.as_bytes());
+            }
+        }
+        let lists = postings(&stream[..]).unwrap();
+        assert_eq!(&*lists["title:history"], &[d(7)]);
+        assert_eq!(&*lists["content:history"], &[d(u32::MAX)]);
+        assert!(lists["content:art"].is_empty());
+        assert_eq!(lists.len(), 10);
+        stream.pop();
+        assert!(postings(&stream[..]).is_err());
+    }
 }

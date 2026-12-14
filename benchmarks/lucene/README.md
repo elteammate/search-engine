@@ -176,8 +176,9 @@ The retained query set is repeatedly warmed, not a cold-cache scan over the
 entire vocabulary.
 
 The harness controls `BENCH_ORDER`, `BENCH_READY`, `BENCH_GO` and
-`BENCH_METRICS` are benchmark-only. They leave the production execution path
-unchanged.
+`BENCH_METRICS` are benchmark-only. Use fresh paths outside published
+snapshots for the Rust export, ready files, metrics and worker output.
+The Python load runner creates a new directory for each invocation.
 
 
 ## Shared-index threaded load

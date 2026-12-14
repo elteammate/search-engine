@@ -20,7 +20,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         None => include_str!("query.rhai").to_owned(),
     };
     // Refuse to overwrite an existing demo directory.
-    std::fs::create_dir(&directory)?;
+    std::fs::create_dir(engine::publication::destination(&directory)?)?;
     let trace = engine::tracing::RecordingTracer::new();
     let result = run(&directory, &script, &trace);
     trace.record(|| {

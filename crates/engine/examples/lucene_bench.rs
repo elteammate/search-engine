@@ -15,8 +15,12 @@ use std::{
     path::Path,
     time::Instant,
 };
+fn new_file(path: impl AsRef<Path>) -> io::Result<File> {
+    File::create_new(engine::publication::destination(path.as_ref())?)
+}
+
 fn export(source: &str, output: &str) -> io::Result<()> {
-    let mut out = BufWriter::with_capacity(1024 * 1024, File::create_new(output)?);
+    let mut out = BufWriter::with_capacity(1024 * 1024, new_file(output)?);
     out.write_all(b"L0TOK001")?;
     let mut previous = None;
     let mut n = 0;
@@ -234,7 +238,7 @@ async fn bench(
     for round in 0..warmup + rounds {
         if round == warmup {
             if let Some(ready) = setting("BENCH_READY", worker) {
-                std::fs::write(ready, b"ready")?;
+                new_file(ready)?.write_all(b"ready")?;
                 let go = setting("BENCH_GO", worker)
                     .ok_or_else(|| io::Error::other("missing start gate"))?;
                 while !Path::new(&go).exists() {
@@ -288,17 +292,17 @@ async fn bench(
         measurement.ok_or_else(|| io::Error::other("no measured rounds"))?;
     let elapsed_ns = started.elapsed().as_nanos();
     if let Some(path) = setting("BENCH_METRICS", worker) {
-        std::fs::write(
-            path,
-            serde_json::to_vec(&serde_json::json!({
+        serde_json::to_writer(
+            new_file(path)?,
+            &serde_json::json!({
                 "start_unix_ms": start_unix_ms, "elapsed_ns": elapsed_ns,
                 "requests": rounds * plans.len()
-            }))?,
+            }),
         )?;
     }
     profile_phase("disable")?;
     let mut output: Box<dyn Write> = match worker {
-        Some(w) => Box::new(BufWriter::new(File::create(format!("{}.jsonl", w.prefix))?)),
+        Some(w) => Box::new(BufWriter::new(new_file(format!("{}.jsonl", w.prefix))?)),
         None => Box::new(io::stdout().lock()),
     };
     for (i, (name, _)) in cases.iter().enumerate() {
