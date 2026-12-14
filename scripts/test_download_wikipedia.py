@@ -129,6 +129,26 @@ class ExtractionTests(unittest.TestCase):
                 extract(archive, link, 1)
             self.assertEqual(archive.read_bytes(), b'keep')
 
+    def test_no_extraction_or_directory_creation_inside_snapshot(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(download_wikipedia, 'request') as fetch:
+            root = Path(directory)
+            snapshot = root / 'index'
+            snapshot.mkdir()
+            marker = snapshot / 'manifest.json'
+            marker.write_text('{}')
+            alias = root / 'alias'
+            alias.symlink_to(snapshot, target_is_directory=True)
+            for path in (snapshot, alias):
+                with self.assertRaisesRegex(ValueError, 'inside snapshot'):
+                    extract(root / 'missing', path / 'output', 1)
+                with self.assertRaisesRegex(ValueError, 'inside snapshot'):
+                    combined_wikipedia.extract_dumps(root, path / 'combined')
+                with patch('sys.argv', ['download_wikipedia.py', '--output-dir', str(path / 'sample')]):
+                    with self.assertRaisesRegex(ValueError, 'inside snapshot'):
+                        download_wikipedia.main()
+            fetch.assert_not_called()
+            self.assertEqual(list(snapshot.iterdir()), [marker])
+
     def test_sample_and_verified_cli_share_the_same_extraction(self):
         body = bz2.compress(b'<mediawiki><page><title>Science</title><ns>0</ns><id>5</id>'
                             b'<revision><text>article</text></revision></page></mediawiki>')
