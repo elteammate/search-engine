@@ -141,11 +141,17 @@ mv -- "$H/serving.pending" "$H/serving.sha256"
 `--stop-after N` limits new sorted runs. `--runs-only` pauses before the
 merge. `--stop-segments N` limits new merge partitions. Check `published` in
 the report. An exclusive file lock protects the destination. Checkpoints
-sync payloads and rename a JSON marker last. Restart verifies the plan and
-completed lengths, reuses the runs and seeks each merge input to its first
-unconsumed term. An unfinished range or partition is rewritten. The sidecar
-never serves unpublished data. For an invalid completed file, investigate
-the underlying storage and use a fresh sidecar. Do not edit the original.
+sync payloads and publish a new JSON marker last by a same-directory
+hard link. Restart verifies the plan and completed lengths, reuses the
+runs and seeks each merge input to its first unconsumed term.
+
+A planned pause resumes directly. After a crash the builder now refuses
+occupied output names, including uncheckpointed payloads. Keep the
+original directory intact. Resume in a fresh private copy with the same
+plan and lock file, only the ranges with completed run JSON markers and
+their matching page files, and the contiguous prefix of completed segment
+triples. Leave out any pending files. If uncertain, rebuild into a new
+directory. Never edit the source or a published sidecar.
 
 ## Disk layout and validation
 

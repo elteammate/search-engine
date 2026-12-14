@@ -156,6 +156,33 @@ fn resumes_and_verifies_side_by_side_with_sparse_ids_and_shared_numeric_page_ids
 }
 
 #[test]
+fn restart_does_not_claim_a_file_without_a_checkpoint() {
+    let root = Fixture::new("occupied");
+    let original = root.index([record(1, "frwiki", 7, "été", "café", None)]);
+    let dest = root.0.join("sidecar");
+    let paused = BuildOptions {
+        stop_after: Some(0),
+        ..options()
+    };
+    assert!(!build(&original, &dest, &paused).unwrap().published);
+    let pages = dest.join("pages/00000.bin");
+    fs::write(&pages, b"keep this file").unwrap();
+    assert!(build(&original, &dest, &options()).is_err());
+    assert_eq!(fs::read(&pages).unwrap(), b"keep this file");
+    assert!(!dest.join("manifest.json").exists());
+
+    // Resume in a clean workspace with just the valid checkpoint state.
+    let copy = root.0.join("copy");
+    fs::create_dir(&copy).unwrap();
+    for name in ["plan.json", "build.lock"] {
+        fs::copy(dest.join(name), copy.join(name)).unwrap();
+    }
+    assert!(build(&original, &copy, &options()).unwrap().published);
+    ArticleIndex::open(&copy).unwrap().verify_all().unwrap();
+    assert_eq!(fs::read(&pages).unwrap(), b"keep this file");
+}
+
+#[test]
 fn rejects_foreign_directories_and_incompatible_data() {
     let root = Fixture::new("guard");
     let original = root.index([record(1, "frwiki", 7, "café", "café", None)]);

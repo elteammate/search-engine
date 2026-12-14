@@ -418,11 +418,10 @@ async fn finish_index(
     };
     serde_json::to_writer_pretty(&mut output, &manifest)?;
     output.sync_all()?;
-    // Publish atomically without replacing even a dangling symlink.
-    let partial = directory.join("manifest.json.part");
-    fs::hard_link(&partial, directory.join("manifest.json"))?;
-    fs::remove_file(partial)?;
-    File::open(directory)?.sync_all()?;
+    super::publish_new(
+        &directory.join("manifest.json.part"),
+        &directory.join("manifest.json"),
+    )?;
     eprintln!(
         "Disk index ready: {} documents, {title_terms} title terms, {content_terms} content terms",
         documents

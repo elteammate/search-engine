@@ -147,30 +147,20 @@ pub(super) fn read_json<T: DeserializeOwned>(path: &Path) -> io::Result<T> {
 }
 
 pub(super) fn publish(path: &Path, obj: &impl Serialize) -> io::Result<()> {
-    let mut writer = writer(&path.with_extension("pending"))?;
+    let partial = path.with_extension("pending");
+    let mut writer = writer(&partial)?;
     serde_json::to_writer_pretty(&mut writer, obj).map_err(io::Error::other)?;
     writer.write_all(b"\n")?;
     finish(writer)?;
-    // A checkpoint is visible only after its immutable payload files are synced.
-    sync_dir(path)?;
-    fs::rename(path.with_extension("pending"), path)?;
-    sync_dir(path)
+    crate::corpus::publish_new(&partial, path)
 }
 
-fn sync_dir(path: &Path) -> io::Result<()> {
-    File::open(path.parent().unwrap_or(Path::new(".")))?.sync_all()
-}
-
-/// Only used for private, unpublished files in the locked sidecar. Do not
-/// follow pre-existing links or truncate hard links when recovering a crash.
+// An uncheckpointed file may belong to an interrupted process. Refuse to
+// guess its origin, even when its name matches the next batch exactly.
 pub(super) fn writer(path: &Path) -> io::Result<BufWriter<File>> {
-    if path.try_exists()? {
-        fs::remove_file(path)?;
-    }
-    Ok(BufWriter::with_capacity(
-        MIB as usize,
-        File::create_new(path)?,
-    ))
+    let file = File::create_new(path)
+        .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", path.display())))?;
+    Ok(BufWriter::with_capacity(MIB as usize, file))
 }
 
 pub(super) fn finish(mut w: BufWriter<File>) -> io::Result<u64> {

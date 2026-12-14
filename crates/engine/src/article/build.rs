@@ -426,19 +426,16 @@ fn prepare(source: &Source, root: &Path) -> io::Result<(PathBuf, BuildGuard)> {
     if !path.try_exists()? {
         fs::create_dir(&path)?;
     }
-    if !path.join("plan.json").try_exists()?
-        && fs::read_dir(&path)?.any(|e| {
-            e.map_or(true, |entry| {
-                entry.file_name() != "build.lock" && entry.file_name() != "plan.pending"
-            })
-        })
+    let planned = path.join("plan.json").try_exists()?;
+    if !planned
+        && fs::read_dir(&path)?.any(|e| e.map_or(true, |entry| entry.file_name() != "build.lock"))
     {
         return Err(invalid(
             "refusing to build in a nonempty directory without a plan",
         ));
     }
     let lock_path = path.join("build.lock");
-    let lock = if lock_path.try_exists()? {
+    let lock = if planned || lock_path.try_exists()? {
         File::open(lock_path)?
     } else {
         File::create_new(lock_path)?
