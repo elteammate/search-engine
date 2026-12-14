@@ -60,7 +60,7 @@ pub(super) struct DocumentWriter {
 impl DocumentWriter {
     pub fn create(directory: &Path) -> io::Result<Self> {
         use std::io::Write;
-        let mut file = std::io::BufWriter::new(File::create(directory.join("documents.zst"))?);
+        let mut file = std::io::BufWriter::new(File::create_new(directory.join("documents.zst"))?);
         file.write_all(DATA_MAGIC)?;
         Ok(Self {
             file,
@@ -119,7 +119,7 @@ impl DocumentWriter {
         if self.entries.windows(2).any(|w| w[0].id == w[1].id) {
             return Err(invalid("duplicate document ID"));
         }
-        let mut index = std::io::BufWriter::new(File::create(directory.join("documents.idx"))?);
+        let mut index = std::io::BufWriter::new(File::create_new(directory.join("documents.idx"))?);
         index.write_all(INDEX_MAGIC)?;
         index.write_all(&(self.entries.len() as u64).to_le_bytes())?;
         for e in self.entries {

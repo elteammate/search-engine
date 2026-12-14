@@ -277,7 +277,7 @@ fn invalid_inputs_fail_without_publishing_a_manifest() {
 }
 
 #[test]
-fn recovery_checks_inputs_and_only_consumes_the_saved_run_aliases() {
+fn recovery_checks_inputs_and_preserves_the_saved_runs() {
     use engine::corpus::resume_index;
     let root = Fixture::new("resume");
     let source = root.0.join("source.jsonl");
@@ -320,7 +320,10 @@ fn recovery_checks_inputs_and_only_consumes_the_saved_run_aliases() {
         assert!(resume_index(&recovery, &plan).await.is_err());
         for name in ["title-source-0.run", "content-source-0.run"] {
             assert!(root.0.join(name).is_file());
-            assert!(!recovery.join(name).exists());
+            assert_eq!(
+                fs::read(recovery.join(name)).unwrap(),
+                fs::read(root.0.join(name)).unwrap()
+            );
         }
         for name in [
             "manifest.json",
@@ -342,5 +345,60 @@ fn recovery_checks_inputs_and_only_consumes_the_saved_run_aliases() {
             corpus.run(&request, &NoopTracer).await.results,
             [DocId::new(9).unwrap()]
         );
+    });
+}
+
+#[test]
+fn recovery_leaves_inputs_and_existing_outputs_intact_on_failure() {
+    use engine::corpus::resume_index;
+    use std::os::unix::fs::symlink;
+    let root = Fixture::new("bad-recovery");
+    let source = root.0.join("source.jsonl");
+    let complete = root.0.join("complete");
+    let plan = root.0.join("plan.json");
+    fs::write(
+        &source,
+        r#"{"id":9,"title":"Nine","text":"nine lives","url":""}"#,
+    )
+    .unwrap();
+    let inputs = serde_json::json!({
+        "source": source, "wiki": "unknown", "documents": 1,
+        "analyzer": engine::tokenizer::ANALYZER_ID,
+        "title": ["title-source-0.run"], "content": ["content-source-0.run"],
+    });
+    fs::write(&plan, inputs.to_string()).unwrap();
+    on_runtime(async {
+        build_index(&source, &complete).await.unwrap();
+        let published = fs::read(complete.join("manifest.json")).unwrap();
+        for (case, contents) in [
+            ("missing-id", "lives\t2\n"),
+            ("truncated", "nine\t9"),
+            ("unordered", "nine\t9\nlives\t9\n"),
+            ("linked-input", "nine\t9\n"),
+            ("manifest.json.part", "nine\t9\n"),
+            ("content-0.bin", "nine\t9\n"),
+        ] {
+            let recovery = root.0.join(case);
+            fs::create_dir(&recovery).unwrap();
+            for file in ["documents.zst", "documents.idx"] {
+                fs::copy(complete.join(file), recovery.join(file)).unwrap();
+            }
+            let titles = recovery.join("title-source-0.run");
+            let postings = recovery.join("content-source-0.run");
+            fs::write(&titles, "nine\t9\n").unwrap();
+            if case == "linked-input" {
+                symlink(&titles, &postings).unwrap();
+            } else {
+                fs::write(&postings, contents).unwrap();
+            }
+            if case == "manifest.json.part" || case == "content-0.bin" {
+                symlink(complete.join("manifest.json"), recovery.join(case)).unwrap();
+            }
+            assert!(resume_index(&recovery, &plan).await.is_err(), "{case}");
+            assert_eq!(fs::read_to_string(&titles).unwrap(), "nine\t9\n");
+            assert_eq!(fs::read_to_string(&postings).unwrap(), contents);
+            assert_eq!(fs::read(complete.join("manifest.json")).unwrap(), published);
+            assert!(!recovery.join("manifest.json").exists());
+        }
     });
 }

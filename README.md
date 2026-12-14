@@ -183,6 +183,16 @@ at a 64 MiB directory budget. Opening checks the manifest and analyzer,
 binds the shards per field and loads the term and document directories.
 It needs no source JSONL. Posting payloads and article bodies stay on disk.
 
+For an interrupted merge, `web-ui --resume-index DIR PLAN.json` takes a
+complete document store and sorted, newline-terminated spill runs from that
+same build. The plan names the source, wiki, analyzer, document count and
+the `title` and `content` lists of local `FIELD-source-*.run` files. Recovery
+checks ordering and document IDs. Only the experimenter can establish that
+the selected runs cover every term. It keeps supplied files and refuses
+symlinks for run inputs or occupied output names. Retry a failed merge in
+a fresh directory with the same inputs. Publication uses a same-directory
+hard link for the final manifest.
+
 The document store groups complete JSON records in independent zstd frames
 targeting 256 KiB. A larger record gets its own frame up to 16 MiB. The engine
 caches the last decoded frame. Page and raw-text requests read documents on the

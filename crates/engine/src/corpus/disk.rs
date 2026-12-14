@@ -4,7 +4,8 @@ use super::{
     documents::{DocumentWriter, Documents},
 };
 use crate::{
-    Document,
+    Document, Term,
+    core::DocId,
     index::{builder::DiskIndexWriter, format::ENTRY_SIZE, loader, storage::learned::Codec},
 };
 use serde::{Deserialize, Serialize};
@@ -79,169 +80,179 @@ pub(super) async fn open(directory: &Path) -> io::Result<Corpus> {
     })
 }
 
+/// Only a run created by this build may be unlinked after a successful merge.
+struct Run {
+    path: PathBuf,
+    temporary: bool,
+}
+fn discard_temporary(runs: &[Run]) -> io::Result<()> {
+    for run in runs.iter().filter(|r| r.temporary) {
+        fs::remove_file(&run.path)?;
+    }
+    Ok(())
+}
+
 fn spill(
-    map: &mut HashMap<crate::Term, Vec<u32>>,
+    map: &mut HashMap<Term, Vec<u32>>,
     directory: &Path,
     field: &str,
-    paths: &mut Vec<PathBuf>,
+    paths: &mut Vec<Run>,
 ) -> io::Result<()> {
     if map.is_empty() {
         return Ok(());
     }
     let path = directory.join(format!("{field}-{}.run", paths.len()));
-    let mut output = BufWriter::with_capacity(RUN_BUFFER_BYTES, File::create(&path)?);
+    let mut output = BufWriter::with_capacity(RUN_BUFFER_BYTES, File::create_new(&path)?);
     let mut terms: Vec<_> = map.drain().collect();
     terms.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     for (term, mut ids) in terms {
         ids.sort_unstable();
-        ids.dedup();
         for id in ids {
             writeln!(output, "{term}\t{id}")?;
         }
     }
     output.flush()?;
-    paths.push(path);
+    paths.push(Run {
+        path,
+        temporary: true,
+    });
     Ok(())
 }
-fn next(reader: &mut BufReader<File>) -> io::Result<Option<(crate::Term, u32)>> {
-    let mut line = String::new();
-    if reader.read_line(&mut line)? == 0 {
-        return Ok(None);
-    }
-    let (term, id) = line
-        .trim_end_matches('\n')
-        // Unicode word segments can contain a tab before an extending mark.
-        // Only the final tab separates the term from its document ID.
-        .rsplit_once('\t')
-        .ok_or_else(|| invalid("bad posting run"))?;
-    Ok(Some((
-        crate::Term::new(term),
-        id.parse().map_err(|_| invalid("bad posting ID"))?,
-    )))
+
+#[derive(Default)]
+struct Merge {
+    readers: Vec<BufReader<File>>,
+    heap: BinaryHeap<Reverse<(Term, DocId, usize)>>,
+    line: String,
 }
-// Multi-pass fan-in bounds open files even when building a full dump.
-fn compact(mut paths: Vec<PathBuf>, directory: &Path, field: &str) -> io::Result<Vec<PathBuf>> {
-    let mut pass = 0;
-    while paths.len() > 64 {
-        let mut output_paths = Vec::new();
-        for (group, chunk) in paths.chunks(64).enumerate() {
-            let output_path = directory.join(format!("{field}-merge-{pass}-{group}.run"));
-            let mut output =
-                BufWriter::with_capacity(RUN_BUFFER_BYTES, File::create(&output_path)?);
-            let mut readers: Vec<_> = chunk
-                .iter()
-                .map(|p| File::open(p).map(|file| BufReader::with_capacity(RUN_BUFFER_BYTES, file)))
-                .collect::<io::Result<_>>()?;
-            let mut heap = BinaryHeap::new();
-            for (i, reader) in readers.iter_mut().enumerate() {
-                if let Some((term, id)) = next(reader)? {
-                    heap.push(Reverse((term, id, i)));
+
+impl Merge {
+    fn open(runs: &[Run]) -> io::Result<Self> {
+        let mut merged = Self::default();
+        for (i, run) in runs.iter().enumerate() {
+            merged.readers.push(BufReader::with_capacity(
+                RUN_BUFFER_BYTES,
+                File::open(&run.path)?,
+            ));
+            merged.read(i)?;
+        }
+        Ok(merged)
+    }
+
+    fn read(&mut self, i: usize) -> io::Result<()> {
+        self.line.clear();
+        if self.readers[i].read_line(&mut self.line)? != 0 {
+            // A Unicode term can contain a tab before an extending mark.
+            let (term, id) = self
+                .line
+                .strip_suffix('\n')
+                .and_then(|row| row.rsplit_once('\t'))
+                .filter(|(term, _)| !term.is_empty())
+                .ok_or_else(|| invalid("bad or truncated posting run"))?;
+            let id = id.parse::<DocId>().map_err(|_| invalid("bad posting ID"))?;
+            self.heap.push(Reverse((Term::new(term), id, i)));
+        }
+        Ok(())
+    }
+
+    /// Refill the winning input before returning a row. The new minimum
+    /// reveals duplicates both within a run and across run boundaries.
+    fn pop(&mut self) -> io::Result<Option<(Term, DocId)>> {
+        while let Some(Reverse((term, id, i))) = self.heap.pop() {
+            self.read(i)?;
+            if let Some(Reverse((key, next, _))) = self.heap.peek() {
+                match (key, *next).cmp(&(&term, id)) {
+                    std::cmp::Ordering::Less => return Err(invalid("unordered posting run")),
+                    std::cmp::Ordering::Equal => continue,
+                    std::cmp::Ordering::Greater => {}
                 }
             }
-            let mut previous = None;
-            while let Some(Reverse((term, id, i))) = heap.pop() {
-                if previous
-                    .as_ref()
-                    .is_none_or(|(old_term, old_id)| old_term != &term || *old_id != id)
-                {
-                    writeln!(output, "{term}\t{id}")?;
-                    previous = Some((term, id));
-                }
-                if let Some((term, id)) = next(&mut readers[i])? {
-                    heap.push(Reverse((term, id, i)));
-                }
+            return Ok(Some((term, id)));
+        }
+        Ok(None)
+    }
+}
+
+// Bound fan-in even when building a full dump.
+fn compact(mut runs: Vec<Run>, directory: &Path, field: &str) -> io::Result<Vec<Run>> {
+    let mut pass = 0;
+    while runs.len() > 64 {
+        let mut next = Vec::new();
+        for (group, chunk) in runs.chunks(64).enumerate() {
+            let path = directory.join(format!("{field}-merge-{pass}-{group}.run"));
+            let mut output = BufWriter::with_capacity(RUN_BUFFER_BYTES, File::create_new(&path)?);
+            let mut merged = Merge::open(chunk)?;
+            while let Some((term, id)) = merged.pop()? {
+                writeln!(output, "{term}\t{id}")?;
             }
             output.flush()?;
-            drop(readers);
-            for path in chunk {
-                fs::remove_file(path)?;
-            }
-            output_paths.push(output_path);
+            discard_temporary(chunk)?;
+            next.push(Run {
+                path,
+                temporary: true,
+            });
             eprintln!(
                 "Compacted {field} pass {pass} group {} of {}",
                 group + 1,
-                paths.len().div_ceil(64)
+                runs.len().div_ceil(64)
             );
         }
-        paths = output_paths;
+        runs = next;
         pass += 1;
     }
-    Ok(paths)
+    Ok(runs)
 }
 
 async fn merge(
-    paths: &[PathBuf],
+    runs: &[Run],
     directory: &Path,
     field: &str,
     directory_budget: usize,
+    live: Option<&[DocId]>,
 ) -> io::Result<(usize, usize)> {
-    let mut readers: Vec<_> = paths
-        .iter()
-        .map(|p| File::open(p).map(|file| BufReader::with_capacity(RUN_BUFFER_BYTES, file)))
-        .collect::<io::Result<_>>()?;
-    let mut heap = BinaryHeap::new();
-    for (i, reader) in readers.iter_mut().enumerate() {
-        if let Some((term, id)) = next(reader)? {
-            heap.push(Reverse((term, id, i)));
-        }
-    }
+    let mut merged = Merge::open(runs)?;
+    let create = |shard| {
+        DiskIndexWriter::create_compressed(
+            directory.join(format!("{field}-{shard}.bin")),
+            Codec::Learned,
+        )
+    };
     let mut shard = 0;
     let mut directory_bytes = 0;
-    let mut writer = DiskIndexWriter::create_compressed(
-        directory.join(format!("{field}-{shard}.bin")),
-        Codec::Learned,
-    )
-    .await?;
-    let mut term = crate::Term::default();
+    let mut writer = create(shard).await?;
     let mut ids = Vec::new();
     let mut count = 0;
-    while let Some(Reverse((key, id, source))) = heap.pop() {
-        if key != term && !ids.is_empty() {
-            if directory_bytes > 0 && directory_bytes + ENTRY_SIZE + term.len() > directory_budget {
-                writer.finish().await?;
-                shard += 1;
-                writer = DiskIndexWriter::create_compressed(
-                    directory.join(format!("{field}-{shard}.bin")),
-                    Codec::Learned,
-                )
-                .await?;
-                directory_bytes = 0;
-            }
-            directory_bytes += ENTRY_SIZE + term.len();
-            writer.append(std::mem::take(&mut term), &ids).await?;
-            ids.clear();
-            count += 1;
-            if count % 100_000 == 0 {
-                eprintln!("  {field}: {count} lists across {} files", shard + 1);
-            }
+    while let Some((term, first)) = merged.pop()? {
+        ids.clear();
+        ids.push(first);
+        while merged
+            .heap
+            .peek()
+            .is_some_and(|Reverse((key, ..))| key == &term)
+        {
+            ids.push(merged.pop()?.unwrap().1);
         }
-        term = key;
-        let id = crate::core::DocId::new(id).ok_or_else(|| io::Error::other("zero document ID"))?;
-        if ids.last() != Some(&id) {
-            ids.push(id);
+        if let Some(live) = live
+            && ids.iter().any(|id| live.binary_search(id).is_err())
+        {
+            return Err(invalid("saved posting refers to an unknown document"));
         }
-        if let Some((key, id)) = next(&mut readers[source])? {
-            heap.push(Reverse((key, id, source)));
-        }
-    }
-    if !ids.is_empty() {
-        if directory_bytes > 0 && directory_bytes + ENTRY_SIZE + term.len() > directory_budget {
+        let entry = ENTRY_SIZE + term.len();
+        if directory_bytes != 0 && directory_bytes + entry > directory_budget {
             writer.finish().await?;
             shard += 1;
-            writer = DiskIndexWriter::create_compressed(
-                directory.join(format!("{field}-{shard}.bin")),
-                Codec::Learned,
-            )
-            .await?;
+            writer = create(shard).await?;
+            directory_bytes = 0;
         }
-        writer.append(term, ids).await?;
+        directory_bytes += entry;
+        writer.append(term, &ids).await?;
         count += 1;
+        if count % 100_000 == 0 {
+            eprintln!("  {field}: {count} lists across {} files", shard + 1);
+        }
     }
     writer.finish().await?;
-    drop(readers);
-    for path in paths {
-        fs::remove_file(path)?;
-    }
+    discard_temporary(runs)?;
     Ok((count, shard + 1))
 }
 
@@ -250,8 +261,8 @@ async fn merge(
 pub async fn build(source: &Path, directory: &Path) -> io::Result<()> {
     fs::create_dir(directory)?;
     let mut docs = DocumentWriter::create(directory)?;
-    let mut wiki = String::from("unknown");
-    let mut maps = [HashMap::new(), HashMap::new()];
+    let mut wiki = "unknown";
+    let mut maps = [HashMap::<Term, Vec<u32>>::new(), HashMap::new()];
     let mut paths = [vec![], vec![]];
     let fields = ["title", "content"];
     let mut pairs = 0;
@@ -273,33 +284,28 @@ pub async fn build(source: &Path, directory: &Path) -> io::Result<()> {
                 "compressed document IDs must be nonzero and fit 32 bits",
             ));
         }
-        if docs.len() == 0 {
-            wiki = if doc.url.starts_with("https://en.wikipedia.org/") {
-                "enwiki".into()
-            } else if doc.url.starts_with("https://simple.wikipedia.org/") {
-                "simplewiki".into()
-            } else {
-                "unknown".into()
-            };
-        }
-        if doc.url.starts_with("https://fr.wikipedia.org/") {
-            wiki = if wiki == "enwiki" || wiki == "enwiki+frwiki" {
-                "enwiki+frwiki".into()
-            } else {
-                "frwiki".into()
-            };
-        } else if doc.url.starts_with("https://en.wikipedia.org/") && wiki == "frwiki" {
-            wiki = "enwiki+frwiki".into();
-        }
+        let en = doc.url.starts_with("https://en.wikipedia.org/");
+        let fr = doc.url.starts_with("https://fr.wikipedia.org/");
+        wiki = match wiki {
+            "frwiki" if en => "enwiki+frwiki",
+            "enwiki" | "enwiki+frwiki" if fr => "enwiki+frwiki",
+            _ if fr => "frwiki",
+            _ if docs.len() == 0 && en => "enwiki",
+            _ if docs.len() == 0 && doc.url.starts_with("https://simple.wikipedia.org/") => {
+                "simplewiki"
+            }
+            _ => wiki,
+        };
         docs.push(doc.id, line.as_bytes())?;
-        for (field, text) in [&doc.title, &doc.text].into_iter().enumerate() {
-            let tokens: HashSet<_> = crate::tokenizer::tokenize(text).collect();
-            pairs += tokens.len();
-            for token in tokens {
-                maps[field]
-                    .entry(token)
-                    .or_insert_with(Vec::new)
-                    .push(doc.id);
+        // A spill never splits a document. Repeated tokens therefore see
+        // this ID at the tail without a second per-document term set.
+        for (map, text) in maps.iter_mut().zip([&doc.title, &doc.text]) {
+            for token in crate::tokenizer::tokenize(text) {
+                let ids = map.entry(token).or_default();
+                if ids.last() != Some(&doc.id) {
+                    ids.push(doc.id);
+                    pairs += 1;
+                }
             }
         }
         // Bound temporary posting memory independently of corpus size.
@@ -318,7 +324,7 @@ pub async fn build(source: &Path, directory: &Path) -> io::Result<()> {
     }
     let documents = docs.len();
     docs.finish(directory)?;
-    finish_index(source, directory, wiki, documents, paths).await
+    finish_index(source, directory, wiki, documents, paths, None).await
 }
 
 #[derive(Deserialize)]
@@ -332,61 +338,75 @@ struct MergePlan {
 }
 
 /// Finish an incomplete index using a saved plan and a complete document
-/// store. A successful merge consumes the named run aliases in this directory.
-/// Use fresh hard links to keep the original spill runs intact.
+/// store. The caller supplies sorted runs from the same build. Recovery
+/// leaves these inputs intact, including on error.
 pub async fn resume(directory: &Path, plan: &Path) -> io::Result<()> {
     let plan: MergePlan = serde_json::from_reader(File::open(plan)?).map_err(io::Error::other)?;
     if plan.analyzer != crate::tokenizer::ANALYZER_ID
         || plan.documents == 0
-        || directory.join("manifest.json").exists()
+        || directory.join("manifest.json").try_exists()?
     {
         return Err(invalid("invalid or already completed merge recovery"));
     }
-    // Validate all IDs, offsets and the count before touching saved run aliases.
-    drop(Documents::open(directory, plan.documents)?);
+    let live = Documents::open(directory, plan.documents)?.live_ids(usize::MAX)?;
     let mut paths = [Vec::new(), Vec::new()];
-    for (field, names) in [plan.title, plan.content].into_iter().enumerate() {
+    for ((field, names), runs) in [("title", plan.title), ("content", plan.content)]
+        .into_iter()
+        .zip(&mut paths)
+    {
         if names.is_empty() {
             return Err(invalid("empty merge recovery field"));
         }
-        for name in names {
-            if Path::new(&name).file_name().and_then(|n| n.to_str()) != Some(&name)
-                || !name.starts_with(if field == 0 {
-                    "title-source-"
-                } else {
-                    "content-source-"
-                })
+        let prefix = format!("{field}-source-");
+        let mut seen = HashSet::new();
+        for name in &names {
+            if Path::new(name).file_name().and_then(|n| n.to_str()) != Some(name)
+                || !name.starts_with(&prefix)
                 || !name.ends_with(".run")
+                || !seen.insert(name)
             {
                 return Err(invalid("unsafe merge recovery run name"));
             }
             let path = directory.join(name);
-            if !path.is_file() || path.metadata()?.len() == 0 {
+            let metadata = path.symlink_metadata()?;
+            if !metadata.is_file() || metadata.len() == 0 {
                 return Err(invalid("missing or empty merge recovery input"));
             }
-            paths[field].push(path);
+            runs.push(Run {
+                path,
+                temporary: false,
+            });
         }
     }
     eprintln!("Resuming saved postings for {} documents", plan.documents);
-    finish_index(&plan.source, directory, plan.wiki, plan.documents, paths).await
+    finish_index(
+        &plan.source,
+        directory,
+        &plan.wiki,
+        plan.documents,
+        paths,
+        Some(&live),
+    )
+    .await
 }
 
 async fn finish_index(
     source: &Path,
     directory: &Path,
-    wiki: String,
+    wiki: &str,
     documents: usize,
-    mut paths: [Vec<PathBuf>; 2],
+    [titles, contents]: [Vec<Run>; 2],
+    live: Option<&[DocId]>,
 ) -> io::Result<()> {
-    let paths = [
-        compact(std::mem::take(&mut paths[0]), directory, "title")?,
-        compact(std::mem::take(&mut paths[1]), directory, "content")?,
-    ];
-    let (title_terms, title_files) = merge(&paths[0], directory, "title", 64 * 1024 * 1024).await?;
-    let (content_terms, content_files) =
-        merge(&paths[1], directory, "content", 64 * 1024 * 1024).await?;
+    let mut output = File::create_new(directory.join("manifest.json.part"))?;
+    let finish = async |runs, field| {
+        let runs = compact(runs, directory, field)?;
+        merge(&runs, directory, field, 64 * 1024 * 1024, live).await
+    };
+    let (title_terms, title_files) = finish(titles, "title").await?;
+    let (content_terms, content_files) = finish(contents, "content").await?;
     let manifest = Manifest {
-        wiki,
+        wiki: wiki.to_owned(),
         version: 5,
         analyzer: crate::tokenizer::ANALYZER_ID.into(),
         title_files,
@@ -396,13 +416,12 @@ async fn finish_index(
         content_terms,
         source: source.display().to_string(),
     };
-    let mut output = File::create(directory.join("manifest.json.part"))?;
     serde_json::to_writer_pretty(&mut output, &manifest)?;
     output.sync_all()?;
-    fs::rename(
-        directory.join("manifest.json.part"),
-        directory.join("manifest.json"),
-    )?;
+    // Publish atomically without replacing even a dangling symlink.
+    let partial = directory.join("manifest.json.part");
+    fs::hard_link(&partial, directory.join("manifest.json"))?;
+    fs::remove_file(partial)?;
     File::open(directory)?.sync_all()?;
     eprintln!(
         "Disk index ready: {} documents, {title_terms} title terms, {content_terms} content terms",
@@ -418,16 +437,20 @@ mod tests {
     fn posting_run_preserves_embedded_tab_and_parses_final_document_id() {
         let path = std::env::temp_dir().join(format!("posting-tab-{}.run", std::process::id()));
         fs::write(&path, "\t\u{0cc6}\t22967\nordinary\t42\n").unwrap();
-        let mut reader = BufReader::new(File::open(&path).unwrap());
+        let run = Run {
+            path: path.clone(),
+            temporary: false,
+        };
+        let mut merged = Merge::open(&[run]).unwrap();
         assert_eq!(
-            next(&mut reader).unwrap(),
-            Some((crate::Term::new("\t\u{0cc6}"), 22967))
+            merged.pop().unwrap(),
+            Some((Term::new("\t\u{0cc6}"), DocId::new(22967).unwrap()))
         );
         assert_eq!(
-            next(&mut reader).unwrap(),
-            Some((crate::Term::new("ordinary"), 42))
+            merged.pop().unwrap(),
+            Some((Term::new("ordinary"), DocId::new(42).unwrap()))
         );
-        assert_eq!(next(&mut reader).unwrap(), None);
+        assert_eq!(merged.pop().unwrap(), None);
         fs::remove_file(path).unwrap();
     }
 
@@ -439,7 +462,10 @@ mod tests {
         for n in 1..=65 {
             let path = root.join(format!("{n}.run"));
             fs::write(&path, format!("a\t1\nb\t{n}\n")).unwrap();
-            paths.push(path);
+            paths.push(Run {
+                path,
+                temporary: true,
+            });
         }
         let paths = compact(paths, &root, "test").unwrap();
         assert_eq!(paths.len(), 2);
@@ -447,7 +473,10 @@ mod tests {
             .build()
             .unwrap()
             .block_on(async {
-                assert_eq!(merge(&paths, &root, "index", 41).await.unwrap(), (2, 2));
+                assert_eq!(
+                    merge(&paths, &root, "index", 41, None).await.unwrap(),
+                    (2, 2)
+                );
                 let mut index = loader::open(root.join("index-0.bin")).await.unwrap();
                 loader::open_into(root.join("index-1.bin"), &mut index)
                     .await

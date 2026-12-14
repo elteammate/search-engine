@@ -14,7 +14,7 @@ exercise it without starting a server.
 | Owner | Contract |
 | --- | --- |
 | `engine::corpus::build_index` | Stream JSONL or `.zst` into a **new** directory, spill and merge field runs, store complete records and publish the manifest last. |
-| `engine::corpus::resume_index` | Validate a saved merge plan and complete document store in an incomplete directory. Success consumes the run names there. Use disposable aliases to retain originals. |
+| `engine::corpus::resume_index` | Validate a saved merge plan and complete document store in an incomplete directory. The builder keeps the supplied runs and discards only its own temporary files. |
 | `Corpus::open(path, &config).await` | A file loads plain JSONL into RAM. A directory opens an existing snapshot read-only. Prepare any explicitly requested complements before returning. `AuxConfig::default()` disables them. |
 | `Corpus::from_index(index)` | Reuse one classic RAM index and its documents. Reject zero or duplicate IDs. Build distinct title/content Boolean postings in ascending ID order. |
 | `Corpus::run(&request, &tracer).await` | Evaluate Rhai, resolve terms against the snapshot, plan and execute. Return IDs, the plan and explanation, phase durations, truncation and any staged error. The caller supplies a tracer such as `NoopTracer` or `RecordingTracer` and owns recording completion. |

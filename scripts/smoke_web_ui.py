@@ -191,13 +191,15 @@ def check_recovery(binary, builder, root):
     for name in ("documents.idx", "documents.zst"):
         (recovery / name).write_bytes((reference / name).read_bytes())
     inputs = json.loads((reference / "manifest.json").read_bytes())
+    saved = {}
     for field, token in [("title", "common"), ("content", "word")]:
         name = f"{field}-source-0.run"
         inputs[field] = [name]
         (recovery / name).write_text("".join(f"{token}\t{n}\n" for n in ids), encoding="ascii")
+        saved[name] = (recovery / name).read_bytes()
     plan.write_text(json.dumps(inputs), encoding="utf-8")
     subprocess.run([binary, "--resume-index", recovery, plan], check=True, timeout=30)
-    assert {p.name: p.read_bytes() for p in reference.iterdir()} == {
+    assert saved | {p.name: p.read_bytes() for p in reference.iterdir()} == {
         p.name: p.read_bytes() for p in recovery.iterdir()}
     with serve(binary, recovery) as api:
         script = 'load(TITLE,"common",NONE) & load(CONTENT,"word",NONE)'
