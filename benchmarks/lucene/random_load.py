@@ -2,6 +2,7 @@
 """Seeded, closed-loop process-worker load comparison. No production engine changes."""
 import argparse
 import collections
+from contextlib import ExitStack
 import datetime
 import hashlib
 import json
@@ -15,7 +16,7 @@ import struct
 import subprocess
 import time
 
-ROOT = Path(__file__).resolve().parents[2]
+from bench_paths import BUNDLE, L0, ROOT
 
 
 def vocabulary(index, rng):
@@ -94,157 +95,113 @@ def quantile(values, q):
     return sorted(values)[max(0, math.ceil(len(values) * q) - 1)] / 1000
 
 
-def run_trial(args, queries, engine, workers, trial):
-    if args.threaded:
-        return run_threaded(args, queries, engine, workers, trial)
-    label = f"{engine}-c{workers}-t{trial}"
-    go = args.output / f"{label}.go"
-    processes = []
-    handles = []
+def snapshot_affinity(pid, path):
+    affinities = {}
+    for task in Path(f"/proc/{pid}/task").iterdir():
+        try:
+            status = (task / "status").read_text()
+            affinities[task.name] = [line for line in status.splitlines()
+                                     if line.startswith(("Name:", "Cpus_allowed_list:"))]
+        except FileNotFoundError:
+            pass
+    path.write_text(json.dumps(affinities, indent=2))
+
+
+def sample_memory(pid, peaks):
     try:
-        # Open/warm each worker separately to bound startup memory/IO pressure.
-        for worker in range(workers):
-            prefix = args.output / f"{label}-w{worker}"
-            env = os.environ.copy()
-            for key in ("BENCH_PERF_CONTROL", "BENCH_PERF_ACK", "BENCH_JFR"):
-                env.pop(key, None)
-            env.pop("BENCH_RETAIN_QUERY_TERMS", None)
-            env.update(BENCH_ORDER=str(args.output / f"order-{worker}.txt"),
-                       BENCH_READY=str(prefix) + ".ready", BENCH_GO=str(go),
-                       BENCH_METRICS=str(prefix) + ".metrics.json")
-            command = ([str(ROOT / "target/release/examples/lucene_bench"), "bench", str(args.l0_index)]
-                       if engine == "l0" else
-                       [str(args.bundle / "lucene"), "bench", str(args.lucene_index)])
-            command = ["taskset", "-c", str(args.cpus[worker]), *command,
-                       str(queries), str(args.warmup), str(args.rounds)]
-            stdout = open(str(prefix) + ".jsonl", "w")
-            stderr = open(str(prefix) + ".log", "w")
-            handles.extend([stdout, stderr])
-            process = subprocess.Popen(command, env=env, stdout=stdout, stderr=stderr)
-            processes.append((process, prefix))
-            deadline = time.monotonic() + 600
-            while not Path(str(prefix) + ".ready").exists():
-                if process.poll() is not None:
-                    raise RuntimeError(f"{prefix} exited during warmup: {process.returncode}")
-                if time.monotonic() > deadline:
-                    raise TimeoutError(f"{prefix} warmup timeout")
-                time.sleep(.1)
-        go.write_text("go")
-        deadline = time.monotonic() + 600
-        while any(p.poll() is None for p, _ in processes):
-            if any(p.poll() not in (None, 0) for p, _ in processes):
-                raise RuntimeError(f"{label}: worker failed; inspect logs")
-            if time.monotonic() > deadline:
-                raise TimeoutError(f"{label}: measured phase timeout")
-            time.sleep(.1)
-        results, metrics = [], []
-        for process, prefix in processes:
-            if process.returncode:
-                raise RuntimeError(f"{prefix}: exit {process.returncode}")
-            results.append([json.loads(line) for line in Path(str(prefix) + ".jsonl").read_text().splitlines()])
-            metrics.append(json.loads(Path(str(prefix) + ".metrics.json").read_text()))
-        start = min(m["start_unix_ms"] for m in metrics)
-        end = max(m["start_unix_ms"] + m["elapsed_ns"] / 1e6 for m in metrics)
-        requests = sum(m["requests"] for m in metrics)
-        return results, {"engine": engine, "workers": workers, "trial": trial,
-                         "requests": requests, "seconds": (end - start) / 1000,
-                         "qps": requests / ((end - start) / 1000), "worker_metrics": metrics}
-    finally:
-        for process, _ in processes:
-            if process.poll() is None:
-                process.terminate()
-        for process, _ in processes:
-            try:
-                process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
-        for handle in handles:
-            handle.close()
+        status = Path(f"/proc/{pid}/status").read_text()
+    except FileNotFoundError:
+        return
+    for line in status.splitlines():
+        if line.startswith(("VmRSS:", "VmSwap:")):
+            key = "peak_rss_kib" if line.startswith("VmRSS:") else "peak_swap_kib"
+            peaks[key] = max(peaks[key], int(line.split()[1]))
 
 
-def run_threaded(args, queries, engine, workers, trial):
-    label = f"{engine}-c{workers}-t{trial}"
-    prefix = args.output / label
-    go = args.output / f"{label}.go"
-    prefixes = [args.output / f"{label}-w{i}" for i in range(workers)]
-    cpus = ",".join(map(str, args.cpus[:workers]))
-    binary = ROOT / "target/release/examples/lucene_bench" if engine == "l0" else args.bundle / "lucene"
+def run_trial(args, queries, engine, workers, trial):
+    """One barrier and one timing calculation for both worker arrangements."""
+    prefix = args.output / f"{engine}-c{workers}-t{trial}"
+    go = Path(f"{prefix}.go")
+    outputs = [f"{prefix}-w{i}" for i in range(workers)]
+    binary = L0 if engine == "l0" else args.bundle / "lucene"
     index = args.l0_index if engine == "l0" else args.lucene_index
-    command = ["taskset", "-c", cpus, str(binary), "threads", str(index), str(queries),
-               str(args.warmup), str(args.rounds), cpus, str(prefix), str(args.output), str(go)]
+    inputs = [str(index), str(queries), str(args.warmup), str(args.rounds)]
     env = os.environ.copy()
     for key in ("BENCH_PERF_CONTROL", "BENCH_PERF_ACK", "BENCH_JFR", "BENCH_RETAIN_QUERY_TERMS"):
         env.pop(key, None)
-    env["BENCH_AFFINITY"] = str(args.bundle / "libbench-affinity.so")
-    peak_rss = 0
-    peak_swap = 0
-    def resources(pid):
-        nonlocal peak_rss, peak_swap
+    processes = []
+    extra = {}
+
+    def wait_for(phase, pending=()):
+        deadline = time.monotonic() + 600
+        while True:
+            codes = [p.poll() for p in processes]
+            if any(code not in (None, 0) for code in codes) or (pending and 0 in codes):
+                raise RuntimeError(f"{prefix}: worker exited during {phase}, see logs")
+            if pending:
+                if all(Path(p + ".ready").exists() for p in pending):
+                    return
+            elif None not in codes:
+                return
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"{prefix}: {phase} timeout")
+            if args.threaded:
+                sample_memory(processes[0].pid, extra)
+            time.sleep(.1)
+
+    def start(command, base, pending):
+        log = files.enter_context(open(base + ".log", "w"))
+        stdout = log if args.threaded else files.enter_context(open(base + ".jsonl", "w"))
+        processes.append(subprocess.Popen(command, env=env, stdout=stdout, stderr=log))
+        wait_for("warmup", pending)
+
+    with ExitStack() as files:
         try:
-            status = Path(f"/proc/{pid}/status").read_text()
-            values = {line.split(":")[0]: int(line.split()[1])
-                      for line in status.splitlines() if line.startswith(("VmRSS:", "VmSwap:"))}
-            peak_rss = max(peak_rss, values.get("VmRSS", 0))
-            peak_swap = max(peak_swap, values.get("VmSwap", 0))
-        except FileNotFoundError:
-            pass
-    with open(str(prefix) + ".log", "w") as err:
-        process = subprocess.Popen(command, stdout=err, stderr=err, env=env)
-        try:
-            deadline = time.monotonic() + 600
-            while not all(Path(str(p) + ".ready").exists() for p in prefixes):
-                if process.poll() is not None:
-                    raise RuntimeError(f"{label}: failed during prepare, see log")
-                if time.monotonic() > deadline:
-                    raise TimeoutError(f"{label}: prepare timeout")
-                resources(process.pid)
-                time.sleep(.1)
-            # Keep a snapshot proving thread affinity and report actual process memory.
-            affinities = {}
-            for task in Path(f"/proc/{process.pid}/task").iterdir():
-                try:
-                    status = (task / "status").read_text()
-                    affinities[task.name] = [line for line in status.splitlines()
-                                            if line.startswith(("Name:", "Cpus_allowed_list:"))]
-                except FileNotFoundError:
-                    pass
-            Path(str(prefix) + ".affinity.json").write_text(json.dumps(affinities, indent=2))
+            if args.threaded:
+                cpus = ",".join(map(str, args.cpus[:workers]))
+                command = ["taskset", "-c", cpus, str(binary), "threads", *inputs,
+                           cpus, str(prefix), str(args.output), str(go)]
+                env["BENCH_AFFINITY"] = str(args.bundle / "libbench-affinity.so")
+                extra.update(command=command, peak_rss_kib=0, peak_swap_kib=0)
+                start(command, str(prefix), outputs)
+                snapshot_affinity(processes[0].pid, Path(f"{prefix}.affinity.json"))
+            else:
+                # Open process workers in sequence to bound startup memory and I/O.
+                for i, base in enumerate(outputs):
+                    command = ["taskset", "-c", str(args.cpus[i]), str(binary), "bench", *inputs]
+                    env.update(BENCH_ORDER=str(args.output / f"order-{i}.txt"),
+                               BENCH_READY=base + ".ready", BENCH_GO=str(go),
+                               BENCH_METRICS=base + ".metrics.json")
+                    start(command, base, [base])
             go.write_text("go")
-            deadline = time.monotonic() + 600
-            while process.poll() is None:
-                if time.monotonic() > deadline:
-                    raise TimeoutError(f"{label}: measurement timeout")
-                resources(process.pid)
-                time.sleep(.1)
-            if process.returncode:
-                raise RuntimeError(f"{label}: failed with {process.returncode}, see log")
+            wait_for("measurement")
         finally:
-            if process.poll() is None:
-                process.terminate()
+            for p in processes:
+                if p.poll() is None:
+                    p.terminate()
+            for p in processes:
                 try:
-                    process.wait(timeout=10)
+                    p.wait(timeout=10)
                 except subprocess.TimeoutExpired:
-                    process.kill()
-                    process.wait()
-    results = [[json.loads(line) for line in Path(str(p) + ".jsonl").read_text().splitlines()]
-               for p in prefixes]
-    metrics = [json.loads(Path(str(p) + ".metrics.json").read_text()) for p in prefixes]
+                    p.kill()
+                    p.wait()
+
+    results = [[json.loads(line) for line in Path(p + ".jsonl").read_text().splitlines()]
+               for p in outputs]
+    metrics = [json.loads(Path(p + ".metrics.json").read_text()) for p in outputs]
     start = min(m["start_unix_ms"] for m in metrics)
     end = max(m["start_unix_ms"] + m["elapsed_ns"] / 1e6 for m in metrics)
+    seconds = (end - start) / 1000
     requests = sum(m["requests"] for m in metrics)
-    return results, {"engine": engine, "workers": workers, "trial": trial,
-                     "requests": requests, "seconds": (end - start) / 1000,
-                     "qps": requests / ((end - start) / 1000),
-                     "peak_rss_kib": peak_rss, "peak_swap_kib": peak_swap,
-                     "worker_metrics": metrics, "command": command}
+    return results, dict(engine=engine, workers=workers, trial=trial, requests=requests,
+                         seconds=seconds, qps=requests / seconds, worker_metrics=metrics, **extra)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--l0-index", type=Path, required=True)
     parser.add_argument("--lucene-index", type=Path, required=True)
-    parser.add_argument("--bundle", type=Path, default=ROOT / "data/lucene-portable")
+    parser.add_argument("--bundle", type=Path, default=BUNDLE)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--threaded", action="store_true", help="Share immutable index data in one process with pinned query threads")
     parser.add_argument("--seed", type=int, default=20261018)

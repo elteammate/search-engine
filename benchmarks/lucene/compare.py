@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Run sequential warmed L0/Lucene trials, fail on differing ordered-ID digests."""
 import argparse, datetime, hashlib, json, os, pathlib, platform, statistics, subprocess, time, resource
-ROOT=pathlib.Path(__file__).resolve().parents[2]
+from bench_paths import BUNDLE, L0, ROOT
 p=argparse.ArgumentParser()
 p.add_argument('--l0-index',type=pathlib.Path,required=True)
 p.add_argument('--lucene-index',type=pathlib.Path,required=True)
-p.add_argument('--bundle',type=pathlib.Path,default=ROOT/'data/lucene-portable')
+p.add_argument('--bundle',type=pathlib.Path,default=BUNDLE)
 p.add_argument('--output',type=pathlib.Path,required=True)
 p.add_argument('--l0-memory-mib',type=int,default=None,help='Optional native L0 address-space cap; excludes JVM')
 p.add_argument('--cpu',type=int,default=min(os.sched_getaffinity(0)))
@@ -17,7 +17,7 @@ if min(a.warmup,a.rounds,a.trials)<1:p.error('warmup, rounds and trials must be 
 a.output.mkdir(parents=True,exist_ok=False)
 queries=ROOT/'benchmarks/lucene/queries.tsv'
 commands={
- 'l0':[str(ROOT/'target/release/examples/lucene_bench'),'bench',str(a.l0_index.resolve()),str(queries),str(a.warmup),str(a.rounds)],
+ 'l0':[str(L0),'bench',str(a.l0_index.resolve()),str(queries),str(a.warmup),str(a.rounds)],
  'lucene':[str(a.bundle.resolve()/'lucene'),'bench',str(a.lucene_index.resolve()),str(queries),str(a.warmup),str(a.rounds)]}
 commands={name:['taskset','-c',str(a.cpu),*cmd] for name,cmd in commands.items()}
 metadata={'cpu_affinity':a.cpu,'utc':datetime.datetime.now(datetime.timezone.utc).isoformat(),'platform':platform.platform(),'cpu':next((s.split(':',1)[1].strip() for s in pathlib.Path('/proc/cpuinfo').read_text().splitlines() if s.startswith('model name')),''),'warmup':a.warmup,'rounds':a.rounds,'trials':a.trials,'commands':commands,'queries_sha256':hashlib.sha256(queries.read_bytes()).hexdigest(),'git_head':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),'git_status':subprocess.check_output(['git','status','--short'],cwd=ROOT,text=True),'l0_posting_bytes':sum(f.stat().st_size for f in a.l0_index.iterdir() if f.suffix == '.bin' and f.name.startswith(('title-','content-'))),'lucene_index_bytes':sum(f.stat().st_size for f in a.lucene_index.iterdir() if f.is_file())}
