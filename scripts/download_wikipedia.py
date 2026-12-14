@@ -10,17 +10,16 @@ import bz2
 import hashlib
 import json
 import os
-import io
 import subprocess
 from pathlib import Path
 import re
 import sys
+from tempfile import TemporaryDirectory
 import time
 import urllib.request
 from urllib.parse import quote
 import xml.etree.ElementTree as ET
 
-BASE = "https://dumps.wikimedia.org/simplewiki"
 USER_AGENT = "search-engine-local-dev/0.1 (Wikipedia dump downloader)"
 
 
@@ -38,11 +37,28 @@ def sha1(path):
     return digest.hexdigest()
 
 
+@contextmanager
+def new_file(path):
+    """Publish a completed file without truncating another run or following a link."""
+    if path.exists() or path.is_symlink():
+        raise FileExistsError(f"Choose a new output path, already occupied: {path}")
+    with TemporaryDirectory(dir=path.parent) as scratch:
+        temporary = Path(scratch) / path.name
+        yield temporary
+        os.link(temporary, path)
+
+
 def download(url, destination, expected):
-    if destination.exists() and sha1(destination) == expected:
+    if destination.exists():
+        if sha1(destination) != expected:
+            raise ValueError(f"Existing archive failed verification: {destination}")
         print(f"Using verified archive: {destination}", flush=True)
         return
-    partial = destination.with_suffix(destination.suffix + ".part")
+    with new_file(destination) as partial:
+        fetch(url, partial, expected)
+
+
+def fetch(url, partial, expected):
     for attempt in range(3):
         try:
             with request(url) as source, partial.open("wb") as target:
@@ -60,7 +76,6 @@ def download(url, destination, expected):
                     raise OSError(f"Incomplete download: {count}/{total} bytes")
             if sha1(partial) != expected:
                 raise ValueError("Wikimedia SHA-1 checksum did not match")
-            partial.replace(destination)
             return
         except (OSError, ValueError) as error:
             if attempt == 2:
@@ -78,56 +93,51 @@ def article_input(archive, full):
         with bz2.open(archive, "rb") as source:
             yield source
         return
-    process = subprocess.Popen([decoder, "-n", os.environ.get("WIKI_DECODE_THREADS", "2"), "-dc", archive], stdout=subprocess.PIPE)
-    try:
+    command = [decoder, "-n", os.environ.get("WIKI_DECODE_THREADS", "2"), "-dc", archive]
+    with subprocess.Popen(command, stdout=subprocess.PIPE) as process:
         yield process.stdout
-        process.stdout.close()
-        if process.wait() != 0:
-            raise OSError("bzip2 decompression failed")
-    finally:
-        if process.poll() is None:
-            process.terminate()
-            process.wait()
-        process.stdout.close()
+    if process.returncode:
+        raise OSError("bzip2 decompression failed")
 
 
 @contextmanager
-def article_output(path, compressed=False):
-    if not compressed:
-        with path.open("w", encoding="utf-8") as target:
-            yield target
-        return
-    with path.open("wb") as target:
-        process = subprocess.Popen(["zstd", "-q", "-T1", "-3", "-c"], stdin=subprocess.PIPE, stdout=target)
-        text = io.TextIOWrapper(process.stdin, encoding="utf-8")
-        try:
-            yield text
-            text.close()
-            if process.wait() != 0:
-                raise OSError("zstd compression failed")
-        finally:
-            if process.poll() is None:
-                process.terminate()
-                process.wait()
+def article_output(output):
+    with new_file(output) as path:
+        if output.suffix != ".zst":
+            with path.open("w", encoding="utf-8") as target:
+                yield target
+            return
+        with path.open("wb") as target, subprocess.Popen(
+            ["zstd", "-q", "-T1", "-3", "-c"], stdin=subprocess.PIPE, stdout=target, encoding="utf-8"
+        ) as process:
+            yield process.stdin
+        if process.returncode:
+            raise OSError("zstd compression failed")
 
 
 def extract(archive, output, limit, sample_dump=None, wiki="simplewiki"):
-    temporary = output.with_name(output.name + ".part")
     with ExitStack() as stack:
-        sample = stack.enter_context(bz2.open(sample_dump, "wb")) if sample_dump else None
+        sample = None
+        if sample_dump:
+            path = stack.enter_context(new_file(sample_dump))
+            sample = stack.enter_context(bz2.open(path, "wb"))
+            sample.write(b"<mediawiki>\n")
+        target = stack.enter_context(article_output(output))
+        count = extract_to(archive, target, wiki, limit=limit, sample=sample)
         if sample:
-            sample.write(b'<mediawiki>\n')
-        return _extract(archive, output, temporary, limit, sample, wiki)
+            sample.write(b"</mediawiki>\n")
+        return count
 
 
 def optional_int(value):
     return int(value) if value else None
 
 
-def _extract(archive, output, temporary, limit, sample, wiki):
+def extract_to(archive, target, wiki, *, offset=None, limit=0, sample=None):
+    """Keep native IDs for one wiki. A combined stream numbers kept rows after offset."""
     count = 0
-    started = time.monotonic()
-    with article_input(archive, full=not limit) as source, article_output(temporary, output.suffix == ".zst") as target:
+    language = {"enwiki": "en", "frwiki": "fr", "simplewiki": "simple"}[wiki]
+    with article_input(archive, full=not limit) as source:
         events = ET.iterparse(source, events=("start", "end"))
         _, root = next(events)
         for event, page in events:
@@ -136,14 +146,18 @@ def _extract(archive, output, temporary, limit, sample, wiki):
             title = page.findtext("{*}title", "")
             text = page.findtext("{*}revision/{*}text", "")
             if page.findtext("{*}ns") == "0" and page.find("{*}redirect") is None and text.strip():
+                page_id = int(page.findtext("{*}id"))
+                doc_id = page_id if offset is None else offset + count + 1
+                if not 0 < doc_id <= 0xffffffff:
+                    raise ValueError("Document ID outside nonzero u32 range")
                 record = {
-                    "id": int(page.findtext("{*}id")),
+                    "id": doc_id,
                     "title": title,
-                    "url": ("https://" + {"enwiki":"en", "frwiki":"fr", "simplewiki":"simple"}[wiki] + ".wikipedia.org/wiki/") + quote(title.replace(" ", "_"), safe=""),
+                    "url": f"https://{language}.wikipedia.org/wiki/" + quote(title.replace(" ", "_"), safe=""),
                     "text": text,
                     "metadata": {
                         "source_wiki": wiki,
-                        "source_page_id": int(page.findtext("{*}id")),
+                        "source_page_id": page_id,
                         "last_edited_at": page.findtext("{*}revision/{*}timestamp"),
                         "revision_id": optional_int(page.findtext("{*}revision/{*}id")),
                         "parent_revision_id": optional_int(page.findtext("{*}revision/{*}parentid")),
@@ -158,21 +172,11 @@ def _extract(archive, output, temporary, limit, sample, wiki):
                 count += 1
                 if count % 1000 == 0:
                     print(f"  Extracted {count:,} articles", flush=True)
-                if count % 10000 == 0 and not limit:
-                    elapsed = time.monotonic() - started
-                    progress = output.with_name(output.name + ".progress.json")
-                    part = progress.with_suffix(progress.suffix + ".part")
-                    part.write_text(json.dumps({"wiki":wiki,"articles":count,"elapsed_seconds":elapsed,"documents_per_second":count/max(elapsed,0.001)})+"\n")
-                    part.replace(progress)
-
             root.clear()
             if limit and count >= limit:
                 break
     if not count:
         raise ValueError("Dump contained no usable articles")
-    if sample:
-        sample.write(b"</mediawiki>\n")
-    temporary.replace(output)
     return count
 
 
@@ -189,6 +193,8 @@ def main():
     if args.limit < 0:
         parser.error("--limit must be nonnegative")
     args.output_dir.mkdir(parents=True, exist_ok=True)
+    if (args.output_dir / "source.json").exists():
+        parser.error("source.json already exists, choose another --output-dir")
     base = f"https://dumps.wikimedia.org/{args.wiki}"
     with request(f"{base}/latest/{args.wiki}-latest-sha1sums.txt") as response:
         manifest = response.read().decode("utf-8")
@@ -206,12 +212,9 @@ def main():
         verification = "Full archive verified against Wikimedia SHA-1"
     else:
         sample = args.output_dir / "sample.xml.bz2"
-        partial_sample = sample.with_suffix(".bz2.part")
         print(f"Streaming first {args.limit:,} articles from {download_url}", flush=True)
         with request(download_url) as response:
-            count = extract(response, output, args.limit, None if args.no_sample else partial_sample, wiki=args.wiki)
-        if not args.no_sample:
-            partial_sample.replace(sample)
+            count = extract(response, output, args.limit, None if args.no_sample else sample, wiki=args.wiki)
         verification = "Streaming sample; complete source archive checksum not verified"
 
     metadata = {
@@ -220,7 +223,8 @@ def main():
         "format": "JSONL: id, title, url, text (original MediaWiki markup), metadata",
         "license": ("https://en.wikipedia.org/wiki/Wikipedia:Copyrights" if args.wiki == "enwiki" else "https://simple.wikipedia.org/wiki/Wikipedia:Copyrights"),
     }
-    (args.output_dir / "source.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
+    with new_file(args.output_dir / "source.json") as receipt:
+        receipt.write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
     print(f"Ready: {count:,} articles in {output}", flush=True)
 
 

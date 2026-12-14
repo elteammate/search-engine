@@ -71,7 +71,9 @@ and the [reproduction instructions for a fresh checkout](docs/ranking-reproducti
 ## Run the Boolean workbench
 
 Use Rust with edition 2024 support and Python 3.9+. Run the following commands
-from the workspace root to download and build a sample.
+from the workspace root to download and build a sample. Choose a fresh
+`--output-dir` for each extraction. The downloader can reuse a verified
+archive but refuses to replace existing samples, receipts or corpora.
 
 ```sh
 python3 scripts/download_wikipedia.py
@@ -90,10 +92,10 @@ For a check without Wikipedia downloads, use the [isolated fixtures](docs/engine
 SEARCH_ADDR=127.0.0.1:4000 cargo run --release -p web-ui -- data/documents.jsonl
 
 # Optionally use a mirror:
-python3 scripts/download_wikipedia.py --mirror-base https://mirror.clarkson.edu/wikimedia/simplewiki
+python3 scripts/download_wikipedia.py --mirror-base https://mirror.clarkson.edu/wikimedia/simplewiki --output-dir data/mirror
 
 # Extract every article from the dump (uses more memory when indexed):
-python3 scripts/download_wikipedia.py --full-download --limit 0
+python3 scripts/download_wikipedia.py --full-download --limit 0 --output-dir data/simple-full
 
 # Build the larger 50,000-article test corpus separately:
 python3 scripts/download_wikipedia.py --limit 50000 --output-dir data/large
@@ -104,7 +106,7 @@ python3 scripts/download_wikipedia.py --limit 150000 --output-dir data/large-150
 SEARCH_ADDR=127.0.0.1:3017 cargo run --release -p web-ui -- data/large-150k/documents.jsonl
 
 # Or choose a smaller sample:
-python3 scripts/download_wikipedia.py --limit 500
+python3 scripts/download_wikipedia.py --limit 500 --output-dir data/small
 
 # With a JSONL file served on port 3017, classic search is also available.
 curl 'http://127.0.0.1:3017/api/search?q=astronomy'
@@ -162,6 +164,29 @@ The plan graph also supports dragging, wheel/button zoom, and Fit plan. Event pa
 Completed DocIds and recordings remain in server memory; no session persistence
 or distributed/shared cache is provided yet.
 These are local experimentation limits, not a hardened public hosting service.
+
+## Rebuild the bilingual source from local dumps
+
+Use the two pinned Wikimedia archives `{enwiki,frwiki}-20261001-pages-articles-multistream.xml.bz2`
+in `$ARCHIVES`. Pick a new `$WORK` path on a volume with room for both
+the stream and the index. Allow about 400 GiB for a full rebuild.
+The [extractor](scripts/combined_wikipedia.py) verifies sizes, SHA-1s and
+counts. It writes one compressed stream and `combined-source.json`.
+Kept pages get sequential IDs in EN then FR order, preserving the wiki and
+original page ID in metadata. Use the same format for article experiments.
+
+```bash
+set -euo pipefail
+ui=${CARGO_TARGET_DIR:-target}/release/web-ui
+python3 scripts/combined_wikipedia.py "$ARCHIVES" "$WORK"
+"$ui" --build-index "$WORK/documents.jsonl.zst" "$WORK/index"
+SEARCH_ADDR=127.0.0.1:3000 SEARCH_AUX_TERMS=content:the,content:of \
+  SEARCH_AUX_MEMORY_MIB=128 SEARCH_AUX_MIN_DF=0.5 SEARCH_AUX_TIMEOUT_SECS=180 \
+  SEARCH_AUX_MAX_WORK=100000000 "$ui" "$WORK/index"
+```
+
+Acquisition, extraction, index build and serving run separately. For native
+EN IDs and the RAM-capped probe see the [Lucene workflow](benchmarks/lucene/README.md#full-english-wikipedia-run).
 
 ## Build and reopen a disk corpus
 

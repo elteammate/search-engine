@@ -250,8 +250,6 @@ nice -n 10 python3 -B -u - <<'PY'
 import json, os, unicodedata
 from pathlib import Path
 from scripts.smoke_web_ui import serve, check_existing
-# The pipeline has an optional runtime environment override on import.
-assert not Path("/tmp/search-engine-runtime-network.json").exists()
 from scripts.combined_wikipedia import indexed_document
 
 index = Path("/hdd/search-engine/wikipedia-en-fr-unicode-v1/index")

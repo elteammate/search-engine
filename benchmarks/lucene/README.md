@@ -215,27 +215,40 @@ helper for its threaded Java cases.
 
 ### Full English Wikipedia run
 
-`python3 scripts/full_wikipedia.py --directory /mnt/E/search-engine/enwiki-full-20261001 --cpu 0`
-resumes the pinned, checksum-verified October 2026 dump download, extracts all
-nonredirect namespace-0 articles, and builds the L0 index. The source JSONL is
-zstd-compressed; the index retains full original document records in independently
-compressed 256 KiB blocks, with an ID-to-block directory for random access.
-The document store uses manifest version 4 and requires rebuilding older stores.
+Use the pinned English dump in a local archive directory. The same
+[extractor](../../scripts/combined_wikipedia.py) builds the bilingual source.
+For this comparison `--english-only` keeps original EN page IDs. Use both
+release binaries from the same build. The benchmark scripts honor
+`CARGO_TARGET_DIR` and `LUCENE_BUNDLE` for executable scratch paths.
 
-The runner probes the complete L0 directory under a conservative address-space
-cap before building Lucene and comparing results. A RAM-limit failure preserves
-the index and records `benchmark_skipped_ram`. Status, stage logs, and benchmark
-reports live under the selected directory. Completed stages are reused on restart;
-incomplete index or benchmark directories require inspection before retrying.
+```bash
+set -euo pipefail
+# Set ARCHIVES, an unused WORK directory on the HDD, and an available CPU.
+rel=${CARGO_TARGET_DIR:-target}/release
+export LUCENE_BUNDLE=${LUCENE_BUNDLE:-data/lucene-portable}
+bench=$rel/examples/lucene_bench
+python3 scripts/combined_wikipedia.py "$ARCHIVES" "$WORK" --english-only
+source_file="$WORK/documents.jsonl.zst"
+python3 scripts/article/measure.py --memory-mib 8192 --cpu-seconds 18000 \
+  "$rel/web-ui" --build-index "$source_file" "$WORK/index" 2>"$WORK/build.log"
 
-Optional portable `aria2c` and `lbzip2` binaries under
-`data/download-tools/usr/bin/` accelerate downloading and extraction. Without them,
-the runner falls back to curl and Python bzip2; compressed JSONL output requires
-the `zstd` CLI. A partially segmented aria2 download requires aria2 to resume.
+# Leave at least 3 GiB available. Stop before token export on a failed probe.
+cap=$(awk '/^MemAvailable:/ {print int($2/1024)-3072}' /proc/meminfo)
+if (( cap > 20480 )); then cap=20480; fi
+(( cap >= 1024 )) || exit 1
+python3 scripts/article/measure.py --memory-mib "$cap" --cpu-seconds 1200 \
+  "$bench" bench "$WORK/index" benchmarks/lucene/queries.tsv 1 1 \
+  >"$WORK/probe.jsonl" 2>"$WORK/probe.log"
 
-The full-corpus runner reserves 3072 MiB of available memory by default.
-`--memory-reserve-mib 1024` retries with more room for L0 while retaining 1 GiB
-of headroom; the selected address-space cap is recorded in the pipeline status.
+zstd -qdc "$source_file" | "$bench" export /dev/stdin "$WORK/tokens.bin"
+"$LUCENE_BUNDLE/lucene" index "$WORK/tokens.bin" "$WORK/lucene"
+python3 benchmarks/lucene/compare.py --cpu "$CPU" --l0-memory-mib "$cap" \
+  --l0-index "$WORK/index" --lucene-index "$WORK/lucene" --output "$WORK/comparison"
+```
+
+Check `source.json`, the v5 manifest and the probe log before reusing
+completed stages. Use fresh output paths for interrupted stages. The earlier
+`full_wikipedia.py` download, retry and status runner has been retired.
 
 ### Full Wikipedia shared-index load (2026-10-19)
 
