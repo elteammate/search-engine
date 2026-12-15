@@ -526,125 +526,10 @@ impl<B: std::ops::Deref<Target = Block>> BlockIter<B> {
             }
         }
     }
-}
-impl PostingBlock for Block {
-    type D = DocId;
-    type Iterator<'a> = BlockIter<&'a Block>;
-    fn iter(&self) -> Self::Iterator<'_> {
-        BlockIter {
-            block: self,
-            position: 0,
-            segment: 0,
-            cached: None,
-            decoded: [0; packing::TILE],
-        }
-    }
-    fn len(&self) -> u64 {
-        self.docs as u64
-    }
-    fn last(&self) -> DocId {
-        self.max
-    }
-}
-impl<B: std::ops::Deref<Target = Block>> PostingBlockIter for BlockIter<B> {
-    type D = DocId;
-    fn document_offset(&self) -> u64 {
-        self.position as u64
-    }
-    fn peek(&mut self) -> Option<DocId> {
-        if self.position == self.block.docs {
-            None
-        } else {
-            self.locate();
-            Some(self.at(self.position))
-        }
-    }
-    fn next(&mut self) -> Option<DocId> {
-        let value = self.peek()?;
-        self.position += 1;
-        Some(value)
-    }
-    fn next_n(&mut self, out: &mut [Option<DocId>]) -> usize {
-        let mut written = 0;
-        while written < out.len() && self.position < self.block.docs {
-            if self.block.tiny {
-                out[written] = self.next();
-                written += 1;
-                continue;
-            }
-            self.locate();
-            self.fill_cache(self.position);
-            let s = &self.block.segments[self.segment];
-            let local = self.position - s.first;
-            let start = local % packing::TILE;
-            let n = (packing::TILE - start)
-                .min(s.count - local)
-                .min(out.len() - written);
-            for (slot, &id) in out[written..written + n]
-                .iter_mut()
-                .zip(&self.decoded[start..start + n])
-            {
-                *slot = DocId::new(id);
-            }
-            self.position += n;
-            written += n;
-        }
-        written
-    }
-    fn skip(&mut self, n: u64) {
-        self.position += n.min((self.block.docs - self.position) as u64) as usize;
-    }
-    fn advance_batch_in_block(
-        &mut self,
-        targets: &[DocId],
-        out: &mut [Option<AdvanceDoc<DocId>>],
-    ) -> usize {
-        for (written, (&target, slot)) in targets.iter().zip(out.iter_mut()).enumerate() {
-            if self.position == self.block.docs {
-                return written;
-            }
-            // Reuse the decoded tile across targets, without model arithmetic,
-            // segment searches, or per-comparison cache lookups. Galloping makes
-            // nearby (and repeated/backward) targets cheap while preserving the
-            // forward-only scalar contract.
-            if !self.block.tiny {
-                self.locate();
-                let s = &self.block.segments[self.segment];
-                let local = self.position - s.first;
-                let tile = local / packing::TILE;
-                let end = s.count.min((tile + 1) * packing::TILE);
-                if self.cached == Some((self.segment, tile))
-                    && target.get() <= self.decoded[(end - 1) % packing::TILE]
-                {
-                    let start = local % packing::TILE;
-                    let tail = &self.decoded[start..end - tile * packing::TILE];
-                    let mut hi = 1;
-                    while hi < tail.len() && tail[hi - 1] < target.get() {
-                        hi = (hi * 2).min(tail.len());
-                    }
-                    let skipped = tail[..hi].partition_point(|&id| id < target.get());
-                    self.position += skipped;
-                    let id = DocId::new(tail[skipped]).unwrap();
-                    *slot = Some(if id == target {
-                        AdvanceDoc::Found(id)
-                    } else {
-                        AdvanceDoc::NotFound(id)
-                    });
-                    continue;
-                }
-            }
-            let result = self.advance(target).result;
-            if matches!(result, AdvanceDoc::End) {
-                return written;
-            }
-            *slot = Some(result);
-        }
-        targets.len().min(out.len())
-    }
-    fn advance(&mut self, target: DocId) -> AdvanceResult<DocId> {
+    // The current segment is already known for a nonempty compressed block.
+    fn seek_segment(&mut self, target: DocId) -> AdvanceResult<DocId> {
         let before = self.position;
         if self.position < self.block.docs && !self.block.tiny {
-            self.locate();
             if self.block.segments[self.segment].max < target {
                 self.segment +=
                     self.block.segments[self.segment..].partition_point(|s| s.max < target);
@@ -705,6 +590,97 @@ impl<B: std::ops::Deref<Target = Block>> PostingBlockIter for BlockIter<B> {
             skipped: (self.position - before) as u64,
             result,
         }
+    }
+}
+impl PostingBlock for Block {
+    type D = DocId;
+    type Iterator<'a> = BlockIter<&'a Block>;
+    fn iter(&self) -> Self::Iterator<'_> {
+        BlockIter::new(self)
+    }
+    fn len(&self) -> u64 {
+        self.docs as u64
+    }
+    fn last(&self) -> DocId {
+        self.max
+    }
+}
+impl<B: std::ops::Deref<Target = Block>> PostingBlockIter for BlockIter<B> {
+    type D = DocId;
+    fn document_offset(&self) -> u64 {
+        self.position as u64
+    }
+    fn peek(&mut self) -> Option<DocId> {
+        if self.position == self.block.docs {
+            None
+        } else {
+            self.locate();
+            Some(self.at(self.position))
+        }
+    }
+    fn next(&mut self) -> Option<DocId> {
+        let value = self.peek()?;
+        self.position += 1;
+        Some(value)
+    }
+    fn next_n(&mut self, out: &mut [Option<DocId>]) -> usize {
+        let mut written = 0;
+        while written < out.len() && self.position < self.block.docs {
+            if self.block.tiny {
+                out[written] = self.next();
+                written += 1;
+                continue;
+            }
+            self.locate();
+            self.fill_cache(self.position);
+            let s = &self.block.segments[self.segment];
+            let local = self.position - s.first;
+            let start = local % packing::TILE;
+            let n = (packing::TILE - start)
+                .min(s.count - local)
+                .min(out.len() - written);
+            for (slot, &id) in out[written..written + n]
+                .iter_mut()
+                .zip(&self.decoded[start..start + n])
+            {
+                *slot = DocId::new(id);
+            }
+            self.position += n;
+            written += n;
+        }
+        written
+    }
+    fn skip(&mut self, n: u64) {
+        self.position += n.min((self.block.docs - self.position) as u64) as usize;
+    }
+    // Scalar and batched seeks share the decoded tile. Gallop from the
+    // current ID so repeated and nearby probes avoid another segment search.
+    #[inline]
+    fn advance(&mut self, target: DocId) -> AdvanceResult<DocId> {
+        if self.position < self.block.docs && !self.block.tiny {
+            self.locate();
+            let s = &self.block.segments[self.segment];
+            let local = self.position - s.first;
+            let tile = local / packing::TILE;
+            let end = s.count.min((tile + 1) * packing::TILE);
+            if self.cached == Some((self.segment, tile))
+                && target.get() <= self.decoded[(end - 1) % packing::TILE]
+            {
+                let tail = &self.decoded[local % packing::TILE..end - tile * packing::TILE];
+                let skipped = crate::index::block::seek_offset(tail, target.get());
+                self.position += skipped;
+                let id = DocId::new(tail[skipped]).unwrap();
+                return AdvanceResult {
+                    skipped: skipped as u64,
+                    result: if id == target {
+                        AdvanceDoc::Found(id)
+                    } else {
+                        AdvanceDoc::NotFound(id)
+                    },
+                };
+            }
+        }
+        self.seek_segment(target)
     }
 }
 pub struct ListIter<'a> {

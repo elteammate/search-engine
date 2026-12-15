@@ -45,13 +45,7 @@ impl<Storage: AsRef<[DocId]>> PostingBlockIter for UncompressedSliceIter<Storage
 
     fn advance(&mut self, target: DocId) -> AdvanceResult<Self::D> {
         let tail = &self.ids.as_ref()[self.offset..];
-        // Most operator seeks are at the current ID or only a few IDs ahead.
-        // Galloping bounds the search by the distance skipped, not list length.
-        let mut hi = 1usize;
-        while hi < tail.len() && tail[hi - 1] < target {
-            hi = hi.saturating_mul(2).min(tail.len());
-        }
-        let skipped = tail[..hi.min(tail.len())].partition_point(|id| *id < target);
+        let skipped = crate::index::block::seek_offset(tail, target);
         self.offset += skipped;
         let result = match self.ids.as_ref().get(self.offset) {
             Some(doc) if *doc == target => AdvanceDoc::Found(*doc),

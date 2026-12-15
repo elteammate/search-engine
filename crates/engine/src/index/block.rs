@@ -83,6 +83,18 @@ pub enum AdvanceDoc<D> {
     End,
 }
 
+// Most probes are nearby. Gallop to bracket the target and search only
+// the unexamined gap, excluding the two endpoints we have already checked.
+#[inline]
+pub(crate) fn seek_offset<T: Ord>(tail: &[T], target: T) -> usize {
+    let (mut lo, mut hi) = (0, 0);
+    while hi < tail.len() && tail[hi] < target {
+        lo = hi + 1;
+        hi = lo * 2 - 1;
+    }
+    lo + tail[lo..hi.min(tail.len())].partition_point(|id| *id < target)
+}
+
 pub struct AdvanceResult<D> {
     pub skipped: u64,
     pub result: AdvanceDoc<D>,

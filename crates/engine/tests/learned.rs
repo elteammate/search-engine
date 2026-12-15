@@ -222,3 +222,35 @@ fn full_u32_delta_lane_and_padded_tail() {
         assert_eq!(collect(list.cursor()), ids);
     }
 }
+
+#[test]
+fn cached_seeks_report_exact_skips_and_leave_the_hit_unread() {
+    use engine::index::{
+        block::{PostingBlock, PostingBlockIter},
+        source::{PostingIter, PostingSource},
+    };
+
+    let ids: Vec<_> = (1..=281).map(|i| d(3 * i + i % 2)).collect();
+    for codec in [Codec::Learned, Codec::Delta] {
+        let list = EncodedList::encode(&ids, codec).unwrap();
+        let mut blocks = list.posting_iter();
+        let block = drive(blocks.next_block()).unwrap();
+        assert_eq!(block.len(), ids.len() as u64);
+        let mut cursor = block.iter();
+        let mut position = 0;
+        for i in [0, 7, 126, 127, 128, 132, 254, 256, 280] {
+            for target in [d(ids[i].get() - 1), ids[i], DocId::MIN] {
+                let expected = position.max(ids.partition_point(|&id| id < target));
+                let step = cursor.advance(target);
+                assert_eq!(step.skipped, (expected - position) as u64);
+                position = expected;
+                assert_eq!(cursor.peek(), Some(ids[position]));
+                assert_eq!(cursor.document_offset(), position as u64);
+            }
+        }
+        let end = cursor.advance(DocId::MAX);
+        assert_eq!(end.skipped, 1);
+        assert!(matches!(end.result, AdvanceDoc::End));
+        assert_eq!(cursor.advance(DocId::MIN).skipped, 0);
+    }
+}
