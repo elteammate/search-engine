@@ -115,6 +115,8 @@ impl Index {
                 continue;
             }
             if let Some(postings) = self.postings.get(&token) {
+                // Each posting names a distinct document, even if other terms overlap.
+                scores.reserve(postings.len().saturating_sub(scores.len()));
                 let idf = (1.0 + self.len() as f64 / postings.len() as f64).ln();
                 for (position, counts) in postings {
                     let frequency = counts.content + 5 * counts.title;
