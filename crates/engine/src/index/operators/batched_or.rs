@@ -37,6 +37,12 @@ impl<C: Cursor<D = DocId> + Unpin> Input<C> {
             None
         }
     }
+    fn copy_to(&mut self, out: &mut [Option<DocId>]) -> usize {
+        let n = out.len().min(self.len - self.head);
+        out[..n].copy_from_slice(&self.buffer[self.head..self.head + n]);
+        self.head += n;
+        n
+    }
     fn fill(&mut self, cx: &mut Context<'_>, demand: usize) -> Poll<io::Result<()>> {
         if self.head < self.len || self.ended {
             return Poll::Ready(Ok(()));
@@ -115,45 +121,47 @@ impl<L: Cursor<D = DocId> + Unpin, R: Cursor<D = DocId> + Unpin> BatchedOr<L, R>
             }
         }
     }
+    fn fill(&mut self, cx: &mut Context<'_>, demand: usize) -> Poll<io::Result<()>> {
+        std::task::ready!(self.lhs.fill(cx, demand))?;
+        self.rhs.fill(cx, demand)
+    }
+    fn first(&self) -> Option<DocId> {
+        match (self.lhs.peek(), self.rhs.peek()) {
+            (Some(l), Some(r)) => Some(l.min(r)),
+            (l, r) => l.or(r),
+        }
+    }
     fn read(&mut self, cx: &mut Context<'_>, out: &mut [Option<DocId>]) -> Poll<io::Result<usize>> {
         let mut written = 0;
         while written < out.len() {
-            let filled = (|| {
-                std::task::ready!(self.lhs.fill(cx, out.len() - written))?;
-                std::task::ready!(self.rhs.fill(cx, out.len() - written))?;
-                Poll::Ready(Ok(()))
-            })();
-            match filled {
-                Poll::Pending => {
-                    return if written == 0 {
-                        Poll::Pending
-                    } else {
-                        Poll::Ready(Ok(written))
-                    };
+            let tail = &mut out[written..];
+            if self.fill(cx, tail.len())?.is_pending() {
+                if written == 0 {
+                    return Poll::Pending;
                 }
-                Poll::Ready(Err(e)) => return Poll::Ready(Err(e)),
-                Poll::Ready(Ok(())) => {}
+                break;
             }
-            // Merge resident prefixes without calling either child per document.
-            while written < out.len() {
-                let (l, r) = (self.lhs.peek(), self.rhs.peek());
-                let id = match (l, r) {
-                    (Some(l), Some(r)) => l.min(r),
-                    (Some(l), None) if self.rhs.ended => l,
-                    (None, Some(r)) if self.lhs.ended => r,
-                    (None, None) if self.lhs.ended && self.rhs.ended => {
-                        return Poll::Ready(Ok(written));
+            // Merge until one buffer needs refilling. Once either input ends,
+            // copy whole prefixes from the other without comparing every ID.
+            match (self.lhs.ended, self.rhs.ended) {
+                (true, true) => break,
+                (true, false) => written += self.rhs.copy_to(tail),
+                (false, true) => written += self.lhs.copy_to(tail),
+                (false, false) => {
+                    for slot in tail {
+                        let (Some(l), Some(r)) = (self.lhs.peek(), self.rhs.peek()) else {
+                            break;
+                        };
+                        *slot = Some(l.min(r));
+                        if l <= r {
+                            self.lhs.head += 1;
+                        }
+                        if r <= l {
+                            self.rhs.head += 1;
+                        }
+                        written += 1;
                     }
-                    _ => break,
-                };
-                if l == Some(id) {
-                    self.lhs.head += 1;
                 }
-                if r == Some(id) {
-                    self.rhs.head += 1;
-                }
-                out[written] = Some(id);
-                written += 1;
             }
         }
         Poll::Ready(Ok(written))
@@ -164,14 +172,7 @@ impl<L: Cursor<D = DocId> + Unpin, R: Cursor<D = DocId> + Unpin> Cursor for Batc
     fn poll_peek(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>> {
         let this = self.get_mut();
         this.begin(Operation::Peek)?;
-        let result = (|| {
-            std::task::ready!(this.lhs.fill(cx, 1))?;
-            std::task::ready!(this.rhs.fill(cx, 1))?;
-            Poll::Ready(Ok(match (this.lhs.peek(), this.rhs.peek()) {
-                (Some(l), Some(r)) => Some(l.min(r)),
-                (l, r) => l.or(r),
-            }))
-        })();
+        let result = this.fill(cx, 1).map_ok(|()| this.first());
         this.finish(&result);
         result
     }
@@ -204,11 +205,7 @@ impl<L: Cursor<D = DocId> + Unpin, R: Cursor<D = DocId> + Unpin> Cursor for Batc
         let result = (|| {
             std::task::ready!(this.lhs.seek(cx, target))?;
             std::task::ready!(this.rhs.seek(cx, target))?;
-            let id = match (this.lhs.peek(), this.rhs.peek()) {
-                (Some(l), Some(r)) => Some(l.min(r)),
-                (l, r) => l.or(r),
-            };
-            Poll::Ready(Ok(match id {
+            Poll::Ready(Ok(match this.first() {
                 Some(id) if id == target => AdvanceDoc::Found(id),
                 Some(id) => AdvanceDoc::NotFound(id),
                 None => AdvanceDoc::End,

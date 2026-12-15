@@ -262,3 +262,29 @@ fn failure_after_other_child_pending_is_not_lost_and_is_terminal() {
     ));
     assert_eq!(calls.get(), 1);
 }
+
+#[test]
+fn exhausted_side_drains_only_the_requested_prefix() {
+    // At 256 both heads advance. The short input ends, with most of the
+    // other prefix still buffered. A seek must see the first unread hit.
+    for reverse in [false, true] {
+        let short = (1..=256).map(d).collect();
+        let long = (256..=770).map(d).collect();
+        let (left, right) = if reverse {
+            (long, short)
+        } else {
+            (short, long)
+        };
+        let mut c = BatchedOr::new(leaf(left, false), leaf(right, false));
+        let mut out = [None; 257];
+        assert_eq!(drive(c.next_n(&mut out)), out.len());
+        assert!(out.iter().zip(1..).all(|(&x, i)| x == Some(d(i))));
+        assert_eq!(drive(c.peek()), Some(d(258)));
+        assert!(matches!(drive(c.advance(d(512))), AdvanceDoc::Found(id) if id == d(512)));
+        assert_eq!(drive(c.next_n(&mut out[..2])), 2);
+        assert_eq!(out[..3], [Some(d(512)), Some(d(513)), Some(d(3))]);
+        assert_eq!(drive(c.next_n(&mut out)), out.len());
+        assert_eq!(out.last().copied(), Some(Some(d(770))));
+        assert_eq!(drive(c.next()), None);
+    }
+}
