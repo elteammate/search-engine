@@ -11,7 +11,7 @@ use std::{
 const CAPACITY: usize = 256;
 struct Input<C> {
     cursor: C,
-    buffer: Vec<Option<DocId>>,
+    buffer: Box<[Option<DocId>; CAPACITY]>,
     head: usize,
     len: usize,
     ended: bool,
@@ -22,7 +22,7 @@ impl<C: Cursor<D = DocId> + Unpin> Input<C> {
     fn new(cursor: C) -> Self {
         Self {
             cursor,
-            buffer: vec![None; CAPACITY],
+            buffer: Box::new([None; CAPACITY]),
             head: 0,
             len: 0,
             ended: false,
@@ -31,11 +31,7 @@ impl<C: Cursor<D = DocId> + Unpin> Input<C> {
         }
     }
     fn peek(&self) -> Option<DocId> {
-        if self.head < self.len {
-            self.buffer[self.head]
-        } else {
-            None
-        }
+        self.buffer[..self.len].get(self.head).copied().flatten()
     }
     fn copy_to(&mut self, out: &mut [Option<DocId>]) -> usize {
         let n = out.len().min(self.len - self.head);
