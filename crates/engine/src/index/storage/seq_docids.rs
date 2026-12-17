@@ -121,9 +121,7 @@ impl Drop for SeqDocIdsBlock {
     fn drop(&mut self) {
         let mut pool = self.pool.borrow_mut();
         if pool.len() < MAX_POOLED_BLOCKS {
-            let mut docs = std::mem::take(&mut self.docs);
-            docs.clear();
-            pool.push(docs);
+            pool.push(std::mem::take(&mut self.docs));
         }
     }
 }
@@ -166,16 +164,20 @@ impl<'a> PostingIter<'a> for SeqDocIdsIter<'a> {
                 self.allocations += 1;
             }
         }
-        let mut docs = SeqDocIdsBlock {
-            docs: pooled.unwrap_or_else(|| Vec::with_capacity(DOCS_PER_BLOCK)),
-            pool: self.pool.clone(),
-        };
-        for chunk in bytes[..count * 4].chunks_exact(4) {
-            docs.docs
-                .push(DocId::new(u32::from_le_bytes(chunk.try_into().unwrap())).unwrap());
+        // A recycled full page already has the right length. Only expose
+        // it once every slot has been overwritten and checked.
+        let mut docs = pooled.unwrap_or_default();
+        docs.resize(count, DocId::MIN);
+        let words = &bytes.as_chunks::<4>().0[..count];
+        for (doc, &word) in docs.iter_mut().zip(words) {
+            *doc =
+                DocId::new(u32::from_le_bytes(word)).ok_or_else(|| invalid("zero posting ID"))?;
         }
         self.position += 1;
-        Ok(Some(docs))
+        Ok(Some(SeqDocIdsBlock {
+            docs,
+            pool: self.pool.clone(),
+        }))
     }
     async fn next_n(&mut self, out: &mut [Option<Self::Block>]) -> io::Result<usize> {
         for i in 0..out.len() {
@@ -259,6 +261,35 @@ mod tests {
         )
         .unwrap()
     }
+    #[test]
+    fn corrupt_reused_page_returns_an_error_without_advancing() {
+        use std::io::{Seek, SeekFrom, Write};
+        let path = Temp::new();
+        monoio::RuntimeBuilder::<monoio::FusionDriver>::new()
+            .build()
+            .unwrap()
+            .block_on(async {
+                let source = fixture(&path.0).await;
+                let mut file = std::fs::OpenOptions::new()
+                    .write(true)
+                    .open(&path.0)
+                    .unwrap();
+                file.seek(SeekFrom::Start((BLOCK_SIZE * 2 + 4) as u64))
+                    .unwrap();
+                file.write_all(&0u32.to_le_bytes()).unwrap();
+
+                let mut iter = source.posting_iter();
+                iter.set_batch_hint(2 * DOCS_PER_BLOCK);
+                drop(iter.next_block().await.unwrap().unwrap());
+                for _ in 0..2 {
+                    let error = iter.next_block().await.unwrap_err();
+                    assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+                    assert_eq!(iter.block_position(), 1);
+                }
+                assert_eq!(iter.window.reads, 1);
+            });
+    }
+
     #[test]
     fn demand_coalesces_reads_and_recycles_owned_blocks() {
         let path = Temp::new();
