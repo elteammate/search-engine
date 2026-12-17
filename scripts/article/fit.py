@@ -8,7 +8,7 @@ import time
 import catboost as cb
 import numpy as np
 
-from collection import check, check_output, digest, save
+from collection import check, digest, output_directory, save
 from experiment import Pools
 from retrieve import model_files
 
@@ -211,8 +211,7 @@ def fit_rankers(train, val, work, model_dir, gate):
 
 def fit(panels, retrieval, work, model_dir):
     for folder in (work, model_dir):
-        check_output(folder)
-        folder.mkdir(parents=True, exist_ok=True)
+        output_directory(folder, exist_ok=True)
         check(not any(folder.iterdir()), f"choose an empty fit directory: {folder}")
     train = Pools(panels, retrieval, "train")
     validation = Pools(panels, retrieval, "validation")

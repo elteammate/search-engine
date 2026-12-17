@@ -13,6 +13,8 @@ from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
+from collection import output_directory
+
 OFFICIAL = "5be20db9509754dadad47689368639fcec739c00"
 PASSAGES = "9b453f1e93e8d385b583c46c6b7b0843ddfea296"
 DEV = {"en": 799, "fr": 343}
@@ -38,7 +40,7 @@ def resources():
 
 
 def fetch(dest):
-    dest.mkdir(parents=True, exist_ok=True)
+    output_directory(dest, exist_ok=True)
     remaining = 24_000_000
     for name, url, rows in resources():
         path = dest / name

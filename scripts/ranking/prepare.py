@@ -5,11 +5,15 @@ from hashlib import sha256
 import json
 from pathlib import Path
 import re
+import sys
 import time
 import unicodedata
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode
 from urllib.request import urlopen
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from output_paths import new_output, output_directory
 
 OFFICIAL = "5be20db9509754dadad47689368639fcec739c00"
 PASSAGES = "9b453f1e93e8d385b583c46c6b7b0843ddfea296"
@@ -35,7 +39,7 @@ def digest(*parts):
 
 
 def fetch(cache):
-    cache.mkdir(parents=True, exist_ok=True)
+    output_directory(cache, exist_ok=True)
     left = 64_000_000
     for lang, count in COUNTS.items():
         for key in ["topics", "qrels", *range(0, count, 100)]:
@@ -174,7 +178,7 @@ def group_queries(corpora):
 
 
 def write_jsonl(path, items):
-    with path.open("x", encoding="utf-8") as f:
+    with new_output(path) as f:
         for item in items:
             print(json.dumps(item, sort_keys=True, ensure_ascii=False, separators=(",", ":")), file=f)
 
@@ -182,7 +186,7 @@ def write_jsonl(path, items):
 def prepare(cache, output):
     corpora = {lang: load_language(cache, lang) for lang in COUNTS}
     assignment, edges = group_queries(corpora)
-    output.mkdir(parents=True)
+    output_directory(output)
     write_jsonl(output / "edges.jsonl", edges)
     for lang, (docs, queries) in corpora.items():
         folder = output / lang

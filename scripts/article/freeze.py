@@ -22,7 +22,7 @@ def artifacts(work):
 def build_freeze(binary, snapshot, panels, work, model):
     root = Path("experiments/article-v2")
     files = [root / "protocol.md", root / "dev-sha256.json", root / "entities.json",
-             Path("scripts/ranking/expected-inputs.json"),
+             Path("scripts/output_paths.py"), Path("scripts/ranking/expected-inputs.json"),
              *sorted(Path("scripts/article").glob("*.py")), Path("scripts/ranking/trees.py"),
              *sorted(Path("crates/engine/src/article").rglob("*.rs")),
              Path("crates/engine/src/ranking/trees.rs"), Path("crates/engine/src/tokenizer.rs"),

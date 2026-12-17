@@ -8,7 +8,7 @@ import subprocess
 
 import numpy as np
 
-from gate import Gate, minimum, save
+from gate import Gate, minimum, output_directory, save
 from polynomial import condition, require, serialize
 from verify import inspect
 from collection import digest, documents
@@ -249,7 +249,7 @@ def run(root, binary, out, all_rejections=False):
         require(len(cases) == report["counts"]["all"]["classes"].get("quorum_reject", 0),
                 "incomplete rejection coverage")
         verified = check_rejections(gate, val, cases, adaptive)
-    out.mkdir(parents=True, exist_ok=True)
+    output_directory(out, exist_ok=True)
     save(out/"polynomial.json", serialize(gate.coefficients, gate.export["schema"]))
     save(out/"support.json", rows)
     save(out/"validation.json", report)

@@ -10,7 +10,7 @@ import subprocess
 import numpy as np
 from scipy.sparse import csc_matrix
 
-from common import BINARY, LANGUAGES, write
+from common import BINARY, LANGUAGES, new_file, write
 
 DIMS = 128
 SEED = 4001
@@ -68,7 +68,7 @@ def latent(x, dimensions):
 def build(snapshot, output):
     identity, x, vocab = term_matrix(snapshot)
     v, docs = latent(x, DIMS)
-    with output.open("xb") as f:
+    with new_file(output) as path, path.open("xb") as f:
         f.write(struct.pack("<8sQIII", b"SERDENS1", identity, v.shape[1], *x.shape))
         for (term, idf), vector in zip(vocab, v, strict=True):
             raw = term.encode("utf-8")

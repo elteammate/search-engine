@@ -7,6 +7,10 @@ import os
 from pathlib import Path
 import statistics
 import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from output_paths import new_file, output_directory, write_json as write
 
 LANGUAGES = ("en", "fr")
 BUDGET = 100
@@ -17,13 +21,6 @@ BINARY = Path(os.environ.get("CARGO_TARGET_DIR", "target")) / "release" / "rank"
 
 class QueryRejected(ValueError):
     """A bounded query was refused by the rank command."""
-
-
-def write(path, data):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("x", encoding="utf-8") as out:
-        json.dump(data, out, ensure_ascii=False, sort_keys=True, indent=2, allow_nan=False)
-        out.write("\n")
 
 
 def read(path):

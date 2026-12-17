@@ -1,9 +1,13 @@
 """Train with CatBoost, export only the numeric inference parameters used by Rust."""
 import json
 from pathlib import Path
+import sys
 from tempfile import TemporaryDirectory
 
 import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from output_paths import new_output
 
 PARAMS = dict(depth=4, iterations=64, learning_rate=0.12, l2_leaf_reg=3.,
               border_count=32, random_strength=0., random_seed=4001,
@@ -28,7 +32,7 @@ def export(model, schema, dest):
         trees.append({"leaves": leaves, "splits": splits})
     scale, [bias] = saved["scale_and_bias"]
     result = dict(schema=schema, scale=scale, bias=bias, trees=trees)
-    with dest.open("x") as f:
+    with new_output(dest) as f:
         print(json.dumps(result, allow_nan=False, separators=(",", ":"), sort_keys=True), file=f)
 
 

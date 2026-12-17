@@ -5,7 +5,8 @@ import json
 from pathlib import Path
 import subprocess
 
-from common import BINARY, BUDGET, LANGUAGES, MODELS, QueryRejected, checksum, engine, queries, read, write
+from common import (BINARY, BUDGET, LANGUAGES, MODELS, QueryRejected, checksum, engine,
+                    output_directory, queries, read, write)
 from estimates import DRAWS, PRIMARY, SEED, comparisons, describe
 from known import CAP, probe
 from runs import configurations, measure, methods, rejected
@@ -32,7 +33,7 @@ def signature(root):
         *[f"bundle/{l}.{ext}" for l in LANGUAGES for ext in ("rank", "dense")],
     ]
     sources = [*HERE.glob("*.py"), HERE / "requirements.txt", HERE / "expected-inputs.json",
-               REPO / "Cargo.lock", REPO / "crates/engine/src/bin/rank.rs",
+               REPO / "scripts/output_paths.py", REPO / "Cargo.lock", REPO / "crates/engine/src/bin/rank.rs",
                REPO / "crates/engine/src/publication.rs", REPO / "crates/engine/src/varint.rs",
                REPO / "crates/engine/src/tokenizer.rs", *(REPO / "crates/engine/src/ranking").glob("*.rs")]
     if read(root / "environment.json")["binary"] != checksum(BINARY):
@@ -85,7 +86,7 @@ def score(root, split):
     if held_out:
         verify(root)
     folder = root / f"assessment-{split}"
-    folder.mkdir()
+    output_directory(folder)
     configs = configurations(root)
     excluded = locked_groups(root, split)
     seen = set()

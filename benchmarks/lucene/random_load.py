@@ -16,7 +16,7 @@ import struct
 import subprocess
 import time
 
-from bench_paths import BUNDLE, L0, ROOT
+from bench_paths import BUNDLE, L0, ROOT, output_directory
 
 
 def vocabulary(index, rng):
@@ -218,9 +218,9 @@ def main():
         parser.error("provide a distinct CPU for each worker")
     if not set(args.cpus) <= os.sched_getaffinity(0):
         parser.error("CPU unavailable")
+    output_directory(args.output)
     for key in ("l0_index", "lucene_index", "bundle", "output"):
         setattr(args, key, getattr(args, key).resolve())
-    args.output.mkdir(parents=True, exist_ok=False)
     print("Selecting vocabulary and generating fixed random query schedules", flush=True)
     rows, queries = generate(args)
     metadata = {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}

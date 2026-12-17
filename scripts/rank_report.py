@@ -7,7 +7,7 @@ from collections import defaultdict
 from pathlib import Path
 from statistics import fmean
 
-from ranking.common import LANGUAGES, checksum, read
+from ranking.common import LANGUAGES, checksum, output_directory, read
 from ranking.prepare import digest
 
 SLICES = ("macro", *LANGUAGES)
@@ -121,6 +121,6 @@ if __name__ == "__main__":
     cli.add_argument("timings", type=Path)
     cli.add_argument("output", type=Path)
     args = cli.parse_args()
-    args.output.mkdir()
+    output_directory(args.output)
     quality(args.root, args.output)
     latency(args.root, args.timings, args.output)

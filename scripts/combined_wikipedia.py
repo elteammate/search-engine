@@ -15,10 +15,10 @@ PINNED = [
 
 
 def extract_dumps(downloads, directory, english_only=False):
-    from download_wikipedia import article_output, check_output, extract_to, new_file, sha1
+    from download_wikipedia import article_output, extract_to, sha1
+    from output_paths import new_file, output_directory
 
-    check_output(directory)
-    directory.mkdir(parents=True)
+    output_directory(directory)
     output = directory / "documents.jsonl.zst"
     sources, counts = [], {}
     total = 0

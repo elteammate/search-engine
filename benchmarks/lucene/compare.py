@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run sequential warmed L0/Lucene trials, fail on differing ordered-ID digests."""
 import argparse, datetime, hashlib, json, os, pathlib, platform, statistics, subprocess, time, resource
-from bench_paths import BUNDLE, L0, ROOT
+from bench_paths import BUNDLE, L0, ROOT, output_directory
 p=argparse.ArgumentParser()
 p.add_argument('--l0-index',type=pathlib.Path,required=True)
 p.add_argument('--lucene-index',type=pathlib.Path,required=True)
@@ -14,7 +14,7 @@ a=p.parse_args()
 if a.l0_memory_mib is not None and a.l0_memory_mib < 1:p.error('l0-memory-mib must be positive')
 if a.cpu not in os.sched_getaffinity(0):p.error('CPU is outside the allowed affinity set')
 if min(a.warmup,a.rounds,a.trials)<1:p.error('warmup, rounds and trials must be positive')
-a.output.mkdir(parents=True,exist_ok=False)
+output_directory(a.output)
 queries=ROOT/'benchmarks/lucene/queries.tsv'
 commands={
  'l0':[str(L0),'bench',str(a.l0_index.resolve()),str(queries),str(a.warmup),str(a.rounds)],

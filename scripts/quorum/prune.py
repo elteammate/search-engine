@@ -6,7 +6,7 @@ import struct
 
 import numpy as np
 
-from gate import Gate, matrix, minimum, save
+from gate import Gate, matrix, minimum, output_directory, save
 from polynomial import require, serialize
 from verify import inspect
 from evaluate import bootstrap, summary
@@ -66,7 +66,7 @@ def run(root, binary, out):
     train = gate.pool("train")
     require({r["group"] for r in train.tasks}.isdisjoint({r["group"] for r in val.tasks}),
             "connected groups must be disjoint")
-    out.mkdir(exist_ok=True, parents=True)
+    output_directory(out, exist_ok=True)
     audit = Admission(val)
     work, recall = audit.at(k)
     report, contrasts, policies = {}, {}, {}

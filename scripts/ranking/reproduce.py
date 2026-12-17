@@ -9,7 +9,7 @@ import shutil
 import subprocess
 import sys
 
-from common import BINARY, LANGUAGES, checksum, write
+from common import BINARY, LANGUAGES, checksum, output_directory, write
 
 HERE = Path(__file__).resolve().parent
 
@@ -25,7 +25,7 @@ def run(cache, root, fetch):
     packages = {name: version(name) for name in pins}
     if packages != pins:
         raise RuntimeError(f"install the experiment requirements first, found {packages}")
-    root.mkdir(parents=True)
+    output_directory(root)
     if shutil.disk_usage(root).free < 384 * 1024**2:
         raise OSError("need 384 MiB of free scratch space")
     os.environ.update(OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="1", MKL_NUM_THREADS="1",

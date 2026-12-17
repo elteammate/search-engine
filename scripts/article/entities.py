@@ -4,7 +4,7 @@ from collections import Counter
 import json
 from pathlib import Path
 
-from collection import check, client, digest, documents, pages
+from collection import check, client, digest, documents, pages, write_json
 from evidence import clean_wikitext
 from links import words
 from retrieve import checksum, model_files
@@ -117,5 +117,4 @@ if __name__ == "__main__":
     else:
         check(args.model, "need the frozen article model")
         data = probe(args.binary, args.snapshot, args.model, args.pairs, args.freeze)
-    with args.dest.open("x") as output:
-        print(json.dumps(data, indent=2, ensure_ascii=False, sort_keys=True), file=output)
+    write_json(args.dest, data)

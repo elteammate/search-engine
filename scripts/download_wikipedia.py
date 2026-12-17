@@ -14,11 +14,12 @@ import subprocess
 from pathlib import Path
 import re
 import sys
-from tempfile import TemporaryDirectory
 import time
 import urllib.request
 from urllib.parse import quote
 import xml.etree.ElementTree as ET
+
+from output_paths import new_file, output_directory
 
 USER_AGENT = "search-engine-local-dev/0.1 (Wikipedia dump downloader)"
 
@@ -35,26 +36,6 @@ def sha1(path):
         for block in iter(lambda: source.read(1024 * 1024), b""):
             digest.update(block)
     return digest.hexdigest()
-
-
-def check_output(directory):
-    """Keep the standalone extractor outside v5 and article snapshots."""
-    directory = directory.resolve()
-    for root in (directory, *directory.parents):
-        if (root / "manifest.json").exists():
-            raise ValueError(f"output inside snapshot {root}")
-
-
-@contextmanager
-def new_file(path):
-    """Publish a completed file without truncating another run or following a link."""
-    check_output(path.parent)
-    if path.exists() or path.is_symlink():
-        raise FileExistsError(f"Choose a new output path, already occupied: {path}")
-    with TemporaryDirectory(dir=path.parent) as scratch:
-        temporary = Path(scratch) / path.name
-        yield temporary
-        os.link(temporary, path)
 
 
 def download(url, destination, expected):
@@ -201,8 +182,7 @@ def main():
     args = parser.parse_args()
     if args.limit < 0:
         parser.error("--limit must be nonnegative")
-    check_output(args.output_dir)
-    args.output_dir.mkdir(parents=True, exist_ok=True)
+    output_directory(args.output_dir, exist_ok=True)
     if (args.output_dir / "source.json").exists():
         parser.error("source.json already exists, choose another --output-dir")
     base = f"https://dumps.wikimedia.org/{args.wiki}"

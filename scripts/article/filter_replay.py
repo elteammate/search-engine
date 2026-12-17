@@ -4,7 +4,7 @@ from collections import Counter
 import json
 from pathlib import Path
 
-from collection import check, client, encode
+from collection import check, client, encode, new_output
 from entities import PAIRS
 from replay import digest, percentile
 
@@ -29,7 +29,7 @@ def run(args):
     # a 50-candidate model, the other forty successful checks could look
     # like failed predicates and inflate the backfill count.
     cap = json.loads((args.model/"config.json").read_text())["candidate_budget"] if args.model else 10
-    with args.out.open("x") as f, client(args.binary, "search", args.snapshot, *opts) as search:
+    with new_output(args.out) as f, client(args.binary, "search", args.snapshot, *opts) as search:
         for r in range(args.rounds):
             stats, counts = [], Counter()
             for lang, key, request in requests(args.kind):

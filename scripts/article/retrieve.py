@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import time
 
-from collection import check, check_output, client, digest, encode, read_rows, write_rows
+from collection import check, client, digest, encode, output_directory, read_rows, write_rows
 
 K = 50
 BLOCK = 100
@@ -109,8 +109,7 @@ def run(args):
     rows = load_panel(args.panels, args.split)
     plan["size"] = len(rows)
     dest = blocks(args.output, args.split, args.mode)
-    check_output(dest)
-    dest.mkdir(parents=True, exist_ok=True)
+    output_directory(dest, exist_ok=True)
     saved = dest / "plan.json"
     if saved.exists():
         check(json.loads(saved.read_text()) == plan, "resume plan changed")

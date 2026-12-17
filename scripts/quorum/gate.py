@@ -11,6 +11,7 @@ import numpy as np
 from polynomial import compare_coefficients, expand, native_terms, ordered, require
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"article"))
+from collection import output_directory, write_json as save
 from experiment import Pools
 from retrieve import checksum, model_files, results
 
@@ -19,12 +20,6 @@ FROZEN = Path("experiments/article-v2/freeze.json")
 
 def read(path):
     return json.loads(path.read_bytes())
-
-
-def save(path, obj):
-    payload = json.dumps(obj, ensure_ascii=False, allow_nan=False, indent=2, sort_keys=True)
-    with path.open("x") as out:
-        print(payload, file=out)
 
 
 def minimum(raw, count, offset):

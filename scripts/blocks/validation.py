@@ -11,6 +11,7 @@ from types import SimpleNamespace
 
 from bench import (check, client, counters, checksum, digest, fixed, model_files,
                    validation_row, validate_work)
+from collection import output_directory
 from retrieve import load_panel, results
 
 
@@ -96,7 +97,7 @@ def run(args):
           "different validation data")
     check(model_files(cfg.model) == freeze["model"] and
           checksum(cfg.snapshot/"manifest.json") == freeze["manifest"], "model or data drift")
-    args.out.mkdir(exist_ok=False)
+    output_directory(args.out)
     data = dict(reference=freeze["retrieval_binary"], candidate=checksum(args.candidate),
                 manifest=freeze["manifest"], model=freeze["model"],
                 validation=freeze["splits"]["validation"]["sha256"],

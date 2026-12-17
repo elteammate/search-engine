@@ -149,6 +149,23 @@ class ExtractionTests(unittest.TestCase):
             fetch.assert_not_called()
             self.assertEqual(list(snapshot.iterdir()), [marker])
 
+    def test_parent_traversal_cannot_create_a_directory_before_leaving_a_snapshot(self):
+        with tempfile.TemporaryDirectory() as directory, patch.object(download_wikipedia, 'request') as fetch:
+            root = Path(directory)
+            index = root / 'index'
+            index.mkdir()
+            marker = index / 'manifest.json'
+            marker.touch()
+            dest = index / 'missing' / '..' / '..' / 'out'
+            with self.assertRaises(FileNotFoundError):
+                combined_wikipedia.extract_dumps(root, dest)
+            with patch('sys.argv', ['download_wikipedia.py', '--output-dir', str(dest)]):
+                with self.assertRaises(FileNotFoundError):
+                    download_wikipedia.main()
+            fetch.assert_not_called()
+            self.assertEqual(list(index.iterdir()), [marker])
+            self.assertFalse((root / 'out').exists())
+
     def test_sample_and_verified_cli_share_the_same_extraction(self):
         body = bz2.compress(b'<mediawiki><page><title>Science</title><ns>0</ns><id>5</id>'
                             b'<revision><text>article</text></revision></page></mediawiki>')

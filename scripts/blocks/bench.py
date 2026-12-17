@@ -9,7 +9,7 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "article"))
-from collection import check
+from collection import check, output_directory
 from filter_replay import requests
 from replay import digest, panel
 from retrieve import checksum, load_panel, model_files
@@ -186,7 +186,7 @@ def run(args):
     check(json.loads((args.model/"config.json").read_bytes())["candidate_budget"] == 50, "wrong cap")
     check(not (args.compare and proof), "variant comparisons are for timing only")
     check(not (args.ordinary and proof), "ordinary traversal is a timing control")
-    args.out.mkdir(parents=True, exist_ok=False)
+    output_directory(args.out)
     rows = []
     for name in args.panels:
         for lang, qid, group, req in traffic(name, args.v1, args.training):

@@ -2,10 +2,15 @@
 from contextlib import contextmanager
 from hashlib import sha256
 import json
+from pathlib import Path
 import struct
 import subprocess
+import sys
 import tempfile
 import unicodedata
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from output_paths import new_output, output_directory, write_json
 
 PAGE = struct.Struct("<IQBIIII")
 
@@ -89,21 +94,6 @@ def read_rows(path):
     with path.open() as f:
         for line in f:
             yield json.loads(line)
-
-
-def check_output(directory):
-    directory = directory.resolve()
-    for root in (directory, *directory.parents):
-        check(not (root / "manifest.json").exists(), f"output inside snapshot {root}")
-
-
-@contextmanager
-def new_output(path):
-    check_output(path.parent)
-    with tempfile.NamedTemporaryFile("w", dir=path.parent, encoding="utf8") as f:
-        yield f
-        f.flush()
-        path.hardlink_to(f.name)
 
 
 def write_rows(path, rows):

@@ -8,6 +8,7 @@ import time
 from bench import check, digest, fixed, traffic, checksum, model_files, PANELS
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from smoke_web_ui import serve
+from output_paths import output_directory
 
 
 def run(args):
@@ -31,7 +32,7 @@ def run(args):
             rows.append((dict(panel=name, lang=lang, qid=qid, group=group),
                          dict(req, limit=50, ranking="learned")))
     check(1 <= args.repeats <= 8 and rows, "invalid run")
-    args.out.mkdir(parents=True, exist_ok=False)
+    output_directory(args.out)
     common = ("--articles", args.snapshot, "--model", args.model)
     t = time.monotonic()
     with serve(args.old, *common) as old:

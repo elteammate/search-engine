@@ -16,7 +16,7 @@ test -x "$article"
 test -r "$snapshot/manifest.json"
 for file in config.json quorum.json ranker.json; do test -s "$model/$file"; done
 # Fail if a previous bundle exists, including a dangling link.
-mkdir -- "$dest"
+python3 -B "$(dirname -- "$0")/../output_paths.py" "$dest"
 mkdir -- "$dest/release" "$dest/model"
 install -m 700 -- "$web" "$dest/release/web-ui"
 install -m 700 -- "$article" "$dest/release/article"

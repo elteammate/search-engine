@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 import time
 
-from collection import check, encode
+from collection import check, encode, new_output
 from replay import digest, panel
 from timing import paired_times, read
 
@@ -20,7 +20,7 @@ def measure(args):
     check(set(expected) == {(r["lang"], r["qid"]) for r in topics}, "different CLI topics")
     opts = ["--model", args.model] if args.model else []
     start = time.perf_counter()
-    with args.output.open("x") as out, serve(args.web, "--articles", args.snapshot, *opts) as api:
+    with new_output(args.output) as out, serve(args.web, "--articles", args.snapshot, *opts) as api:
         opened = time.perf_counter() - start
         info = api("/api/articles")
         check(info["model_budget"] == (50 if args.model else None), "unexpected article model")

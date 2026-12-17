@@ -10,6 +10,7 @@ import numpy as np
 from bench import check, digest, traffic
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from paired_latency import paired
+from output_paths import new_output
 
 ARMS = ("before", "after")
 
@@ -165,5 +166,5 @@ if __name__ == "__main__":
     parser.add_argument("--frequencies", type=Path, help="full block_audit --frequencies JSON")
     args = parser.parse_args()
     result = summarize(args.snapshot, args.proof, args.warm, args.frequencies)
-    with args.out.open("x") as f:
+    with new_output(args.out) as f:
         print(json.dumps(result, allow_nan=False, sort_keys=True, indent=2), file=f)

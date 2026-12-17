@@ -6,7 +6,7 @@ import math
 from pathlib import Path
 import time
 
-from collection import client
+from collection import client, new_output
 
 
 def digest(*parts):
@@ -85,7 +85,7 @@ def main():
     start = time.monotonic()
     pool = args.ranking == "pool"
     action = "pool" if pool else "search"
-    with args.output.open("x") as out, client(args.binary, action, args.snapshot, *args.extra) as query:
+    with new_output(args.output) as out, client(args.binary, action, args.snapshot, *args.extra) as query:
         for repeat in range(args.rounds):
             rows = []
             for r in topics:
