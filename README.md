@@ -14,6 +14,8 @@ sample to a disk-backed English/French article index.
 
 See the [engine API and verification steps](docs/engine-foundation.md), the
 [evaluation plan](docs/evaluation.md) and the [MIRACL alignment audit](docs/miracl-audit.md).
+The [research cleanup report](docs/research-cleanup.md) maps the main paths
+and records API changes, release comparisons and replay commands.
 
 ## Ranked articles on the full English and French index
 
@@ -170,13 +172,17 @@ These are local experimentation limits, not a hardened public hosting service.
 Use the two pinned Wikimedia archives `{enwiki,frwiki}-20261001-pages-articles-multistream.xml.bz2`
 in `$ARCHIVES`. Pick a new `$WORK` path on a volume with room for both
 the stream and the index. Allow about 400 GiB for a full rebuild.
+If the checkout is on a non-executable volume, set `CARGO_TARGET_DIR` to
+private executable scratch before building.
 The [extractor](scripts/combined_wikipedia.py) verifies sizes, SHA-1s and
-counts. It writes one compressed stream and `combined-source.json`.
+counts. Keep `download_wikipedia.py` and `output_paths.py` beside it.
+It writes one compressed stream and `combined-source.json`.
 Kept pages get sequential IDs in EN then FR order, preserving the wiki and
 original page ID in metadata. Use the same format for article experiments.
 
 ```bash
 set -euo pipefail
+cargo build --release --locked -p web-ui
 ui=${CARGO_TARGET_DIR:-target}/release/web-ui
 python3 scripts/combined_wikipedia.py "$ARCHIVES" "$WORK"
 "$ui" --build-index "$WORK/documents.jsonl.zst" "$WORK/index"

@@ -122,13 +122,15 @@ only streams the existing dictionaries and decodes selected lists. It
 creates new metadata with an exclusive filename. A different filesystem,
 copy of the snapshot, or replacement of any posting segment requires
 new metadata. The on-disk binding uses Unix file identity. This build
-does not modify `SNAP`, its underlying source or the demo.
+leaves `SNAP`, its underlying source and the demo unchanged. Set
+`REPLAY_HOME` to a writable HDD directory outside the published trees.
 
 ```bash
-df -h "$H" /tmp .
-test "$(df -B1 --output=avail "$H" | tail -1)" -gt 68719476736
+REPLAY_HOME=${REPLAY_HOME:-/hdd/search-engine}
+df -h "$REPLAY_HOME" /tmp .
+test "$(df -B1 --output=avail "$REPLAY_HOME" | tail -1)" -gt 68719476736
 test "$(awk '/MemAvailable:/{print $2}' /proc/meminfo)" -gt 10485760
-D=$(mktemp -d "$H/block-replay-XXXXXXXX")
+D=$(mktemp -d "$REPLAY_HOME/block-replay-XXXXXXXX")
 SMALL="$F/pilot.ab1"
 FULL="$F/full.ab1"
 # Optional, to regenerate into this new directory, first on the pilot.

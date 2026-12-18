@@ -262,8 +262,9 @@ published binary. No rebuild, fitting or HTTP service is needed.
 set -euo pipefail
 H=/hdd/search-engine/ranking-scale-20261213
 B=data/article-demo-v2/release/article
-df -h "$H" /tmp .
-D=$(mktemp -d "$H/diagnostics-XXXXXXXX")
+REPLAY_HOME=${REPLAY_HOME:-/hdd/search-engine}
+df -h "$REPLAY_HOME" /tmp .
+D=$(mktemp -d "$REPLAY_HOME/diagnostics-XXXXXXXX")
 python3 scripts/test_quorum.py
 python3 scripts/article/measure.py --memory-mib 3800 --cpu-seconds 900 \
   "$PY" scripts/quorum/explain.py "$H" "$B" "$D/verified" --all-rejections
