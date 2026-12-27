@@ -259,8 +259,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Ok(());
         }
         [mode @ ("--articles" | "--rank-demo"), dir, options @ ..] => {
-            if !address.parse::<std::net::SocketAddr>()?.ip().is_loopback() {
-                return Err("ranked search requires a loopback address".into());
+            if !address.parse::<std::net::SocketAddr>()?.ip().is_loopback()
+                && std::env::var("SEARCH_ALLOW_NON_LOOPBACK").as_deref() != Ok("1")
+            {
+                return Err("ranked search requires a loopback address (explicit opt-in: SEARCH_ALLOW_NON_LOOPBACK=1)".into());
             }
             let demo = match *mode {
                 "--articles" => articles::router(dir, options)?,

@@ -14,6 +14,7 @@ let data;
 let page;
 let submitted;
 let dirty = false;
+let inspection;
 
 function responsive() {
   controls.open = !compact.matches;
@@ -115,6 +116,150 @@ function details() {
   ]));
 }
 
+const metric = n => Number(n).toLocaleString('en-US', {maximumFractionDigits: 5});
+const elapsed = n => n.toFixed(n < 0.1 ? 3 : 2) + ' ms';
+function table(node, headings, rows) {
+  const head = document.createElement('thead');
+  const tr = document.createElement('tr');
+  for (const heading of headings) {
+    const th = element('th', heading);
+    th.scope = 'col';
+    tr.append(th);
+  }
+  head.append(tr);
+  const body = document.createElement('tbody');
+  for (const row of rows) {
+    const line = document.createElement('tr');
+    for (const v of row) {
+      const td = document.createElement('td');
+      if (typeof v === 'string') td.textContent = v;
+      else td.append(v);
+      line.append(td);
+    }
+    body.append(line);
+  }
+  node.replaceChildren(head,body);
+}
+function featureGrid(node, names, values) {
+  node.replaceChildren(...names.map((name,i) => {
+    const box = element('div','','inspect-feature');
+    box.append(element('span',name),element('strong',metric(values[i])));
+    return box;
+  }));
+}
+function flowStep(title, value, caption) {
+  const box = element('div','','pipeline-step');
+  box.append(element('div',title,'step-label'),element('strong',value),element('div',caption,'step-caption'));
+  return box;
+}
+function timeline(stages, total) {
+  get('inspect-timeline').replaceChildren(...stages.map(stage => {
+    const duration = Math.max(0,stage.end_ms-stage.start_ms);
+    const row = element('div','','timeline-row');
+    const label = element('span',stage.name,'timeline-label');
+    const track = element('div','','timeline-track');
+    const bar = element('div','',stage.name.startsWith('Inspect') ? 'timeline-bar trace-overhead' : 'timeline-bar');
+    bar.style.left = total > 0 ? 100*stage.start_ms/total + '%' : '0%';
+    bar.style.width = total > 0 ? 100*duration/total + '%' : '0%';
+    bar.title = elapsed(stage.start_ms) + ' → ' + elapsed(stage.end_ms);
+    track.append(bar);
+    row.append(label, track, element('span',elapsed(duration),'timeline-value'));
+    return row;
+  }));
+}
+function candidateFeatures(candidate) {
+  const pane = get('candidate-feature-details');
+  const selected = candidate && candidate.l2_features;
+  pane.hidden = !selected;
+  if (!selected) return;
+  get('candidate-feature-title').textContent = 'Features · ' + candidate.l1.title;
+  const [lexical, margin] = inspection.l2_weights;
+  get('candidate-feature-score').textContent =
+    'L1 relative × ' + metric(lexical) + ' + model margin ' + metric(candidate.l2_margin) +
+    ' × ' + metric(margin) + ' = ' + metric(candidate.l2_score);
+  featureGrid(get('candidate-features'),inspection.l2_feature_names,candidate.l2_features);
+  pane.open = true;
+}
+function renderCandidates() {
+  const hasModel = inspection.l2_weights !== null;
+  const candidates = [...inspection.candidates];
+  if (hasModel && get('inspect-order').value === 'l2') {
+    candidates.sort((a,b) => a.l2_rank-b.l2_rank);
+  }
+  const headers = hasModel ?
+    ['L1 rank','L2 rank','Change','Article','L1 score','L2 score','Returned'] :
+    ['L1 rank','Article','L1 score','Returned'];
+  const rows = candidates.map(c => {
+    const article = hasModel ? element('button',c.l1.title,'candidate-link') : element('span',c.l1.title);
+    if (hasModel) {
+      article.type = 'button';
+      article.addEventListener('click', () => {
+        candidateFeatures(c);
+        get('candidate-feature-details').scrollIntoView({block:'nearest'});
+      });
+    }
+    const title = element('div','','candidate-title');
+    title.append(article,element('span',c.l1.wiki === 'enwiki' ? 'EN' : 'FR','lang '+c.l1.wiki));
+    const end = c.final_rank === null ? '—' : '#' + c.final_rank;
+    if (!hasModel) return [String(c.l1_rank),title,metric(c.l1.score),end];
+    const change=c.l1_rank-c.l2_rank;
+    const sign = change === 0 ? '—' : (change > 0 ? '↑ ' : '↓ ') + Math.abs(change);
+    return [String(c.l1_rank),String(c.l2_rank),sign,title,metric(c.l1.score),metric(c.l2_score),end];
+  });
+  table(get('inspect-candidates'),headers,rows);
+  if (!rows.length) {
+    const body=get('inspect-candidates').querySelector('tbody');
+    const tr=document.createElement('tr'), td=element('td','No eligible candidates.');
+    td.colSpan=headers.length; tr.append(td); body.append(tr);
+  }
+}
+get('inspect-order').addEventListener('change',renderCandidates);
+function renderPipeline() {
+  get('pipeline-inspector').hidden = !inspection;
+  if (!inspection) return;
+  const t=inspection, s=data.stats, hasModel=t.l2_weights !== null;
+  get('inspect-total').textContent=elapsed(s.total_ms);
+  const flow = [
+    flowStep('Query',format.format(t.tokens.length)+' tokens',format.format(t.terms.length)+' distinct'),
+    flowStep('L0 · quorum','≥ '+t.quorum.minimum+' matched', {fixed:'Fixed',half:'Half',adaptive:'Learned'}[t.quorum.policy]),
+    flowStep('L1 · retrieval',format.format(t.retained)+' retained',format.format(s.scored)+' admitted · '+format.format(s.pruned)+' pruned'),
+    flowStep('L2 · rerank',hasModel ? format.format(t.retained)+' scored' : 'Skipped',hasModel ? t.l2_feature_names.length+' features' : 'Lexical order'),
+    flowStep('Results',format.format(data.hits.length)+' returned',t.lexical_ranking+(hasModel?' → learned':''))
+  ];
+  get('inspect-flow').replaceChildren(...flow);
+  timeline(t.stages,s.total_ms);
+  get('inspect-query').replaceChildren(element('p',t.query,'inspect-query-text'),
+    element('div','', 'inspect-tokens'));
+  const chips=get('inspect-query').lastElementChild;
+  chips.append(...t.tokens.map(token=>element('span',token,'inspect-token')));
+  table(get('inspect-terms'),['Term','Document frequency','IDF','Payload bytes','Lookup'],
+    t.terms.map(w => [w.term,format.format(w.df),metric(w.idf),format.format(w.payload_bytes),w.source]));
+  const gate=t.quorum, evalGate=gate.evaluation;
+  const qinfo = [
+    element('p','Require ' + gate.minimum + ' of ' + t.terms.length + ' distinct terms.','inspect-query-text'),
+  ];
+  if (evalGate) {
+    qinfo.push(element('p','Raw fraction '+metric(evalGate.raw_fraction)+' + offset '+metric(evalGate.offset)+' = '+metric(evalGate.adjusted_fraction),'note'));
+    qinfo.push(element('p','× '+t.terms.length+' words = '+metric(evalGate.unrounded_count)+'; round and clamp to [1, '+t.terms.length+'] → '+evalGate.minimum,'note'));
+  } else {
+    qinfo.push(element('p',gate.policy === 'half' ? 'Ceiling of half the distinct query words. No learned quorum evaluated.' : 'Fixed minimum requested. No learned quorum evaluated.','note'));
+  }
+  get('inspect-quorum').replaceChildren(...qinfo);
+  const gateDetails=get('gate-input-details');
+  gateDetails.hidden=!gate.input;
+  gateDetails.open=false;
+  if (gate.input) featureGrid(get('inspect-gate-inputs'),gate.input.names,gate.input.values);
+  let text = format.format(s.postings)+' logical postings · '+format.format(s.scored)+' admitted by quorum and filter prechecks · '+format.format(s.pruned)+' pruned by score bounds · '+format.format(Math.max(0,s.scored-s.pruned))+' not score-pruned.';
+  text += ' '+format.format(s.forward_checked)+' exact eligibility checks, '+format.format(s.forward_reads)+' body reads. Pool budget '+t.candidate_budget+'.';
+  if (t.blocks) text += ' Block payload: '+format.format(t.blocks.bytes_read)+' bytes read of '+format.format(t.blocks.bytes)+' available.';
+  if(t.retained>t.candidates.length) text += ' Showing the first '+t.candidates.length+' L1 candidates only.';
+  if(hasModel)text += ' Select an article to inspect its L2 input features.';
+  get('inspect-pool-note').textContent=text;
+  get('inspect-order').disabled=!hasModel;
+  get('inspect-order').value='l1';
+  candidateFeatures(null);
+  renderCandidates();
+}
 function render() {
   const first = page * size;
   const pages = Math.ceil(data.hits.length / size);
@@ -181,21 +326,24 @@ async function run() {
     if (value) params.set(key, value);
   }
   const rank = get('ranker').selectedOptions[0].textContent;
+  const inspect = get('inspect').checked;
   get('welcome').hidden = get('results').hidden = true;
   working(true);
   dirty = false;
   try {
-    const response = await fetch('/api/articles', {
+    const response = await fetch(inspect ? '/api/articles/inspect' : '/api/articles', {
       method: 'POST', headers: {'content-type':'application/json'}, body: JSON.stringify(input),
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || 'Search failed.');
-    data = result;
+    data = inspect ? result.result : result;
+    inspection = inspect ? result.inspection : undefined;
     page = 0;
-    submitted = {query:input.query, rank, options:appliedOptions(input, result.stats.minimum_match)};
+    submitted = {query:input.query, rank, options:appliedOptions(input, data.stats.minimum_match)};
     history.replaceState(null,'','/?' + params.toString());
     document.title = submitted.query + ' · Article search';
     if (compact.matches) controls.open = false;
+    renderPipeline();
     render();
   } catch (err) {
     error(err.message);

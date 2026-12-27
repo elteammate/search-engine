@@ -649,6 +649,44 @@ fn article_l2_respects_fixed_pool_filter_order_and_diagnostic_separation() {
     assert!(idx.search(&req).is_err());
     let result = idx.rank(&req, Some(&model)).unwrap();
     assert_eq!(result.hits[0].id, pool.candidates[1].id);
+    let observed = idx.rank_inspected(&req, Some(&model)).unwrap();
+    let a = serde_json::to_value(&observed.result.hits).unwrap();
+    assert_eq!(a, serde_json::to_value(&result.hits).unwrap());
+    let t = &observed.inspection;
+    assert_eq!(t.tokens[0], "rose");
+    assert_eq!(t.terms[0].df, 5);
+    assert_eq!(t.quorum.minimum, 1);
+    assert!(t.quorum.evaluation.is_none());
+    assert!(t.quorum.input.is_none());
+    assert_eq!(t.candidate_budget, 2);
+    assert_eq!(t.retained, 2);
+    assert_eq!(t.l2_weights, Some([0., 1.]));
+    assert_eq!(t.candidates[0].l1_rank, 1);
+    assert_eq!(t.candidates[0].l2_rank, Some(2));
+    assert_eq!(t.candidates[0].final_rank, None);
+    assert_eq!(t.candidates[1].l2_rank, Some(1));
+    assert_eq!(t.candidates[1].final_rank, Some(1));
+    assert_eq!(t.candidates[1].l2_score, Some(result.hits[0].score));
+    assert_eq!(t.candidates[1].l2_margin, t.candidates[1].l2_score);
+    assert_eq!(
+        t.candidates[1].l2_features.as_ref().unwrap(),
+        &pool.candidates[1].features
+    );
+    assert_eq!(t.stages[0].start_ms, 0.);
+    for pair in t.stages.windows(2) {
+        assert!(pair[0].start_ms <= pair[0].end_ms);
+        assert_eq!(pair[0].end_ms, pair[1].start_ms);
+    }
+    assert_eq!(
+        t.stages.last().unwrap().end_ms,
+        observed.result.stats.total_ms
+    );
+    assert!(
+        t.stages
+            .iter()
+            .any(|stage| stage.name == "L2 scoring & sort")
+    );
+    assert!(idx.rank_inspected(&req, None).is_err());
     let exact = query(
         json!({"query":"rose","limit":1,"ranking":"learned","filters":{"phrase":"warm cold"}}),
     );
@@ -659,8 +697,45 @@ fn article_l2_respects_fixed_pool_filter_order_and_diagnostic_separation() {
     let result = idx.rank(&adaptive, Some(&model)).unwrap();
     assert_eq!(result.stats.minimum_match, 3);
     assert!(result.hits.is_empty());
+    let observed = idx.rank_inspected(&adaptive, Some(&model)).unwrap();
+    assert!(observed.result.hits.is_empty());
+    assert!(observed.inspection.candidates.is_empty());
+    let gate = &observed.inspection.quorum;
+    assert_eq!(gate.input.as_ref().unwrap().names, &QUORUM_FEATURES[..]);
+    assert_eq!(
+        gate.input.as_ref().unwrap().values.len(),
+        QUORUM_FEATURES.len()
+    );
+    let evaluation = gate.evaluation.as_ref().unwrap();
+    assert_eq!(evaluation.raw_fraction, 1.);
+    assert_eq!(evaluation.offset, 0.);
+    assert_eq!(evaluation.minimum, 3);
+    assert_eq!(gate.minimum, 3);
     let half = query(json!({"query":"rose water missing","limit":2,"quorum":"half"}));
     assert_eq!(idx.search(&half).unwrap().stats.minimum_match, 2);
+    let lexical = idx.rank_inspected(&half, None).unwrap();
+    assert_eq!(lexical.inspection.quorum.minimum, 2);
+    assert!(lexical.inspection.quorum.input.is_none());
+    assert!(lexical.inspection.l2_weights.is_none());
+    assert!(
+        lexical
+            .inspection
+            .candidates
+            .iter()
+            .all(|c| c.l2_features.is_none())
+    );
+    assert!(
+        !lexical
+            .inspection
+            .stages
+            .iter()
+            .any(|stage| stage.name.starts_with("L2 "))
+    );
+    let repeated = query(json!({"query":"rose rose water","limit":2}));
+    let repeat = idx.rank_inspected(&repeated, None).unwrap();
+    assert_eq!(repeat.inspection.tokens.len(), 3);
+    assert_eq!(repeat.inspection.terms.len(), 2);
+    assert_eq!(repeat.inspection.tokens[0], repeat.inspection.tokens[1]);
     assert!(
         idx.rank(
             &query(json!({"query":"rose","limit":3,"ranking":"learned"})),

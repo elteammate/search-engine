@@ -1,6 +1,6 @@
 //! CPU CatBoost inference uses the same numeric tree reader as the frozen
 //! v1 experiment. Article and quorum schemas are distinct from v1.
-use super::{ARTICLE_FEATURES, QUORUM_FEATURES, invalid};
+use super::{ARTICLE_FEATURES, GateEvaluation, QUORUM_FEATURES, invalid};
 use crate::ranking::trees::Ensemble;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -65,17 +65,33 @@ impl ArticleModel {
         Ok(self.quorum.margin(features))
     }
 
-    pub(super) fn minimum(&self, features: &[f32], terms: usize) -> io::Result<usize> {
-        let fraction = self.gate(features)? + self.settings.quorum_offset;
-        Ok((fraction * terms as f64 + 0.5)
-            .floor()
-            .clamp(1., terms as f64) as usize)
+    pub(super) fn evaluate_gate(
+        &self,
+        features: &[f32],
+        terms: usize,
+    ) -> io::Result<GateEvaluation> {
+        let raw_fraction = self.gate(features)?;
+        let offset = self.settings.quorum_offset;
+        let adjusted_fraction = raw_fraction + offset;
+        let unrounded_count = adjusted_fraction * terms as f64;
+        Ok(GateEvaluation {
+            raw_fraction,
+            offset,
+            adjusted_fraction,
+            unrounded_count,
+            minimum: (unrounded_count + 0.5).floor().clamp(1., terms as f64) as usize,
+        })
     }
 
-    pub(super) fn score(&self, features: &[f32]) -> io::Result<f64> {
+    pub(super) fn weights(&self) -> [f64; 2] {
+        [self.settings.lexical_weight, self.settings.model_weight]
+    }
+
+    pub(super) fn score_and_margin(&self, features: &[f32]) -> io::Result<(f64, f64)> {
         let margin = self.margin(features)?;
         debug_assert_eq!(ARTICLE_FEATURES[1], "l1_relative");
-        Ok(self.settings.lexical_weight * f64::from(features[1])
-            + self.settings.model_weight * margin)
+        let score = self.settings.lexical_weight * f64::from(features[1])
+            + self.settings.model_weight * margin;
+        Ok((score, margin))
     }
 }

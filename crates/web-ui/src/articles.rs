@@ -8,7 +8,7 @@ use axum::{
     response::Response,
     routing::get,
 };
-use engine::article::{ArticleIndex, ArticleModel, SearchRequest, SearchResult};
+use engine::article::{ArticleIndex, ArticleModel, InspectedSearch, SearchRequest, SearchResult};
 use serde_json::json;
 use std::{io, path::Path as FilePath, sync::Arc};
 use tokio::sync::Semaphore;
@@ -46,6 +46,29 @@ async fn search(
         let _permit = permit;
         app.index
             .rank(&req, app.model.as_deref())
+            .map(Json)
+            .map_err(error)
+    })
+    .await
+    .map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Article search stopped"))?
+}
+
+/// Opt-in observations, returned with the results of the same execution.
+async fn inspect(
+    State(app): State<App>,
+    body: Result<Json<SearchRequest>, JsonRejection>,
+) -> Result<Json<InspectedSearch>, ApiError> {
+    let Json(req) = body.map_err(|e| api_error(e.status(), &e.body_text()))?;
+    let permit = app.slot.try_acquire_owned().map_err(|_| {
+        api_error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Another search is running. Try again shortly.",
+        )
+    })?;
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        app.index
+            .rank_inspected(&req, app.model.as_deref())
             .map(Json)
             .map_err(error)
     })
@@ -96,6 +119,7 @@ pub fn router(dir: &str, options: &[&str]) -> io::Result<Router> {
     let index = Arc::new(index);
     Ok(Router::new()
         .route("/api/articles", get(Json(info)).post(search))
+        .route("/api/articles/inspect", axum::routing::post(inspect))
         .route("/api/articles/{id}/source", get(source))
         .with_state(App {
             index,

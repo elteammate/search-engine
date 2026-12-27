@@ -2,7 +2,11 @@
 //! filter admits just one wiki. Score ties use ascending original document ID.
 use super::{
     ArticleIndex, ArticleModel, BlockWork, Coordinates, Field, Filters, Page, SearchAudit, Wiki,
-    features::Context, filters::Predicate, invalid, reader::PostingList,
+    features::Context,
+    filters::Predicate,
+    inspection::{CANDIDATE_CAP, CandidateInspection, InspectedSearch, Inspection},
+    invalid,
+    reader::PostingList,
 };
 use crate::{Term, tokenizer};
 use serde::{Deserialize, Serialize};
@@ -670,7 +674,25 @@ impl ArticleIndex {
         request: &SearchRequest,
         model: Option<&ArticleModel>,
     ) -> io::Result<SearchResult> {
-        self.run(request, model, Tuning::default(), None)
+        self.run(request, model, Tuning::default(), None, None)
+    }
+
+    /// The same execution as rank(), with at most 50 pre-rerank candidates.
+    /// The regular search path does not allocate an inspection.
+    pub fn rank_inspected(
+        &self,
+        request: &SearchRequest,
+        model: Option<&ArticleModel>,
+    ) -> io::Result<InspectedSearch> {
+        let mut inspection = Inspection::new(&request.query, request.quorum);
+        let result = self.run(
+            request,
+            model,
+            Tuning::default(),
+            None,
+            Some(&mut inspection),
+        )?;
+        Ok(InspectedSearch { result, inspection })
     }
 
     /// Offline comparison only. Override lexical [k1, title b, body b]
@@ -693,7 +715,7 @@ impl ArticleIndex {
             }
             Some(_) => return Err(bad("expected k1 in [0,16] and b in [0,1]")),
         };
-        let result = self.run(request, model, tuning, Some(&mut audit))?;
+        let result = self.run(request, model, tuning, Some(&mut audit), None)?;
         Ok((result, audit))
     }
 
@@ -703,6 +725,7 @@ impl ArticleIndex {
         model: Option<&ArticleModel>,
         tuning: Tuning,
         audit: Option<&mut SearchAudit>,
+        mut trace: Option<&mut Inspection>,
     ) -> io::Result<SearchResult> {
         let start = Instant::now();
         let mut req = request.clone();
@@ -720,19 +743,33 @@ impl ArticleIndex {
         };
         let (mut q, filter) = self.prepare(&req, self.blocks.is_some())?;
         q.tuning = tuning;
+        let now = || start.elapsed().as_secs_f64() * 1000.;
+        if let Some(t) = trace.as_deref_mut() {
+            t.stage("Analyze query & lookup postings", now());
+        }
         if req.quorum != Quorum::Fixed && req.minimum_match != 1 {
             return Err(bad("use either minimum_match or a quorum policy"));
         }
         let context = (req.quorum == Quorum::Adaptive || request.ranking == Ranking::Learned)
             .then(|| Context::new(self, &q))
             .transpose()?;
+        if let Some(t) = trace.as_deref_mut() {
+            if context.is_some() {
+                t.stage("Build query context", now());
+            }
+        }
         req.minimum_match = match req.quorum {
             Quorum::Fixed => req.minimum_match,
             Quorum::Half => q.words.len().div_ceil(2),
-            Quorum::Adaptive => required()?.minimum(
-                &context.as_ref().unwrap().gate(&q, self.info.documents),
-                q.words.len(),
-            )?,
+            Quorum::Adaptive => {
+                let input = context.as_ref().unwrap().gate(&q, self.info.documents);
+                let evaluation = required()?.evaluate_gate(&input, q.words.len())?;
+                let minimum = evaluation.minimum;
+                if let Some(t) = trace.as_deref_mut() {
+                    t.quorum.adaptive(input, evaluation);
+                }
+                minimum
+            }
         };
         let mut stats = Stats {
             minimum_match: req.minimum_match,
@@ -740,6 +777,14 @@ impl ArticleIndex {
             lookup_ms: start.elapsed().as_secs_f64() * 1000.,
             ..Default::default()
         };
+        if let Some(t) = trace.as_deref_mut() {
+            t.stage("Decide quorum", now());
+            t.quorum.minimum = req.minimum_match;
+            t.lexical_ranking = req.ranking;
+            t.candidate_budget = budget;
+            t.query(&q);
+            t.stage("Inspect query", now());
+        }
         let scoring = Instant::now();
         let mut pool = Pool::new(budget, filter.exact(), request.ranking == Ranking::Learned);
         let mut work = BlockWork::default();
@@ -760,6 +805,25 @@ impl ArticleIndex {
             self.collect(&q, &filter, &req, &mut pool, &mut stats)?
         };
         stats.scoring_ms = scoring.elapsed().as_secs_f64() * 1000. - stats.forward_ms;
+        if let Some(t) = trace.as_deref_mut() {
+            t.collect_stages(now(), stats.forward_ms);
+            t.retained = rows.len();
+            t.candidates = rows
+                .iter()
+                .take(CANDIDATE_CAP)
+                .enumerate()
+                .map(|(i, &s)| CandidateInspection {
+                    l1: self.hit(s),
+                    l1_rank: i + 1,
+                    l2_rank: None,
+                    l2_score: None,
+                    l2_margin: None,
+                    l2_features: None,
+                    final_rank: (request.ranking != Ranking::Learned).then_some(i + 1),
+                })
+                .collect();
+            t.stage("Inspect L1 pool", now());
+        }
         if let Some(audit) = audit {
             audit.blocks = work;
             audit.df = q.words.iter().map(Word::df).collect();
@@ -775,22 +839,64 @@ impl ArticleIndex {
                 .iter()
                 .map(|s| (self.pages[s.row as usize - 1].id, s.value))
                 .collect();
+        } else if let Some(t) = trace.as_deref_mut() {
+            if q.words
+                .iter()
+                .any(|w| matches!(w.source, Source::Blocks(_)))
+            {
+                t.blocks = Some(work);
+            }
         }
         if request.ranking == Ranking::Learned {
             let start = Instant::now();
             let matrix = self.features(&q, context.as_ref().unwrap(), &rows, pool)?;
             stats.features_ms = start.elapsed().as_secs_f64() * 1000.;
+            if let Some(t) = trace.as_deref_mut() {
+                t.stage("L2 feature extraction", now());
+            }
             let start = Instant::now();
-            for (s, candidate) in rows.iter_mut().zip(matrix) {
-                s.value = required()?.score(&candidate.features)?;
+            let mut margins = trace
+                .as_ref()
+                .map(|_| Vec::with_capacity(rows.len().min(CANDIDATE_CAP)));
+            for (i, (s, candidate)) in rows.iter_mut().zip(&matrix).enumerate() {
+                let (score, margin) = required()?.score_and_margin(&candidate.features)?;
+                s.value = score;
+                if let Some(ref mut margins) = margins {
+                    if i < CANDIDATE_CAP {
+                        margins.push((score, margin));
+                    }
+                }
             }
             rows.sort_unstable_by(|a, b| b.cmp(a));
-            rows.truncate(request.limit);
             stats.rerank_ms = start.elapsed().as_secs_f64() * 1000.;
+            if let Some(t) = trace.as_deref_mut() {
+                t.stage("L2 scoring & sort", now());
+                t.l2_weights = Some(required()?.weights());
+                let ranks: HashMap<_, _> = rows
+                    .iter()
+                    .enumerate()
+                    .map(|(i, s)| (self.pages[s.row as usize - 1].id, i + 1))
+                    .collect();
+                for ((candidate, features), (score, margin)) in
+                    t.candidates.iter_mut().zip(matrix).zip(margins.unwrap())
+                {
+                    let rank = ranks[&candidate.l1.id];
+                    candidate.l2_rank = Some(rank);
+                    candidate.l2_score = Some(score);
+                    candidate.l2_margin = Some(margin);
+                    candidate.l2_features = Some(features.features);
+                    candidate.final_rank = (rank <= request.limit).then_some(rank);
+                }
+                t.stage("Inspect L2 pool", now());
+            }
+            rows.truncate(request.limit);
         }
         let hits = rows.into_iter().map(|s| self.hit(s)).collect();
         let terms = q.words.into_iter().map(|w| w.text).collect();
-        stats.total_ms = start.elapsed().as_secs_f64() * 1000.;
+        stats.total_ms = now();
+        if let Some(t) = trace {
+            t.stage("Materialize results", stats.total_ms);
+        }
         Ok(SearchResult { hits, terms, stats })
     }
 }

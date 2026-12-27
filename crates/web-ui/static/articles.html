@@ -86,6 +86,7 @@
                 <input type="number" id="minimum" name="minimum_match" min="1" max="24" value="2" required disabled>
               </div>
             </fieldset>
+            <label class="check"><input type="checkbox" id="inspect" name="inspect">Inspect full ranking pipeline</label>
             <button id="apply" class="primary" disabled>Apply options</button>
           </div>
         </details>
@@ -116,6 +117,39 @@
             </div>
             <p id="summary"></p>
             <p id="applied" hidden></p>
+            <section id="pipeline-inspector" aria-label="Ranking pipeline inspection" hidden>
+              <div class="row inspect-heading">
+                <h2>Ranking pipeline</h2>
+                <span id="inspect-total" class="inspect-muted"></span>
+              </div>
+              <div id="inspect-flow" class="pipeline-flow"></div>
+              <details open><summary>Execution timeline</summary>
+                <div id="inspect-timeline" class="pipeline-timeline"></div>
+                <p class="note">Elapsed time inside the engine for this execution. Inspector steps include snapshot overhead; network and browser time are excluded.</p>
+              </details>
+              <details open><summary>Query and term statistics</summary>
+                <div id="inspect-query"></div>
+                <div class="inspect-table-wrap"><table class="inspect-table" id="inspect-terms"></table></div>
+              </details>
+              <details open><summary>L0 · Quorum</summary>
+                <div id="inspect-quorum"></div>
+                <details id="gate-input-details" hidden><summary>Quorum model inputs</summary>
+                  <div id="inspect-gate-inputs" class="inspect-feature-grid"></div>
+                </details>
+              </details>
+              <details open><summary>L1 → L2 · Candidate pool</summary>
+                <p id="inspect-pool-note" class="note"></p>
+                <label class="inspect-order" for="inspect-order">Order
+                  <select id="inspect-order"><option value="l1">L1 score order</option><option value="l2">L2 score order</option></select>
+                </label>
+                <div class="inspect-table-wrap"><table class="inspect-table" id="inspect-candidates"></table></div>
+                <details id="candidate-feature-details" hidden>
+                  <summary id="candidate-feature-title">Selected candidate features</summary>
+                  <p id="candidate-feature-score" class="note"></p>
+                  <div id="candidate-features" class="inspect-feature-grid"></div>
+                </details>
+              </details>
+            </section>
             <ol id="hits"></ol>
             <nav aria-label="Results pages" hidden>
               <button type="button" id="prev">Previous</button>

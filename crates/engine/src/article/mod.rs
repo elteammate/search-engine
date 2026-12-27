@@ -7,6 +7,7 @@ mod date;
 mod features;
 mod filters;
 mod format;
+mod inspection;
 mod merge;
 mod model;
 mod reader;
@@ -18,6 +19,10 @@ pub use build::{BuildOptions, BuildReport, build};
 pub use coordinate::{Coordinates, Field, POSITION_CAP};
 pub use features::{ARTICLE_FEATURES, Candidate, CandidatePool, QUORUM_FEATURES};
 pub use filters::{Filters, Scope};
+pub use inspection::{
+    CandidateInspection, FeatureVector, GateEvaluation, InspectedSearch, Inspection,
+    QuorumInspection, Stage, TermInspection,
+};
 pub use model::ArticleModel;
 pub use search::{Hit, Quorum, Ranking, SearchRequest, SearchResult, Stats};
 pub use snapshot::{ArticleIndex, Info, Page, Wiki};
