@@ -21,6 +21,7 @@ mkdir -- "$dest/release" "$dest/model"
 install -m 700 -- "$web" "$dest/release/web-ui"
 install -m 700 -- "$article" "$dest/release/article"
 install -m 600 -- "$model"/{config,quorum,ranker}.json "$dest/model/"
+if [[ -f "$model/label.txt" ]]; then install -m 600 -- "$model/label.txt" "$dest/model/"; fi
 printf '%s\n' "$snapshot" > "$dest/snapshot.path"
 (cd "$snapshot" && sha256sum manifest.json) > "$dest/snapshot.sha256"
 cat > "$dest/run" <<'END'

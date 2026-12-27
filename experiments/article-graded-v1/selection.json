@@ -1,0 +1,73 @@
+{
+  "winner": {
+    "name": "pair-d7-i256",
+    "scheme": "pair",
+    "depth": 7,
+    "iterations": 256,
+    "blend": 0.03,
+    "n": 413,
+    "pFound": 0.7348328845025003,
+    "nDCG": 0.8790794176571202
+  },
+  "best_by_scheme": {
+    "pair": {
+      "name": "pair-d7-i256",
+      "scheme": "pair",
+      "depth": 7,
+      "iterations": 256,
+      "blend": 0.03,
+      "n": 413,
+      "pFound": 0.7348328845025003,
+      "nDCG": 0.8790794176571202
+    },
+    "regression": {
+      "name": "regression-d7-i256",
+      "scheme": "regression",
+      "depth": 7,
+      "iterations": 256,
+      "blend": 0.1,
+      "n": 413,
+      "pFound": 0.7319256462435261,
+      "nDCG": 0.8740761694945965
+    }
+  },
+  "criterion": "mean pFound@10 on the same fully numeric validation pools",
+  "supervision": {
+    "pair": {
+      "rows": 78852,
+      "queries": 4000,
+      "pairs": 422308
+    },
+    "regression": {
+      "rows": 78852,
+      "queries": 4000,
+      "pairs": 0
+    }
+  },
+  "base_params": {
+    "learning_rate": 0.09,
+    "l2_leaf_reg": 3.0,
+    "border_count": 64,
+    "random_strength": 0.0,
+    "random_seed": 4123,
+    "bootstrap_type": "No",
+    "thread_count": 4,
+    "verbose": false,
+    "allow_writing_files": false,
+    "task_type": "CPU"
+  },
+  "settings": [
+    [
+      4,
+      96
+    ],
+    [
+      6,
+      160
+    ],
+    [
+      7,
+      256
+    ]
+  ]
+}

@@ -9,6 +9,8 @@ import urllib.request
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("url", help="Loopback article server origin, e.g. http://127.0.0.1:3018")
+parser.add_argument("--model-label", help="Expected optional label returned by the server")
+parser.add_argument("--weights", nargs=2, type=float, metavar=("LEXICAL", "MODEL"), help="Expected learned score weights")
 args = parser.parse_args()
 origin = args.url.rstrip("/")
 assert urllib.parse.urlsplit(origin).hostname in ("localhost", "127.0.0.1", "::1")
@@ -27,6 +29,11 @@ def post(endpoint, payload, error=False):
             assert exc.code == 400, (exc.code, exc.read())
             return
         raise
+
+with urllib.request.urlopen(url, timeout=10) as r:
+    info = json.load(r)
+if args.model_label is not None:
+    assert info.get("model_label") == args.model_label, info
 
 cases = (
     {"query":"Marie Curie", "ranking":"learned", "quorum":"adaptive", "limit":5},
@@ -70,6 +77,9 @@ for req in cases:
     assert byte_count < 512_000, byte_count
     if req["ranking"]=="learned":
         assert len(insp["l2_feature_names"])==37
+        if args.weights is not None:
+            assert insp["l2_weights"] == args.weights
+        weights = insp["l2_weights"]
         ranked = sorted(rows,key=lambda c:c["l2_rank"])
         if insp["retained"]<=50:
             assert [c["l2_rank"] for c in ranked]==list(range(1,len(rows)+1))
@@ -78,6 +88,8 @@ for req in cases:
             assert [c["l2_score"] for c in returned]==[h["score"] for h in result["hits"]]
         for candidate in rows:
             assert len(candidate["l2_features"])==37
+            expected = weights[0] * candidate["l2_features"][1] + weights[1] * candidate["l2_margin"]
+            assert math.isclose(expected, candidate["l2_score"], rel_tol=1e-6, abs_tol=1e-7)
     else:
         assert insp["l2_weights"] is None
         assert [c["l1"]["id"] for c in rows]==[h["id"] for h in result["hits"][:50]]

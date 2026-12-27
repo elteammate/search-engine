@@ -10,7 +10,12 @@ use axum::{
 };
 use engine::article::{ArticleIndex, ArticleModel, InspectedSearch, SearchRequest, SearchResult};
 use serde_json::json;
-use std::{io, path::Path as FilePath, sync::Arc};
+use std::{
+    fs::File,
+    io::{self, Read},
+    path::Path as FilePath,
+    sync::Arc,
+};
 use tokio::sync::Semaphore;
 
 #[derive(Clone)]
@@ -91,6 +96,25 @@ async fn source(State(app): State<App>, Path(id): Path<u32>) -> Result<Response,
     Ok(super::plain_text(doc.text))
 }
 
+/// A local model bundle may identify itself in the UI. Older bundles have no label.
+fn model_label(dir: &FilePath) -> io::Result<Option<String>> {
+    let file = match File::open(dir.join("label.txt")) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let mut label = String::new();
+    file.take(257).read_to_string(&mut label)?;
+    let trimmed = label.trim();
+    if label.len() > 256 || trimmed.is_empty() || trimmed.chars().any(char::is_control) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "invalid model label",
+        ));
+    }
+    Ok(Some(trimmed.to_owned()))
+}
+
 pub fn router(dir: &str, options: &[&str]) -> io::Result<Router> {
     let (mut model, mut blocks) = (None, None);
     for pair in options.chunks(2) {
@@ -106,10 +130,14 @@ pub fn router(dir: &str, options: &[&str]) -> io::Result<Router> {
         }
     }
     let mut index = ArticleIndex::open(FilePath::new(dir))?;
+    let label = model
+        .map(|path| model_label(FilePath::new(path)))
+        .transpose()?
+        .flatten();
     let model = model
         .map(|path| ArticleModel::open(FilePath::new(path)).map(Arc::new))
         .transpose()?;
-    let mut info = json!({"index":index.info(),"model_budget":model.as_ref().map(|m|m.budget())});
+    let mut info = json!({"index":index.info(),"model_budget":model.as_ref().map(|m|m.budget()),"model_label":label});
     if let Some(file) = blocks {
         match index.enable_blocks(FilePath::new(file)) {
             Ok(directory) => info["blocks"] = json!(directory),

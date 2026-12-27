@@ -13,14 +13,14 @@ and [packaging steps](#package-a-new-local-demo) also work with an existing snap
 
 ## Local demo
 
-The ignored `data/article-demo-v2` directory contains two release binaries,
+The ignored `data/article-graded-v1` directory contains two release binaries,
 the three exported model files, a pointer to the immutable snapshot and
 checksums. The [launcher](../scripts/article/package.sh) verifies its own
 files and the snapshot manifest. It prints a loopback URL after loading the
 combined index. Use Ctrl+C to stop this foreground process.
 
 ```sh
-./data/article-demo-v2/run
+./data/article-graded-v1/run
 ```
 
 Open the URL and try **Marie Curie**. Check the EN and FR markers, then use
@@ -42,7 +42,7 @@ can handle many lines. The article file carries only the first three positions
 per field. Use `phrase` or `exclude_phrase` for exact token checks.
 
 ```bash
-D=data/article-demo-v2
+D=data/article-graded-v1
 SNAP=$(cat "$D/snapshot.path")
 A="$D/release/article"
 "$A" check "$SNAP" --samples 16
@@ -55,18 +55,29 @@ JSONL
 "$A" coords "$SNAP" 8136469 CURIE
 ```
 
+The earlier local `data/article-demo-v2` package stays unchanged as a rollback.
+With the release binaries and snapshot available, build a fresh graded package:
+
+```sh
+bash scripts/article/package.sh "$WEB" "$A" "$SNAP" experiments/article-graded-v1/models data/article-graded-v1
+```
+
 For a local source checkout with the published snapshot available,
-the [numeric model](../experiments/article-v2/models) is in Git.
+the [graded pairwise numeric model](../experiments/article-graded-v1/models) is in Git.
+The previous proxy-trained model remains in [article-v2/models](../experiments/article-v2/models) for direct comparison and historical reproduction.
 The server needs no Python runtime. After the disk preflight and
 locked release build below, this command runs the same search without
 assembling a package.
 
 ```sh
 SEARCH_ADDR=127.0.0.1:0 TOKIO_WORKER_THREADS=2 "$WEB" \
-  --articles "$SNAP" --model experiments/article-v2/models
+  --articles "$SNAP" --model experiments/article-graded-v1/models
 ```
 
-If you need the exact binaries from this run on the original machine,
+To restore the previous reranker, substitute `experiments/article-v2/models`
+for the model directory. The adaptive quorum policy is unchanged.
+
+If you need the exact binaries from the earlier proxy-trained run on the original machine,
 the HDD archive also contains them. Its checksum list covers the
 intermediate binaries used for profiling. The files named `article-v2`
 and `web-ui-v2` there are earlier controls. Use the **final** pair

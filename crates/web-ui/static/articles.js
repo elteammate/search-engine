@@ -383,12 +383,12 @@ async function init() {
   working(false);
   const response = await fetch('/api/articles');
   if (!response.ok) throw new Error('The collection is unavailable.');
-  const {index, model_budget} = await response.json();
+  const {index, model_budget, model_label} = await response.json();
   get('index-total').textContent = format.format(index.documents) + (index.sampled ? ' sampled articles' : ' articles');
   get('collection').textContent = 'Search ' + format.format(index.enwiki) + ' English and ' +
     format.format(index.frwiki) + ' French articles together, or narrow your results by language, date and phrase.';
   if (model_budget) {
-    get('ranker').add(new Option('Trained reranker', 'learned'), 0);
+    get('ranker').add(new Option(model_label || 'Trained reranker', 'learned'), 0);
     get('gate').add(new Option('Learned minimum', 'adaptive'));
     defaultOrder = 'learned';
     limit = Math.min(50, model_budget);

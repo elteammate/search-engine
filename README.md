@@ -23,19 +23,23 @@ The local article demo searches **10,031,579 pages in one ranked list**.
 It uses a side-by-side index and reads the original v5 document store.
 
 ```sh
-./data/article-demo-v2/run
+./data/article-graded-v1/run
 ```
 
 Open the printed loopback URL, try **Marie Curie**, then narrow the results
 by edition, inclusive UTC last-edit days or an exact sequence of words
 in the title or body. Use Ctrl+C to stop the server. The launcher and
-snapshot are local artifacts outside Git. The Boolean workbench and the
+snapshot are local artifacts outside Git. For a fresh build or to compare
+checkpoints, use the commands in [article reproduction](docs/article-reproduction.md). The Boolean workbench and the
 smaller passage demo below have their own entry points.
 
-The browser starts with a trained reranker. On the [held-out proxy
-queries](experiments/article-v2/test.md) it helped most with link labels.
-For an exact article title, **Search options → Order results by →
-Fields + early positions** did better on average in both languages.
+The browser starts with the **graded pairwise reranker**, trained on
+78,852 numeric relevance judgments and selected by validation pFound@10.
+The [graded evaluation](experiments/article-graded-v1/README.md) reports
+held-out improvement over both the [previous proxy-trained model](experiments/article-v2/models)
+and lexical ranking. Select **Inspect full ranking pipeline** to see the
+actual quorum, stage timeline, candidate features and weighted scores, or
+use **Order results by** to compare against the lexical baseline.
 The model sees only the best 50 eligible pages. Exact filters check
 complete forward fields so deeper eligible results can enter that pool.
 
