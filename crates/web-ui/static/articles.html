@@ -99,6 +99,12 @@
                 <input type="number" id="gate-clauses" name="gate_clauses" min="1" max="128" placeholder="32" disabled>
               </div>
             </fieldset>
+            <fieldset id="session-controls" hidden>
+              <legend>Session personalization (experimental)</legend>
+              <label class="check"><input type="checkbox" id="personalize">Use recent searches and article clicks</label>
+              <p class="note">Reorders the same L2 candidates using recent queries and categories of articles you open. Signals decay over three minutes; filters still apply. History stays in this tab's memory and is sent only with personalized searches.</p>
+              <div class="row"><span id="session-history-count" class="note"></span><button id="session-reset" type="button" class="link">Clear history</button></div>
+            </fieldset>
             <label class="check"><input type="checkbox" id="inspect" name="inspect">Inspect full ranking pipeline</label>
             <button id="apply" class="primary" disabled>Apply options</button>
           </div>
@@ -130,6 +136,7 @@
             </div>
             <p id="summary"></p>
             <p id="applied" hidden></p>
+            <p id="session-summary" class="note" hidden></p>
             <section id="pipeline-inspector" aria-label="Ranking pipeline inspection" hidden>
               <div class="row inspect-heading">
                 <h2>Ranking pipeline</h2>
@@ -160,6 +167,16 @@
                   <summary id="candidate-feature-title">Selected candidate features</summary>
                   <p id="candidate-feature-score" class="note"></p>
                   <div id="candidate-features" class="inspect-feature-grid"></div>
+                </details>
+              </details>
+              <details id="session-inspection" open hidden><summary>L3 · Session personalization</summary>
+                <p id="session-inspection-summary" class="note"></p>
+                <div id="session-profile"></div>
+                <div class="inspect-table-wrap"><table class="inspect-table" id="session-candidates"></table></div>
+                <details id="session-feature-details" hidden>
+                  <summary id="session-feature-title">Selected candidate features</summary>
+                  <p id="session-category-matches" class="note"></p>
+                  <div id="session-feature-grid" class="inspect-feature-grid"></div>
                 </details>
               </details>
             </section>

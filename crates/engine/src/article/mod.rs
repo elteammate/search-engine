@@ -14,6 +14,8 @@ mod merge;
 mod model;
 mod reader;
 mod search;
+mod session;
+mod session_category;
 mod snapshot;
 mod snippets;
 
@@ -30,6 +32,7 @@ pub use inspection::{
 };
 pub use model::ArticleModel;
 pub use search::{Hit, Quorum, Ranking, SearchRequest, SearchResult, Stats};
+pub use session::{PriorClick, PriorQuery, SessionHistory, SessionInspection, SessionModel, SessionSummary};
 pub use snapshot::{ArticleIndex, Info, Page, Wiki};
 pub use snippets::{Snippet, SnippetMode};
 

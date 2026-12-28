@@ -10,6 +10,7 @@ use super::{
     reader::PostingList,
 };
 use crate::{Term, tokenizer};
+use super::{SessionHistory, SessionModel, SessionSummary};
 use serde::{Deserialize, Serialize};
 use std::{
     cmp::{Ordering, Reverse},
@@ -94,6 +95,8 @@ pub struct SearchRequest {
     pub gate_clauses: Option<usize>,
     #[serde(default)]
     pub snippets: super::SnippetMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<SessionHistory>,
 }
 
 fn default_limit() -> usize {
@@ -139,6 +142,8 @@ pub struct Stats {
     pub total_ms: f64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub boolean: Option<BooleanInspection>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub personalization: Option<SessionSummary>,
 }
 
 #[derive(Debug, Serialize)]
@@ -777,7 +782,16 @@ impl ArticleIndex {
         request: &SearchRequest,
         model: Option<&ArticleModel>,
     ) -> io::Result<SearchResult> {
-        self.run(request, model, Tuning::default(), None, None)
+        self.rank_with_session(request, model, None)
+    }
+
+    pub fn rank_with_session(
+        &self,
+        request: &SearchRequest,
+        model: Option<&ArticleModel>,
+        session: Option<&SessionModel>,
+    ) -> io::Result<SearchResult> {
+        self.run(request, model, Tuning::default(), None, None, session)
     }
 
     /// The same execution as rank(), with at most 50 pre-rerank candidates.
@@ -787,6 +801,15 @@ impl ArticleIndex {
         request: &SearchRequest,
         model: Option<&ArticleModel>,
     ) -> io::Result<InspectedSearch> {
+        self.rank_inspected_with_session(request, model, None)
+    }
+
+    pub fn rank_inspected_with_session(
+        &self,
+        request: &SearchRequest,
+        model: Option<&ArticleModel>,
+        session: Option<&SessionModel>,
+    ) -> io::Result<InspectedSearch> {
         let mut inspection = Inspection::new(&request.query, request.quorum);
         let result = self.run(
             request,
@@ -794,6 +817,7 @@ impl ArticleIndex {
             Tuning::default(),
             None,
             Some(&mut inspection),
+            session,
         )?;
         Ok(InspectedSearch { result, inspection })
     }
@@ -820,7 +844,7 @@ impl ArticleIndex {
             Some(_) => return Err(bad("expected k1 in [0,16] and b in [0,1]")),
         };
 
-        let result = self.run(request, model, tuning, Some(&mut audit), None)?;
+        let result = self.run(request, model, tuning, Some(&mut audit), None, None)?;
         Ok((result, audit))
     }
 
@@ -831,8 +855,12 @@ impl ArticleIndex {
         tuning: Tuning,
         audit: Option<&mut SearchAudit>,
         mut trace: Option<&mut Inspection>,
+        session_model: Option<&SessionModel>,
     ) -> io::Result<SearchResult> {
         let start = Instant::now();
+        if let Some(history) = &request.session {
+            history.validate()?;
+        }
         let mut req = request.clone();
         let required =
             || model.ok_or_else(|| bad("this ranking or quorum requires an article model"));
@@ -1046,7 +1074,35 @@ impl ArticleIndex {
                 }
                 t.stage("Inspect L2 pool", now());
             }
+            // L3 is a stable reorder of the already eligible L2 pool. Keep
+            // baseline Hit.score and L2 features intact; only final order moves.
+            if let Some(history) = &request.session {
+                let (summary, detail) = if let Some(session_model) = session_model {
+                    session_model.rerank(self, &request.query, history, &mut rows, trace.is_some())?
+                } else {
+                    (SessionSummary::baseline(history, rows.len(), "model_unavailable"), None)
+                };
+
+                stats.personalization = Some(summary);
+
+                if let Some(t) = trace.as_deref_mut() {
+                    t.personalization = detail;
+                    let ranks: HashMap<_, _> = rows.iter().enumerate()
+                        .map(|(i, s)| (self.pages[s.row as usize - 1].id, i + 1))
+                        .collect();
+
+                    for candidate in &mut t.candidates {
+                        let rank = ranks[&candidate.l1.id];
+                        candidate.final_rank = (rank <= request.limit).then_some(rank);
+                    }
+                    t.stage("Session personalization", now());
+                }
+            }
+
             rows.truncate(request.limit);
+        } else if let Some(history) = &request.session {
+            stats.personalization = Some(SessionSummary::baseline(
+                history, rows.len(), "requires_learned_ranker"));
         }
 
         let mut hits: Vec<_> = rows.into_iter().map(|s| self.hit(s)).collect();

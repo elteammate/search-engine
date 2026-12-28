@@ -16,6 +16,46 @@ let submitted;
 let dirty = false;
 let inspection;
 
+// Deliberately not localStorage, URL state, cookies, or server-side session state.
+let sessionAvailable = false;
+let sessionGeneration = 0;
+let sessionQueries = [];
+let sessionClicks = [];
+const sessionEnabled = () => sessionAvailable && get('personalize').checked;
+const recent = (events, now) => events.filter(e => now - e.time <= 1800000).slice(-16);
+
+function sessionPayload(now = Date.now()) {
+  if (!sessionEnabled()) return undefined;
+  sessionQueries = recent(sessionQueries, now);
+  sessionClicks = recent(sessionClicks, now);
+  let bytes = 0;
+  const queries = [];
+  for (const event of [...sessionQueries].reverse()) {
+    bytes += new TextEncoder().encode(event.query).length;
+    if (bytes > 8192) break;
+    queries.unshift({query: event.query, age_seconds: (now-event.time)/1000});
+  }
+  return {queries, clicks:sessionClicks.map(e=>({doc_id:e.doc_id,age_seconds:(now-e.time)/1000}))};
+}
+function sessionStatus() {
+  const payload = sessionPayload();
+  get('session-history-count').textContent = payload ?
+    payload.queries.length+' searches · '+payload.clicks.length+' clicks' : 'Off · no history';
+}
+function resetSession() {
+  sessionGeneration++;
+  sessionQueries = [];
+  sessionClicks = [];
+  sessionStatus();
+}
+function recordSessionClick(id) {
+  if (!sessionEnabled()) return;
+  sessionClicks = [...recent(sessionClicks,Date.now()),{doc_id:id,time:Date.now()}].slice(-16);
+  sessionStatus();
+}
+get('personalize').addEventListener('change', () => { resetSession(); changed(); });
+get('session-reset').addEventListener('click', () => { resetSession(); changed(); });
+
 function responsive() {
   controls.open = !compact.matches;
   get('query').placeholder = compact.matches ? 'Search articles' : 'Search English and French Wikipedia';
@@ -65,6 +105,7 @@ function request() {
   return {
     query: get('query').value.trim(), limit,
     snippets: get('snippets').value,
+    session: sessionPayload(),
     ranking: get('ranker').value, quorum: custom ? 'fixed' : get('gate').value,
     minimum_match: custom ? get('minimum').valueAsNumber : undefined,
     gate_threshold: !get('gate-threshold').disabled && get('gate-threshold').value !== '' ? get('gate-threshold').valueAsNumber : undefined,
@@ -228,6 +269,49 @@ function renderCandidates() {
   }
 }
 get('inspect-order').addEventListener('change',renderCandidates);
+function sessionLabel(s) {
+  const modes = {baseline:'Baseline order',query_history:'Recent searches',history_plus_categories:'Searches + clicked categories'};
+  const reasons = {
+    no_history:'No prior queries', candidate_pool_not_compatible:'Pool outside model size range',
+    no_article_clicks:'No opened articles', category_cold_read_budget:'Category lookup budget exceeded',
+    clicked_articles_have_no_explicit_categories:'Opened articles have no explicit categories',
+    complete_category_memberships:'All needed category memberships available',
+    category_membership_unavailable:'Some category memberships unavailable',
+    requires_learned_ranker:'Requires learned L2', model_unavailable:'Model unavailable',
+  };
+  return (modes[s.mode] || s.mode)+' · '+(reasons[s.reason] || s.reason);
+}
+function renderSessionInspector(s, detail, baseline) {
+  const box = get('session-inspection');
+  box.hidden = !s;
+  if (!s) return;
+  get('session-inspection-summary').textContent =
+    sessionLabel(s)+' · '+s.prior_queries+' prior searches, '+s.prior_clicks+' clicks · '+elapsed(s.elapsed_ms)+
+    (s.category_documents_needed ? ' · '+s.category_cache_hits+'/'+s.category_documents_needed+' memberships cached, '+s.category_cold_reads+' read' : '')+
+    (s.lambda != null ? ' · rank blend λ='+metric(s.lambda) : '');
+  get('session-feature-details').hidden = true;
+  get('session-profile').replaceChildren();
+  get('session-candidates').replaceChildren();
+  if (!detail) return;
+  get('session-profile').replaceChildren(element('p', detail.top_categories.length ?
+    'Click profile: '+detail.top_categories.map(c=>c.category+' ('+metric(c.weight)+')').join(' · ') :
+    'No category profile used.', 'note'));
+  const titles = new Map(baseline.map(c=>[c.l1.id,c.l1.title]));
+  const rows = [...detail.candidates].sort((a,b)=>a.final_rank-b.final_rank).map(c=>{
+    const button = element('button', titles.get(c.id)||String(c.id),'candidate-link');
+    button.type = 'button';
+    button.addEventListener('click', ()=>{
+      get('session-feature-title').textContent = 'Session features · '+button.textContent;
+      get('session-category-matches').textContent = c.matching_categories.length ?
+        'Matched profile categories: '+c.matching_categories.map(w=>w.category+' ('+metric(w.weight)+')').join(' · ') : 'No matched profile categories.';
+      featureGrid(get('session-feature-grid'),detail.feature_names,c.features);
+      get('session-feature-details').hidden=false;
+      get('session-feature-details').open=true;
+    });
+    return [button,String(c.l2_rank),String(c.model_rank),String(c.final_rank),metric(c.score)];
+  });
+  table(get('session-candidates'),['Article','L2 rank','Session rank','Final rank','Session margin'],rows);
+}
 function renderPipeline() {
   get('pipeline-inspector').hidden = !inspection;
   if (!inspection) return;
@@ -241,7 +325,10 @@ function renderPipeline() {
     flowStep('L2 · rerank',hasModel ? format.format(t.retained)+' scored' : 'Skipped',hasModel ? t.l2_feature_names.length+' features' : 'Lexical order'),
     flowStep('Results',format.format(data.hits.length)+' returned',t.lexical_ranking+(hasModel?' → learned':''))
   ];
+  if (s.personalization) flow.splice(4,0,flowStep('L3 · Session',
+    s.personalization.mode === 'baseline' ? 'Skipped' : 'Reordered',elapsed(s.personalization.elapsed_ms)));
   get('inspect-flow').replaceChildren(...flow);
+  renderSessionInspector(s.personalization,t.personalization,t.candidates);
   timeline(t.stages,s.total_ms);
   get('inspect-query').replaceChildren(element('p',t.query,'inspect-query-text'),
     element('div','', 'inspect-tokens'));
@@ -330,6 +417,8 @@ function render() {
   get('summary').textContent = count ? shown + ' for ' + query : 'Try fewer words or relax the filters for ' + query + '.';
   get('applied').textContent = submitted.options;
   get('applied').hidden = !submitted.options;
+  get('session-summary').hidden = !data.stats.personalization;
+  if (data.stats.personalization) get('session-summary').textContent = sessionLabel(data.stats.personalization);
   get('hits').start = first + 1;
   get('hits').replaceChildren(...list.map(hit => {
     const item = document.createElement('li');
@@ -338,6 +427,10 @@ function render() {
     const row = element('div', '', 'byline');
     const source = link('Stored text ↗', '/api/articles/' + hit.id + '/source', 'source');
     source.setAttribute('aria-label', 'Stored text for ' + hit.title);
+    for (const a of [title,source]) {
+      a.addEventListener('click',()=>recordSessionClick(hit.id));
+      a.addEventListener('auxclick',e=>{if(e.button===1)recordSessionClick(hit.id);});
+    }
     row.append(
       element('span', title.lang.toUpperCase(), 'lang ' + hit.wiki),
       element('span', hit.edited_on ? 'Edited ' + hit.edited_on : 'Edit date unknown'),
@@ -368,6 +461,7 @@ async function run() {
   if (!ready || running) return;
   error('');
   const input = request();
+  const generation = sessionGeneration;
   if (!input.query) {
     get('query').focus();
     return error('Enter a search query.');
@@ -405,6 +499,10 @@ async function run() {
     if (!response.ok) throw new Error(result.error || 'Search failed.');
     data = inspect ? result.result : result;
     inspection = inspect ? result.inspection : undefined;
+    if (input.session && generation===sessionGeneration && sessionEnabled()) {
+      sessionQueries = [...recent(sessionQueries,Date.now()),{query:input.query,time:Date.now()}].slice(-16);
+      sessionStatus();
+    }
     page = 0;
     submitted = {query:input.query, rank, options:appliedOptions(input, data.stats.minimum_match)};
     history.replaceState(null,'','/?' + params.toString());
@@ -433,6 +531,7 @@ get('next').addEventListener('click', () => {page++; render();});
 get('clear').addEventListener('click', () => {
   const query = get('query').value;
   form.reset();
+  resetSession();
   minimumVisibility();
   get('query').value = query;
   get('ranker').value = defaultOrder;
@@ -450,7 +549,7 @@ async function init() {
   working(false);
   const response = await fetch('/api/articles');
   if (!response.ok) throw new Error('The collection is unavailable.');
-  const {index, model_budget, model_label, model_boolean_gate, boolean_gate_defaults, model_snippets} = await response.json();
+  const {index, model_budget, model_label, model_boolean_gate, boolean_gate_defaults, model_snippets, personalization} = await response.json();
   if (!model_snippets) {
     get('snippets').querySelector('option[value="learned"]').disabled = true;
     get('snippets').value = 'lexical';
@@ -472,6 +571,10 @@ async function init() {
     defaultOrder = 'learned';
     limit = Math.min(50, model_budget);
   }
+  sessionAvailable = !!personalization?.available;
+  get('session-controls').hidden = !sessionAvailable;
+  get('personalize').checked = false;
+  sessionStatus();
   get('ranker').value = defaultOrder;
   const params = new URLSearchParams(location.search);
   for (const el of form.elements) {

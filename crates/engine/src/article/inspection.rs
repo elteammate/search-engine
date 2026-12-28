@@ -95,6 +95,8 @@ pub struct Inspection {
     pub candidates: Vec<CandidateInspection>,
     pub blocks: Option<BlockWork>,
     pub stages: Vec<Stage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub personalization: Option<super::SessionInspection>,
 }
 
 impl Inspection {
@@ -118,6 +120,7 @@ impl Inspection {
             candidates: Vec::new(),
             blocks: None,
             stages: Vec::new(),
+            personalization: None,
         }
     }
 

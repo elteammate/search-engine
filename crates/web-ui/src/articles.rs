@@ -8,7 +8,7 @@ use axum::{
     response::Response,
     routing::get,
 };
-use engine::article::{ArticleIndex, ArticleModel, InspectedSearch, SearchRequest, SearchResult};
+use engine::article::{ArticleIndex, ArticleModel, InspectedSearch, SearchRequest, SearchResult, SessionModel};
 use serde_json::json;
 use std::{
     fs::File,
@@ -22,6 +22,7 @@ use tokio::sync::Semaphore;
 struct App {
     index: Arc<ArticleIndex>,
     model: Option<Arc<ArticleModel>>,
+    session: Option<Arc<SessionModel>>,
     slot: Arc<Semaphore>,
 }
 
@@ -50,7 +51,7 @@ async fn search(
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         app.index
-            .rank(&req, app.model.as_deref())
+            .rank_with_session(&req, app.model.as_deref(), app.session.as_deref())
             .map(Json)
             .map_err(error)
     })
@@ -73,7 +74,7 @@ async fn inspect(
     tokio::task::spawn_blocking(move || {
         let _permit = permit;
         app.index
-            .rank_inspected(&req, app.model.as_deref())
+            .rank_inspected_with_session(&req, app.model.as_deref(), app.session.as_deref())
             .map(Json)
             .map_err(error)
     })
@@ -119,15 +120,16 @@ fn model_label(dir: &FilePath) -> io::Result<Option<String>> {
 }
 
 pub fn router(dir: &str, options: &[&str]) -> io::Result<Router> {
-    let (mut model, mut blocks) = (None, None);
+    let (mut model, mut blocks, mut session) = (None, None, None);
     for pair in options.chunks(2) {
         match pair {
             ["--model", path] if model.is_none() => model = Some(path),
             ["--blocks", path] if blocks.is_none() => blocks = Some(path),
+            ["--personalization", path] if session.is_none() => session = Some(path),
             _ => {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    "usage: web-ui --articles SNAPSHOT [--model DIR] [--blocks FILE]",
+                    "usage: web-ui --articles SNAPSHOT [--model DIR] [--blocks FILE] [--personalization DIR]",
                 ));
             }
         }
@@ -149,6 +151,17 @@ pub fn router(dir: &str, options: &[&str]) -> io::Result<Router> {
         }
     }
 
+    let session = session
+        .map(|path| SessionModel::open(FilePath::new(path), FilePath::new(dir), &index).map(Arc::new))
+        .transpose()?;
+    if session.is_some() && model.is_none() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "personalization requires an article ranker"));
+    }
+    info["personalization"] = json!({
+        "available": session.is_some(),
+        "indexed_category_documents": session.as_ref().map(|m| m.indexed_docs()),
+    });
+
     let index = Arc::new(index);
     Ok(Router::new()
         .route("/api/articles", get(Json(info)).post(search))
@@ -157,6 +170,7 @@ pub fn router(dir: &str, options: &[&str]) -> io::Result<Router> {
         .with_state(App {
             index,
             model,
+            session,
             slot: Arc::new(Semaphore::new(1)),
         })
         .merge(super::assets(
