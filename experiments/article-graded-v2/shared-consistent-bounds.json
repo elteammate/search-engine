@@ -1,0 +1,39 @@
+{
+  "old_l2": {
+    "validation": {
+      "queries": 500,
+      "delta_bounds": [
+        0.013372839519302697,
+        0.08174684967917101
+      ],
+      "missing_new_top10_pairs": 758
+    },
+    "test": {
+      "queries": 500,
+      "delta_bounds": [
+        0.011092407280042025,
+        0.08416746082630479
+      ],
+      "missing_new_top10_pairs": 810
+    }
+  },
+  "wave1_pair": {
+    "validation": {
+      "queries": 500,
+      "delta_bounds": [
+        -0.02692239506644183,
+        0.02643640286897196
+      ],
+      "missing_new_top10_pairs": 758
+    },
+    "test": {
+      "queries": 500,
+      "delta_bounds": [
+        -0.032834212941428624,
+        0.02966847720056825
+      ],
+      "missing_new_top10_pairs": 810
+    }
+  },
+  "note": "For each query, pFound difference is multiaffine in unknown relevance probabilities, so extrema occur at endpoints. New-only unknowns minimized at 0, old-only at 4, reverse for max; shared unknowns enumerated consistently rather than assigned contradictory values. These are deterministic bounds for fixed archived rankings, not confidence intervals or evidence of human validity."
+}

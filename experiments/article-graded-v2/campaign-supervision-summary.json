@@ -1,0 +1,79 @@
+{
+  "wave1": {
+    "queries": 4000,
+    "numeric_labels": 78852,
+    "abstentions": 1148,
+    "eligible_unequal_grade_preferences": 422308,
+    "zero_comparison_queries": 28,
+    "per_query_min": 0,
+    "per_query_median": 113.0,
+    "per_query_mean": 105.577,
+    "per_query_p10": 54,
+    "per_query_p90": 141,
+    "per_query_max": 159
+  },
+  "wave2": {
+    "queries": 5000,
+    "numeric_labels": 98656,
+    "abstentions": 1344,
+    "eligible_unequal_grade_preferences": 535469,
+    "zero_comparison_queries": 37,
+    "per_query_min": 0,
+    "per_query_median": 115.0,
+    "per_query_mean": 107.0938,
+    "per_query_p10": 61,
+    "per_query_p90": 141,
+    "per_query_max": 159,
+    "successful_worker_hours": 18.461516666666668,
+    "labeling_wall_hours": 9.614166666666666
+  },
+  "combined_train": {
+    "queries": 9000,
+    "numeric_labels": 177508,
+    "abstentions": 2492,
+    "eligible_unequal_grade_preferences": 957777,
+    "zero_comparison_queries": 65,
+    "per_query_min": 0,
+    "per_query_median": 114.0,
+    "per_query_mean": 106.41966666666667,
+    "per_query_p10": 54,
+    "per_query_p90": 141,
+    "per_query_max": 159
+  },
+  "combined_split_counts": {
+    "train": 180000,
+    "test": 10000,
+    "validation": 10000
+  },
+  "combined_grade_histograms_by_split": {
+    "train": {
+      "2": 36455,
+      "1": 56703,
+      "3": 6931,
+      "4": 20839,
+      "0": 56580,
+      "U": 2492
+    },
+    "test": {
+      "1": 3141,
+      "0": 3360,
+      "2": 2006,
+      "3": 360,
+      "4": 955,
+      "U": 178
+    },
+    "validation": {
+      "1": 3088,
+      "2": 2079,
+      "4": 964,
+      "0": 3325,
+      "3": 388,
+      "U": 156
+    }
+  },
+  "old_holdout_semantically_unchanged": {
+    "test": 10000,
+    "validation": 10000
+  },
+  "note": "Eligible unequal numeric grade article comparisons only; not additional labeled query-article rows or actual training. U excluded. Candidate pool and query mix differ by wave."
+}

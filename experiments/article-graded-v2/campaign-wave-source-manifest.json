@@ -1,0 +1,29 @@
+{
+  "wave1": {
+    "query_id_range": "q00000..q04999",
+    "pool": "L1 + previous proxy L2",
+    "source": "/hdd/search-engine/terra-label-100k-20261227/evaluation-1798373122/merged-labels.jsonl",
+    "train_pairs": 80000,
+    "validation_pairs": 10000,
+    "test_pairs": 10000
+  },
+  "wave2": {
+    "query_id_range": "q05000..q09999",
+    "pool": "L1 + graded pairwise L2 (raw margin + 0.03 * relative L1)",
+    "source": "/hdd/search-engine/terra-label-100k-wave2-20261227/evaluation-1798416997/merged-labels.jsonl",
+    "train_pairs": 100000,
+    "validation_pairs": 0,
+    "test_pairs": 0
+  },
+  "combined": {
+    "file": "/hdd/search-engine/terra-label-100k-wave2-20261227/evaluation-1798416997/combined-labels.jsonl",
+    "row_counts": {
+      "train": 180000,
+      "test": 10000,
+      "validation": 10000
+    },
+    "all_wave1_and_wave2_rows_semantically_identical_to_sources": true,
+    "sha256": "6803a45465c3745a3d9e8da279c638d743cb27f8457615dc5318d7d06d52c9d5"
+  },
+  "note": "Original held-out records unchanged; source group/family disjointness checked in verification.json. Changes in data mix and candidate selection confound pure data scale comparisons."
+}

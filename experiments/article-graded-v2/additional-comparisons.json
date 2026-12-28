@@ -1,0 +1,9 @@
+{
+  "test_regression_vs_wave1_regression": {
+    "delta": 0.003303978643724337,
+    "group_bootstrap_ci95": [
+      0.0009777678986620424,
+      0.005866118487802008
+    ]
+  }
+}

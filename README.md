@@ -43,6 +43,12 @@ use **Order results by** to compare against the lexical baseline.
 The model sees only the best 50 eligible pages. Exact filters check
 complete forward fields so deeper eligible results can enter that pool.
 
+The [second graded-data experiment](experiments/article-graded-v2/README.md)
+provides alternate pairwise and regression model exports trained on 177,508
+numeric judgments. Pairwise quality was effectively unchanged, so the first
+graded pairwise model remains the default. The experiment documents how to
+load either alternate in a separate CLI or browser session.
+
 See [measurements and limitations](docs/article-results.md),
 [the model and filter semantics](docs/article-methods.md),
 [CLI, HTTP and experiment commands](docs/article-reproduction.md)
