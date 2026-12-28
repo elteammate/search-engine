@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "train_docs": 126982,
+  "indexed_docs": 207416,
+  "history_queries_lambda": 1,
+  "history_plus_categories_lambda": 1
+}
