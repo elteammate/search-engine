@@ -24,6 +24,7 @@ pub struct ArticleModel {
     ranker: Ensemble,
     quorum: Ensemble,
     boolean: Option<super::boolean_gate::BooleanModel>,
+    snippets: Option<super::snippets::SnippetModel>,
 }
 
 impl ArticleModel {
@@ -47,6 +48,7 @@ impl ArticleModel {
             ranker,
             quorum,
             boolean: super::boolean_gate::BooleanModel::open(dir)?,
+            snippets: super::snippets::SnippetModel::open(dir)?,
         })
     }
 
@@ -62,6 +64,14 @@ impl ArticleModel {
         self.boolean
             .as_ref()
             .ok_or_else(|| super::search::bad("model has no Boolean gate"))
+    }
+
+    pub fn has_snippet_model(&self) -> bool {
+        self.snippets.is_some()
+    }
+
+    pub(super) fn snippet_model(&self) -> Option<&super::snippets::SnippetModel> {
+        self.snippets.as_ref()
     }
 
     pub fn budget(&self) -> usize {

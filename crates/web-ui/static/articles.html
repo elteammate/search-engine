@@ -75,6 +75,13 @@
                 <option value="fields">Title and body</option>
                 <option value="bm25">BM25</option>
               </select>
+              <label for="snippets">Result passages</label>
+              <select id="snippets" name="snippets">
+                <option value="learned" selected>Learned passage relevance</option>
+                <option value="lexical">Lexical passage match</option>
+                <option value="off">None</option>
+              </select>
+              <p class="note">Extracts visible text from the stored revision of the first ten results. The learned model uses English and French MIRACL passage judgments. Unsafe markup is skipped.</p>
               <label for="gate">Candidate gate</label>
               <select id="gate" name="quorum">
                 <option value="fixed">At least one</option>

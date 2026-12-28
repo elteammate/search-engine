@@ -15,6 +15,7 @@ mod model;
 mod reader;
 mod search;
 mod snapshot;
+mod snippets;
 
 pub use blocks::{BlockInfo, BlockWork, SearchAudit};
 pub use boolean_gate::{BOOLEAN_FEATURES, BooleanClause, BooleanInspection};
@@ -30,6 +31,7 @@ pub use inspection::{
 pub use model::ArticleModel;
 pub use search::{Hit, Quorum, Ranking, SearchRequest, SearchResult, Stats};
 pub use snapshot::{ArticleIndex, Info, Page, Wiki};
+pub use snippets::{Snippet, SnippetMode};
 
 use std::io;
 

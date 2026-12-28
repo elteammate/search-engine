@@ -64,6 +64,7 @@ function request() {
   const custom = get('gate').value === 'custom';
   return {
     query: get('query').value.trim(), limit,
+    snippets: get('snippets').value,
     ranking: get('ranker').value, quorum: custom ? 'fixed' : get('gate').value,
     minimum_match: custom ? get('minimum').valueAsNumber : undefined,
     gate_threshold: !get('gate-threshold').disabled && get('gate-threshold').value !== '' ? get('gate-threshold').valueAsNumber : undefined,
@@ -343,7 +344,13 @@ function render() {
       element('span', hit.matched_words + ' of ' + data.terms.length + (data.terms.length === 1 ? ' word' : ' words')),
       source,
     );
-    item.append(title, row);
+    item.append(title);
+    if (hit.snippet && hit.snippet.text) {
+      const passage = element('p', hit.snippet.text + (hit.snippet.truncated ? '…' : ''), 'article-passage');
+      passage.lang = title.lang;
+      item.append(passage);
+    }
+    item.append(row);
     return item;
   }));
   document.querySelector('nav').hidden = pages < 2;
@@ -443,7 +450,11 @@ async function init() {
   working(false);
   const response = await fetch('/api/articles');
   if (!response.ok) throw new Error('The collection is unavailable.');
-  const {index, model_budget, model_label, model_boolean_gate, boolean_gate_defaults} = await response.json();
+  const {index, model_budget, model_label, model_boolean_gate, boolean_gate_defaults, model_snippets} = await response.json();
+  if (!model_snippets) {
+    get('snippets').querySelector('option[value="learned"]').disabled = true;
+    get('snippets').value = 'lexical';
+  }
   get('index-total').textContent = format.format(index.documents) + (index.sampled ? ' sampled articles' : ' articles');
   get('collection').textContent = 'Search ' + format.format(index.enwiki) + ' English and ' +
     format.format(index.frwiki) + ' French articles together, or narrow your results by language, date and phrase.';

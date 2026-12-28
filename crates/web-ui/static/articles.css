@@ -140,3 +140,5 @@ dd{font-variant-numeric:tabular-nums}
 #gate-input-details,#candidate-feature-details{margin:10px 0}
 @media(max-width:820px){.pipeline-flow{grid-template-columns:repeat(3,minmax(0,1fr))}.timeline-row{grid-template-columns:125px minmax(0,1fr) 72px}}
 @media(max-width:500px){#pipeline-inspector{padding:12px}.pipeline-flow{grid-template-columns:repeat(2,minmax(0,1fr))}.inspect-feature-grid{grid-template-columns:1fr}.timeline-row{grid-template-columns:100px minmax(0,1fr) 65px}}
+
+.article-passage { margin: .35rem 0 .45rem; line-height: 1.45; color: var(--text, #263140); max-width: 76ch; overflow-wrap: anywhere; }

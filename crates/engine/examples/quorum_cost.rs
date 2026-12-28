@@ -122,6 +122,7 @@ fn main() -> io::Result<()> {
             minimum_match: 1,
             gate_threshold: None,
             gate_clauses: None,
+            snippets: engine::article::SnippetMode::Off,
         };
         let mut ms = [[0.; 2]; 2];
         // Warm each query once using the published adaptive policy, then

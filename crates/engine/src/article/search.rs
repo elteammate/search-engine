@@ -92,6 +92,8 @@ pub struct SearchRequest {
     pub gate_threshold: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gate_clauses: Option<usize>,
+    #[serde(default)]
+    pub snippets: super::SnippetMode,
 }
 
 fn default_limit() -> usize {
@@ -112,6 +114,8 @@ pub struct Hit {
     pub edited_on: Option<String>,
     pub score: f64,
     pub matched_words: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub snippet: Option<super::Snippet>,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -129,6 +133,7 @@ pub struct Stats {
     pub forward_ms: f64,
     pub features_ms: f64,
     pub rerank_ms: f64,
+    pub snippet_ms: f64,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub match_counts: Vec<u32>,
     pub total_ms: f64,
@@ -737,6 +742,7 @@ impl ArticleIndex {
             edited_on: p.edited_on(),
             score: s.value,
             matched_words: s.matched,
+            snippet: None,
         }
     }
 
@@ -1043,7 +1049,24 @@ impl ArticleIndex {
             rows.truncate(request.limit);
         }
 
-        let hits = rows.into_iter().map(|s| self.hit(s)).collect();
+        let mut hits: Vec<_> = rows.into_iter().map(|s| self.hit(s)).collect();
+        if request.snippets != super::SnippetMode::Off {
+            let start = Instant::now();
+            for hit in hits.iter_mut().take(10) {
+                if let Ok(doc) = self.document(hit.id) {
+                    hit.snippet = super::snippets::extract(
+                        &request.query,
+                        &doc,
+                        request.snippets,
+                        model.and_then(ArticleModel::snippet_model),
+                    );
+                }
+            }
+            stats.snippet_ms = start.elapsed().as_secs_f64() * 1000.;
+            if let Some(t) = trace.as_deref_mut() {
+                t.stage("Extract visible passages", now());
+            }
+        }
         let terms = q.words.into_iter().map(|w| w.text).collect();
         stats.total_ms = now();
 

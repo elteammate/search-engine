@@ -141,7 +141,7 @@ pub fn router(dir: &str, options: &[&str]) -> io::Result<Router> {
     let model = model
         .map(|path| ArticleModel::open(FilePath::new(path)).map(Arc::new))
         .transpose()?;
-    let mut info = json!({"index":index.info(),"model_budget":model.as_ref().map(|m|m.budget()),"model_label":label,"model_boolean_gate":model.as_ref().is_some_and(|m|m.has_boolean_gate()),"boolean_gate_defaults":model.as_ref().and_then(|m|m.boolean_gate_defaults()).map(|(threshold,max_clauses)|json!({"threshold":threshold,"max_clauses":max_clauses}))});
+    let mut info = json!({"index":index.info(),"model_budget":model.as_ref().map(|m|m.budget()),"model_label":label,"model_snippets":model.as_ref().is_some_and(|m|m.has_snippet_model()),"model_boolean_gate":model.as_ref().is_some_and(|m|m.has_boolean_gate()),"boolean_gate_defaults":model.as_ref().and_then(|m|m.boolean_gate_defaults()).map(|(threshold,max_clauses)|json!({"threshold":threshold,"max_clauses":max_clauses}))});
     if let Some(file) = blocks {
         match index.enable_blocks(FilePath::new(file)) {
             Ok(directory) => info["blocks"] = json!(directory),
