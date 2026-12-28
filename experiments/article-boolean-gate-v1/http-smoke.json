@@ -1,0 +1,740 @@
+{
+  "model": {
+    "boolean_gate_defaults": {
+      "max_clauses": 32,
+      "threshold": 0.0375
+    },
+    "index": {
+      "analyzer": "uax29-17-nfkc-18-casefold-16-v1",
+      "data_bytes": 22378476655,
+      "dictionary_bytes": 863461765,
+      "documents": 10031579,
+      "enwiki": 7249099,
+      "frwiki": 2782480,
+      "input_bytes": 98681829537,
+      "missing_dates": 0,
+      "page_bytes": 491128390,
+      "position_cap": 3,
+      "postings": 4116471962,
+      "sampled": false,
+      "terms": 95224178,
+      "tokens": [
+        29359922,
+        12873384315
+      ],
+      "version": 2
+    },
+    "model_boolean_gate": true,
+    "model_budget": 50,
+    "model_label": "Graded pairwise reranker"
+  },
+  "cases": [
+    {
+      "query": "Tour Eiffel",
+      "hits": [
+        {
+          "id": 7672699,
+          "title": "Tour Eiffel"
+        },
+        {
+          "id": 6012731,
+          "title": "Tour Eiffel (disambiguation)"
+        },
+        {
+          "id": 7728016,
+          "title": "Tour Eiffel (homonymie)"
+        }
+      ],
+      "terms": [
+        {
+          "term": "tour",
+          "df": 626398,
+          "idf": 2.7735066459298765,
+          "payload_bytes": 3235214,
+          "source": "full"
+        },
+        {
+          "term": "eiffel",
+          "df": 9353,
+          "idf": 6.977742791160765,
+          "payload_bytes": 51959,
+          "source": "full"
+        }
+      ],
+      "gate": {
+        "mode": "native_hybrid",
+        "threshold": 0.0375,
+        "clause_limit": 32,
+        "clauses": [],
+        "native_clauses": [
+          {
+            "tests": [
+              {
+                "feature": "coverage_words",
+                "threshold": 1.0,
+                "greater": false
+              },
+              {
+                "feature": "title_hits",
+                "threshold": 0.0,
+                "greater": false
+              },
+              {
+                "feature": "coverage_rarest",
+                "threshold": 0.5,
+                "greater": true
+              }
+            ],
+            "certified": true
+          },
+          {
+            "tests": [
+              {
+                "feature": "coverage_words",
+                "threshold": 1.0,
+                "greater": true
+              },
+              {
+                "feature": "coverage_rarest",
+                "threshold": 0.5,
+                "greater": true
+              }
+            ],
+            "certified": true
+          }
+        ],
+        "native_atoms": 3,
+        "weighted_boolean_atoms": 0,
+        "weighted_subclauses": 0,
+        "weighted_scalar_atoms": 0,
+        "unresolved_clauses": 0,
+        "compiler_nodes": 7,
+        "exact_formula": true,
+        "compile_ms": 0.02751,
+        "union_rows": 630585,
+        "admitted_rows": 9313,
+        "certified_rows": 9313,
+        "exact_refined_rows": 0
+      },
+      "tiny_cap": {
+        "mode": "native_hybrid",
+        "threshold": 0.0375,
+        "clause_limit": 1,
+        "clauses": [],
+        "native_clauses": [
+          {
+            "tests": [],
+            "certified": false
+          }
+        ],
+        "native_atoms": 0,
+        "weighted_boolean_atoms": 0,
+        "weighted_subclauses": 0,
+        "weighted_scalar_atoms": 0,
+        "unresolved_clauses": 1,
+        "compiler_nodes": 23,
+        "exact_formula": false,
+        "compile_ms": 0.08422299999999999,
+        "union_rows": 630585,
+        "admitted_rows": 9313,
+        "certified_rows": 0,
+        "exact_refined_rows": 630585
+      },
+      "stages": [
+        {
+          "name": "Analyze query & lookup postings",
+          "start_ms": 0.0,
+          "end_ms": 79.626132
+        },
+        {
+          "name": "Compile Boolean score gate",
+          "start_ms": 79.626132,
+          "end_ms": 79.66765000000001
+        },
+        {
+          "name": "Build query context",
+          "start_ms": 79.66765000000001,
+          "end_ms": 79.67697899999999
+        },
+        {
+          "name": "Decide quorum",
+          "start_ms": 79.67697899999999,
+          "end_ms": 79.67711600000001
+        },
+        {
+          "name": "Inspect query",
+          "start_ms": 79.67711600000001,
+          "end_ms": 79.677656
+        },
+        {
+          "name": "L1 scan & scoring",
+          "start_ms": 79.677656,
+          "end_ms": 131.506249
+        },
+        {
+          "name": "Eligibility & pool finalization",
+          "start_ms": 131.506249,
+          "end_ms": 131.5106
+        },
+        {
+          "name": "Inspect L1 pool",
+          "start_ms": 131.5106,
+          "end_ms": 131.573545
+        },
+        {
+          "name": "L2 feature extraction",
+          "start_ms": 131.573545,
+          "end_ms": 132.071935
+        },
+        {
+          "name": "L2 scoring & sort",
+          "start_ms": 132.071935,
+          "end_ms": 132.517955
+        },
+        {
+          "name": "Inspect L2 pool",
+          "start_ms": 132.517955,
+          "end_ms": 132.525341
+        },
+        {
+          "name": "Materialize results",
+          "start_ms": 132.525341,
+          "end_ms": 132.840986
+        }
+      ]
+    },
+    {
+      "query": "pain",
+      "hits": [
+        {
+          "id": 11962,
+          "title": "Pain"
+        },
+        {
+          "id": 7265126,
+          "title": "Pain"
+        },
+        {
+          "id": 830183,
+          "title": "Pain (disambiguation)"
+        }
+      ],
+      "terms": [
+        {
+          "term": "pain",
+          "df": 97976,
+          "idf": 4.628765741971021,
+          "payload_bytes": 486010,
+          "source": "full"
+        }
+      ],
+      "gate": {
+        "mode": "native_hybrid",
+        "threshold": 0.0375,
+        "clause_limit": 32,
+        "clauses": [],
+        "native_clauses": [
+          {
+            "tests": [],
+            "certified": true
+          }
+        ],
+        "native_atoms": 0,
+        "weighted_boolean_atoms": 0,
+        "weighted_subclauses": 0,
+        "weighted_scalar_atoms": 0,
+        "unresolved_clauses": 0,
+        "compiler_nodes": 2,
+        "exact_formula": true,
+        "compile_ms": 0.011972,
+        "union_rows": 97976,
+        "admitted_rows": 97976,
+        "certified_rows": 97976,
+        "exact_refined_rows": 0
+      },
+      "tiny_cap": {
+        "mode": "native_hybrid",
+        "threshold": 0.0375,
+        "clause_limit": 1,
+        "clauses": [],
+        "native_clauses": [
+          {
+            "tests": [],
+            "certified": true
+          }
+        ],
+        "native_atoms": 0,
+        "weighted_boolean_atoms": 0,
+        "weighted_subclauses": 0,
+        "weighted_scalar_atoms": 0,
+        "unresolved_clauses": 0,
+        "compiler_nodes": 2,
+        "exact_formula": true,
+        "compile_ms": 0.012561000000000001,
+        "union_rows": 97976,
+        "admitted_rows": 97976,
+        "certified_rows": 97976,
+        "exact_refined_rows": 0
+      },
+      "stages": [
+        {
+          "name": "Analyze query & lookup postings",
+          "start_ms": 0.0,
+          "end_ms": 12.863633
+        },
+        {
+          "name": "Compile Boolean score gate",
+          "start_ms": 12.863633,
+          "end_ms": 12.876632
+        },
+        {
+          "name": "Build query context",
+          "start_ms": 12.876632,
+          "end_ms": 12.880202
+        },
+        {
+          "name": "Decide quorum",
+          "start_ms": 12.880202,
+          "end_ms": 12.880362
+        },
+        {
+          "name": "Inspect query",
+          "start_ms": 12.880362,
+          "end_ms": 12.880752000000001
+        },
+        {
+          "name": "L1 scan & scoring",
+          "start_ms": 12.880752000000001,
+          "end_ms": 16.396832999999997
+        },
+        {
+          "name": "Eligibility & pool finalization",
+          "start_ms": 16.396832999999997,
+          "end_ms": 16.397728999999998
+        },
+        {
+          "name": "Inspect L1 pool",
+          "start_ms": 16.397728999999998,
+          "end_ms": 16.411604
+        },
+        {
+          "name": "L2 feature extraction",
+          "start_ms": 16.411604,
+          "end_ms": 16.455501
+        },
+        {
+          "name": "L2 scoring & sort",
+          "start_ms": 16.455501,
+          "end_ms": 16.555058000000002
+        },
+        {
+          "name": "Inspect L2 pool",
+          "start_ms": 16.555058000000002,
+          "end_ms": 16.55684
+        },
+        {
+          "name": "Materialize results",
+          "start_ms": 16.55684,
+          "end_ms": 16.559401
+        }
+      ]
+    },
+    {
+      "query": "What is the origin of the name of the weather phenomenon El Nino?",
+      "hits": [
+        {
+          "id": 143215,
+          "title": "El Ni\u00f1o\u2013Southern Oscillation"
+        },
+        {
+          "id": 7175555,
+          "title": "Super El Ni\u00f1o events"
+        },
+        {
+          "id": 6716734,
+          "title": "2023\u20132024 El Ni\u00f1o event"
+        }
+      ],
+      "terms": [
+        {
+          "term": "what",
+          "df": 871868,
+          "idf": 2.4428547861827794,
+          "payload_bytes": 4346487,
+          "source": "full"
+        },
+        {
+          "term": "is",
+          "df": 5931776,
+          "idf": 0.5254143704256294,
+          "payload_bytes": 29434586,
+          "source": "full"
+        },
+        {
+          "term": "the",
+          "df": 7861929,
+          "idf": 0.24370605720990968,
+          "payload_bytes": 42413326,
+          "source": "full"
+        },
+        {
+          "term": "origin",
+          "df": 353810,
+          "idf": 3.3447319368982202,
+          "payload_bytes": 1446503,
+          "source": "full"
+        },
+        {
+          "term": "of",
+          "df": 7761264,
+          "idf": 0.25659284503447205,
+          "payload_bytes": 42099848,
+          "source": "full"
+        },
+        {
+          "term": "name",
+          "df": 6870171,
+          "idf": 0.3785490474528798,
+          "payload_bytes": 35263402,
+          "source": "full"
+        },
+        {
+          "term": "weather",
+          "df": 177102,
+          "idf": 4.036764734959969,
+          "payload_bytes": 869443,
+          "source": "full"
+        },
+        {
+          "term": "phenomenon",
+          "df": 50862,
+          "idf": 5.284367482639778,
+          "payload_bytes": 245020,
+          "source": "full"
+        },
+        {
+          "term": "el",
+          "df": 567616,
+          "idf": 2.8720473813367753,
+          "payload_bytes": 2925370,
+          "source": "full"
+        },
+        {
+          "term": "nino",
+          "df": 19444,
+          "idf": 6.245929142241517,
+          "payload_bytes": 104532,
+          "source": "full"
+        }
+      ],
+      "gate": {
+        "mode": "native_hybrid",
+        "threshold": 0.0375,
+        "clause_limit": 32,
+        "clauses": [],
+        "native_clauses": [
+          {
+            "tests": [
+              {
+                "feature": "coverage_words",
+                "threshold": 1.0,
+                "greater": true
+              },
+              {
+                "feature": "coverage_words",
+                "threshold": 2.0,
+                "greater": false
+              },
+              {
+                "feature": "title_hits",
+                "threshold": 0.0,
+                "greater": false
+              },
+              {
+                "feature": "coverage_rarest",
+                "threshold": 0.5,
+                "greater": false
+              }
+            ],
+            "certified": true
+          },
+          {
+            "tests": [
+              {
+                "feature": "coverage_words",
+                "threshold": 1.0,
+                "greater": true
+              },
+              {
+                "feature": "coverage_words",
+                "threshold": 2.0,
+                "greater": false
+              },
+              {
+                "feature": "title_hits",
+                "threshold": 1.0,
+                "greater": true
+              },
+              {
+                "feature": "coverage_rarest",
+                "threshold": 0.5,
+                "greater": false
+              }
+            ],
+            "certified": true
+          },
+          {
+            "tests": [
+              {
+                "feature": "coverage_words",
+                "threshold": 2.0,
+                "greater": true
+              },
+              {
+                "feature": "coverage_words",
+                "threshold": 3.0,
+                "greater": false
+              },
+              {
+                "feature": "coverage_rarest",
+                "threshold": 0.5,
+                "greater": false
+              }
+            ],
+            "certified": true
+          },
+          {
+            "tests": [
+              {
+                "feature": "coverage_words",
+                "threshold": 3.0,
+                "greater": true
+              },
+              {
+                "feature": "coverage_words",
+                "threshold": 5.0,
+                "greater": false
+              },
+              {
+                "feature": "title_hits",
+                "threshold": 3.0,
+                "greater": false
+              },
+              {
+                "feature": "coverage_rarest",
+                "threshold": 0.5,
+                "greater": false
+              }
+            ],
+            "certified": true
+          },
+          {
+            "tests": [
+              {
+                "feature": "coverage_words",
+                "threshold": 4.0,
+                "greater": true
+              },
+              {
+                "feature": "coverage_words",
+                "threshold": 5.0,
+                "greater": false
+              },
+              {
+                "feature": "title_hits",
+                "threshold": 4.0,
+                "greater": true
+              },
+              {
+                "feature": "coverage_rarest",
+                "threshold": 0.5,
+                "greater": false
+              }
+            ],
+            "certified": true
+          },
+          {
+            "tests": [
+              {
+                "feature": "coverage_words",
+                "threshold": 5.0,
+                "greater": true
+              },
+              {
+                "feature": "coverage_words",
+                "threshold": 8.0,
+                "greater": false
+              },
+              {
+                "feature": "title_hits",
+                "threshold": 4.0,
+                "greater": false
+              },
+              {
+                "feature": "coverage_rarest",
+                "threshold": 0.5,
+                "greater": false
+              }
+            ],
+            "certified": true
+          },
+          {
+            "tests": [
+              {
+                "feature": "coverage_words",
+                "threshold": 7.0,
+                "greater": true
+              },
+              {
+                "feature": "coverage_words",
+                "threshold": 8.0,
+                "greater": false
+              },
+              {
+                "feature": "title_hits",
+                "threshold": 7.0,
+                "greater": true
+              },
+              {
+                "feature": "coverage_rarest",
+                "threshold": 0.5,
+                "greater": false
+              }
+            ],
+            "certified": true
+          },
+          {
+            "tests": [
+              {
+                "feature": "coverage_words",
+                "threshold": 8.0,
+                "greater": true
+              },
+              {
+                "feature": "coverage_words",
+                "threshold": 9.0,
+                "greater": false
+              },
+              {
+                "feature": "coverage_rarest",
+                "threshold": 0.5,
+                "greater": false
+              }
+            ],
+            "certified": true
+          },
+          {
+            "tests": [
+              {
+                "feature": "coverage_rarest",
+                "threshold": 0.5,
+                "greater": true
+              }
+            ],
+            "certified": true
+          }
+        ],
+        "native_atoms": 14,
+        "weighted_boolean_atoms": 0,
+        "weighted_subclauses": 0,
+        "weighted_scalar_atoms": 0,
+        "unresolved_clauses": 0,
+        "compiler_nodes": 119,
+        "exact_formula": true,
+        "compile_ms": 0.08738,
+        "union_rows": 8810356,
+        "admitted_rows": 7919326,
+        "certified_rows": 7919326,
+        "exact_refined_rows": 0
+      },
+      "tiny_cap": {
+        "mode": "native_hybrid",
+        "threshold": 0.0375,
+        "clause_limit": 1,
+        "clauses": [],
+        "native_clauses": [
+          {
+            "tests": [],
+            "certified": false
+          }
+        ],
+        "native_atoms": 0,
+        "weighted_boolean_atoms": 0,
+        "weighted_subclauses": 0,
+        "weighted_scalar_atoms": 0,
+        "unresolved_clauses": 1,
+        "compiler_nodes": 41,
+        "exact_formula": false,
+        "compile_ms": 0.10359600000000001,
+        "union_rows": 8810356,
+        "admitted_rows": 7919326,
+        "certified_rows": 0,
+        "exact_refined_rows": 8810356
+      },
+      "stages": [
+        {
+          "name": "Analyze query & lookup postings",
+          "start_ms": 0.0,
+          "end_ms": 173.98625
+        },
+        {
+          "name": "Compile Boolean score gate",
+          "start_ms": 173.98625,
+          "end_ms": 174.076564
+        },
+        {
+          "name": "Build query context",
+          "start_ms": 174.076564,
+          "end_ms": 174.491059
+        },
+        {
+          "name": "Decide quorum",
+          "start_ms": 174.491059,
+          "end_ms": 174.49126900000002
+        },
+        {
+          "name": "Inspect query",
+          "start_ms": 174.49126900000002,
+          "end_ms": 174.49198099999998
+        },
+        {
+          "name": "L1 scan & scoring",
+          "start_ms": 174.49198099999998,
+          "end_ms": 723.386234
+        },
+        {
+          "name": "Eligibility & pool finalization",
+          "start_ms": 723.386234,
+          "end_ms": 723.388882
+        },
+        {
+          "name": "Inspect L1 pool",
+          "start_ms": 723.388882,
+          "end_ms": 723.409541
+        },
+        {
+          "name": "L2 feature extraction",
+          "start_ms": 723.409541,
+          "end_ms": 723.501398
+        },
+        {
+          "name": "L2 scoring & sort",
+          "start_ms": 723.501398,
+          "end_ms": 723.6016790000001
+        },
+        {
+          "name": "Inspect L2 pool",
+          "start_ms": 723.6016790000001,
+          "end_ms": 723.603672
+        },
+        {
+          "name": "Materialize results",
+          "start_ms": 723.603672,
+          "end_ms": 726.437409
+        }
+      ]
+    }
+  ],
+  "invalid_requests": 2,
+  "note": "Separate loopback process using the full immutable snapshot; incumbent service was untouched."
+}

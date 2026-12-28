@@ -2,6 +2,7 @@
 //! filter admits just one wiki. Score ties use ascending original document ID.
 use super::{
     ArticleIndex, ArticleModel, BlockWork, Coordinates, Field, Filters, Page, SearchAudit, Wiki,
+    boolean_gate::{BooleanInspection, Gate, Mode},
     features::Context,
     filters::Predicate,
     inspection::{CANDIDATE_CAP, CandidateInspection, InspectedSearch, Inspection},
@@ -57,6 +58,17 @@ pub enum Quorum {
     Fixed,
     Half,
     Adaptive,
+    /// Upper envelope of a bounded, query-specific Boolean score formula.
+    Boolean,
+    /// Retain only certified score-threshold cubes (may miss other matches).
+    BooleanStrict,
+    /// Exact numeric coverage threshold, for a reference comparison.
+    BooleanExact,
+    /// Formula over native coverage split predicates and weighted bit masks.
+    BooleanNative,
+    BooleanNativeStrict,
+    /// Refine only unresolved predicate cubes with the exact numeric model.
+    BooleanNativeHybrid,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -73,6 +85,10 @@ pub struct SearchRequest {
     pub minimum_match: usize,
     #[serde(default)]
     pub quorum: Quorum,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gate_threshold: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gate_clauses: Option<usize>,
 }
 fn default_limit() -> usize {
     10
@@ -111,6 +127,8 @@ pub struct Stats {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub match_counts: Vec<u32>,
     pub total_ms: f64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub boolean: Option<BooleanInspection>,
 }
 
 #[derive(Debug, Serialize)]
@@ -525,6 +543,24 @@ impl ArticleIndex {
         request: &SearchRequest,
         results: &mut Pool,
         stats: &mut Stats,
+        gate: Option<&mut Gate<'_>>,
+    ) -> io::Result<Vec<Scored>> {
+        // Compile separate ungated and gated scans so the existing route
+        // does not construct membership matrices or branch per posting.
+        if gate.is_some() {
+            self.collect_impl::<true>(q, filter, request, results, stats, gate)
+        } else {
+            self.collect_impl::<false>(q, filter, request, results, stats, None)
+        }
+    }
+    fn collect_impl<const BOOLEAN: bool>(
+        &self,
+        q: &Query,
+        filter: &Predicate,
+        request: &SearchRequest,
+        results: &mut Pool,
+        stats: &mut Stats,
+        mut gate: Option<&mut Gate<'_>>,
     ) -> io::Result<Vec<Scored>> {
         if filter.contradictory() {
             return Ok(Vec::new());
@@ -569,11 +605,19 @@ impl ArticleIndex {
             }
             let end = start + ROWS as u64;
             let mut touched = [0u64; ROWS / 64];
+            let mut member = [[0u64; MAX_WORDS]; ROWS / 64];
+            let mut title_member = [[0u64; MAX_WORDS]; ROWS / 64];
             for (i, c) in cursors.iter_mut().enumerate() {
                 let mut row = heads[i];
                 while row < end {
                     let offset = (row - start) as usize;
                     touched[offset / 64] |= 1 << (offset % 64);
+                    if BOOLEAN {
+                        member[offset / 64][i] |= 1 << (offset % 64);
+                        if c.hit.title.tf != 0 {
+                            title_member[offset / 64][i] |= 1 << (offset % 64);
+                        }
+                    }
                     masks[offset] |= 1 << i;
                     title_hits[offset] |= c.hit.title.tf != 0;
                     coords[offset * n + i] = c.hit;
@@ -586,6 +630,15 @@ impl ArticleIndex {
                 heads[i] = row;
             }
             for (group, mut touched) in touched.into_iter().enumerate() {
+                let eligible = if BOOLEAN {
+                    gate.as_deref_mut().unwrap().lane(
+                        &member[group][..n],
+                        &title_member[group][..n],
+                        touched,
+                    )
+                } else {
+                    touched
+                };
                 while touched != 0 {
                     let offset = group * 64 + touched.trailing_zeros() as usize;
                     touched &= touched - 1;
@@ -597,7 +650,8 @@ impl ArticleIndex {
                         .pages
                         .get(row as usize - 1)
                         .ok_or_else(|| invalid("row beyond page count"))?;
-                    if (matched as usize) < request.minimum_match
+                    if eligible & (1 << (offset % 64)) == 0
+                        || (matched as usize) < request.minimum_match
                         || (filtered
                             && (!filter.meta(p)
                                 || veto.is_some_and(|i| {
@@ -750,6 +804,32 @@ impl ArticleIndex {
         if req.quorum != Quorum::Fixed && req.minimum_match != 1 {
             return Err(bad("use either minimum_match or a quorum policy"));
         }
+        let mode = match req.quorum {
+            Quorum::Boolean => Some(Mode::Upper),
+            Quorum::BooleanStrict => Some(Mode::Strict),
+            Quorum::BooleanExact => Some(Mode::Exact),
+            Quorum::BooleanNative => Some(Mode::NativeUpper),
+            Quorum::BooleanNativeStrict => Some(Mode::NativeStrict),
+            Quorum::BooleanNativeHybrid => Some(Mode::NativeHybrid),
+            _ => None,
+        };
+        if mode.is_none() && (req.gate_threshold.is_some() || req.gate_clauses.is_some()) {
+            return Err(bad(
+                "gate_threshold and gate_clauses require a Boolean policy",
+            ));
+        }
+        let mut gate = mode
+            .map(|mode| {
+                required()?
+                    .boolean_gate()?
+                    .runtime(&q, req.gate_threshold, req.gate_clauses, mode)
+            })
+            .transpose()?;
+        if gate.is_some()
+            && let Some(t) = trace.as_deref_mut()
+        {
+            t.stage("Compile Boolean score gate", now());
+        }
         let context = (req.quorum == Quorum::Adaptive || request.ranking == Ranking::Learned)
             .then(|| Context::new(self, &q))
             .transpose()?;
@@ -760,6 +840,12 @@ impl ArticleIndex {
         }
         req.minimum_match = match req.quorum {
             Quorum::Fixed => req.minimum_match,
+            Quorum::Boolean
+            | Quorum::BooleanStrict
+            | Quorum::BooleanExact
+            | Quorum::BooleanNative
+            | Quorum::BooleanNativeStrict
+            | Quorum::BooleanNativeHybrid => 1,
             Quorum::Half => q.words.len().div_ceil(2),
             Quorum::Adaptive => {
                 let input = context.as_ref().unwrap().gate(&q, self.info.documents);
@@ -800,10 +886,12 @@ impl ArticleIndex {
                 &mut pool,
                 &mut stats,
                 &mut work,
+                gate.as_mut(),
             )?
         } else {
-            self.collect(&q, &filter, &req, &mut pool, &mut stats)?
+            self.collect(&q, &filter, &req, &mut pool, &mut stats, gate.as_mut())?
         };
+        stats.boolean = gate.map(|g| g.inspection);
         stats.scoring_ms = scoring.elapsed().as_secs_f64() * 1000. - stats.forward_ms;
         if let Some(t) = trace.as_deref_mut() {
             t.collect_stages(now(), stats.forward_ms);

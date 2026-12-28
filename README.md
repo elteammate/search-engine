@@ -59,6 +59,14 @@ optional adaptive policy sets its minimum word count and which known
 targets it excludes. Run `python3 scripts/quorum/cases.py` to check
 12 worked examples with the Python standard library alone.
 
+For the opt-in [Boolean score gate](docs/article-boolean-gate.md), run
+`./data/article-boolean-v1/run` in the sandbox and select the exact or
+bounded Boolean candidate policy. The formula uses shallow per-document
+coverage; the existing reranker and default OR search remain unchanged.
+[The experiment](experiments/article-boolean-gate-v1/README.md) reports
+exact compact threshold compilation and held-out comparison, not a proven
+ranking-quality advantage.
+
 The [posting-block experiment](docs/article-blocks.md) measures how
 much of the same ranked search can skip coordinate reads.
 Use the [opt-in CLI and server instructions](docs/article-block-replay.md)

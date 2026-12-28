@@ -120,6 +120,8 @@ fn main() -> io::Result<()> {
             ranking: Ranking::Early,
             quorum: Quorum::Fixed,
             minimum_match: 1,
+            gate_threshold: None,
+            gate_clauses: None,
         };
         let mut ms = [[0.; 2]; 2];
         // Warm each query once using the published adaptive policy, then

@@ -68,3 +68,28 @@ test('fixed lexical-only run omits learned inputs and features; normal searches 
   vm.runInContext('renderPipeline()',context);
   assert.equal(get('pipeline-inspector').hidden,true);
 });
+
+test('Boolean inspector exposes OR clauses, threshold, and conservative unresolved status',()=>{
+  const {context,get}=harness();
+  const t=fixture();t.quorum={minimum:1,policy:'boolean',input:null,evaluation:null};
+  context.inspection=t;
+  const b={mode:'upper',threshold:.04,clauses:[{any:1,absent:0,title:0,no_title:0,certified:false}],clause_limit:32,unresolved_clauses:1,exact_formula:false,compile_ms:0.1,union_rows:12,admitted_rows:11};
+  context.data={hits:[{}],stats:{total_ms:10,postings:12,scored:11,pruned:4,forward_checked:0,forward_reads:0,boolean:b}};
+  vm.runInContext('renderPipeline()',context);
+  const rows=get('inspect-quorum').children;
+  assert.match(rows[0].textContent,/Coverage score/);
+  assert.match(rows[2].textContent,/conservatively/);
+  assert.match(rows[3].children[1].children[0].children[1].textContent,/rose/);
+});
+
+test('native threshold formula displays weighted Boolean expansion and exact fallback',()=>{
+  const {context,get}=harness();
+  const t=fixture();t.quorum={minimum:1,policy:'boolean_native',input:null,evaluation:null};
+  context.inspection=t;
+  const b={mode:'native_upper',threshold:.04,clauses:[],native_clauses:[{tests:[{feature:'title_idf_fraction',threshold:.3,greater:true}],certified:true}],native_atoms:1,weighted_boolean_atoms:1,weighted_subclauses:3,weighted_scalar_atoms:0,clause_limit:32,unresolved_clauses:0,exact_formula:true,compile_ms:.1,union_rows:12,admitted_rows:9};
+  context.data={hits:[{}],stats:{total_ms:10,postings:12,scored:9,pruned:4,forward_checked:0,forward_reads:0,boolean:b}};
+  vm.runInContext('renderPipeline()',context);
+  const rows=get('inspect-quorum').children;
+  assert.match(rows[3].children[1].children[0].children[1].textContent,/title idf fraction > 0.3/);
+  assert.match(rows[4].textContent,/3 Boolean subclauses/);
+});

@@ -1,7 +1,7 @@
 //! Offline article sidecar builder, consistency checks and JSONL interface.
 use engine::article::{
-    ARTICLE_FEATURES, ArticleIndex, ArticleModel, BuildOptions, QUORUM_FEATURES, SearchRequest,
-    build,
+    ARTICLE_FEATURES, ArticleIndex, ArticleModel, BOOLEAN_FEATURES, BuildOptions, QUORUM_FEATURES,
+    SearchRequest, build,
 };
 use serde_json::json;
 use std::{
@@ -59,7 +59,7 @@ fn driver() -> io::Result<()> {
     if action == "schema" {
         println!(
             "{}",
-            json!({"article":&ARTICLE_FEATURES[..],"quorum":QUORUM_FEATURES})
+            json!({"article":&ARTICLE_FEATURES[..],"quorum":QUORUM_FEATURES,"boolean_gate":BOOLEAN_FEATURES})
         );
         return Ok(());
     }

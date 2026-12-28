@@ -417,7 +417,7 @@ impl ArticleIndex {
         };
         let t = Instant::now();
         let mut pool = super::search::Pool::new(req.limit, false, true);
-        let rows = self.collect(&q, &filter, req, &mut pool, &mut stats)?;
+        let rows = self.collect(&q, &filter, req, &mut pool, &mut stats, None)?;
         stats.scoring_ms = t.elapsed().as_secs_f64() * 1000. - stats.forward_ms;
         let t = Instant::now();
         let context = Context::new(self, &q)?;

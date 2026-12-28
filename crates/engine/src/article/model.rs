@@ -23,6 +23,7 @@ pub struct ArticleModel {
     settings: Config,
     ranker: Ensemble,
     quorum: Ensemble,
+    boolean: Option<super::boolean_gate::BooleanModel>,
 }
 
 impl ArticleModel {
@@ -44,7 +45,21 @@ impl ArticleModel {
             settings,
             ranker,
             quorum,
+            boolean: super::boolean_gate::BooleanModel::open(dir)?,
         })
+    }
+
+    pub fn has_boolean_gate(&self) -> bool {
+        self.boolean.is_some()
+    }
+    pub fn boolean_gate_defaults(&self) -> Option<(f64, usize)> {
+        self.boolean.as_ref().map(|m| m.defaults())
+    }
+
+    pub(super) fn boolean_gate(&self) -> io::Result<&super::boolean_gate::BooleanModel> {
+        self.boolean
+            .as_ref()
+            .ok_or_else(|| super::search::bad("model has no Boolean gate"))
     }
 
     pub fn budget(&self) -> usize {

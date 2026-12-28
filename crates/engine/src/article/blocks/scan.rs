@@ -4,6 +4,7 @@
 use super::{Block, BlockWork, List, WIDTH};
 use crate::article::{
     ArticleIndex, Coordinates, Page, Ranking, Stats,
+    boolean_gate::Gate,
     filters::Predicate,
     invalid,
     search::{MAX_WORDS, Match, Pool, Scored, Scorer, Source, bm25},
@@ -294,6 +295,7 @@ impl ArticleIndex {
         pool: &mut Pool,
         stats: &mut Stats,
         work: &mut BlockWork,
+        mut gate: Option<&mut Gate<'_>>,
     ) -> io::Result<Vec<Scored>> {
         // No cutoff is valid before an unbounded forward check. Such
         // requests and diagnostic match histograms use the full lists.
@@ -367,6 +369,13 @@ impl ArticleIndex {
             let mut any = false;
             for (j, lane) in batch.lanes[..count].iter_mut().enumerate() {
                 lane.selected = lane.quorum(batch.n, minimum);
+                if let Some(g) = gate.as_deref_mut() {
+                    lane.selected = g.lane(
+                        &lane.hits[..batch.n],
+                        &lane.in_title[..batch.n],
+                        lane.selected,
+                    );
+                }
                 if lane.selected != 0
                     && let Some(meta) = filters
                 {

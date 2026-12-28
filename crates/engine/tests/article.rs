@@ -645,6 +645,15 @@ fn article_l2_respects_fixed_pool_filter_order_and_diagnostic_separation() {
     )
     .unwrap();
     let model = ArticleModel::open(&folder).unwrap();
+    assert_eq!(
+        idx.rank(
+            &query(json!({"query":"rose","quorum":"boolean_native_hybrid"})),
+            Some(&model)
+        )
+        .unwrap_err()
+        .kind(),
+        std::io::ErrorKind::InvalidInput
+    );
     let req = query(json!({"query":"rose","limit":1,"ranking":"learned"}));
     assert!(idx.search(&req).is_err());
     let result = idx.rank(&req, Some(&model)).unwrap();
@@ -1007,4 +1016,149 @@ fn a_later_heap_change_still_counts_a_locally_skipped_body_row() {
         assert_eq!(actual.blocks.available, 128);
         assert_eq!(actual.blocks.read, 64);
     }
+}
+
+#[test]
+fn boolean_gate_real_search_and_block_path_agree() {
+    use engine::article::{ARTICLE_FEATURES, ArticleModel, BOOLEAN_FEATURES, QUORUM_FEATURES};
+    let root = Fixture::new("boolean-gate");
+    let source = root.index((1..=4251u32).map(|i| {
+        let body = match i % 5 {
+            0 => "rose water",
+            1 => "rose",
+            2 => "water",
+            3 => "rose cold",
+            _ => "cold",
+        };
+        let title = if i % 9 == 0 {
+            "rose"
+        } else if i % 13 == 0 {
+            "water"
+        } else {
+            "other"
+        };
+        record(
+            i,
+            if i % 2 == 0 { "enwiki" } else { "frwiki" },
+            i.into(),
+            title,
+            body,
+            None,
+        )
+    }));
+    let dest = root.0.join("snapshot");
+    build(&source, &dest, &options()).unwrap();
+    let stock = ArticleIndex::open(&dest).unwrap();
+    let mut fast = ArticleIndex::open(&dest).unwrap();
+    let path = root.0.join("blocks");
+    stock.build_blocks(&path).unwrap();
+    fast.enable_blocks(&path).unwrap();
+    let folder = root.0.join("model");
+    fs::create_dir(&folder).unwrap();
+    fs::write(folder.join("config.json"),json!({"version":1,"candidate_budget":50,"lexical_weight":0.03,"model_weight":1.,"quorum_offset":0.}).to_string()).unwrap();
+    fs::write(folder.join("ranker.json"),json!({"schema":&ARTICLE_FEATURES[..],"scale":1.,"bias":0.,"trees":[{"splits":[[13,0.5]],"leaves":[0.,1.]}]}).to_string()).unwrap();
+    fs::write(folder.join("quorum.json"),json!({"schema":QUORUM_FEATURES,"scale":1.,"bias":0.,"trees":[{"splits":[],"leaves":[0.5]}]}).to_string()).unwrap();
+    fs::write(
+        folder.join("boolean-settings.json"),
+        json!({"threshold":0.5,"max_clauses":32}).to_string(),
+    )
+    .unwrap();
+    // Admit title hit OR at least two matched words. Multiple trainable
+    // trees could encode far more complex signed interactions.
+    fs::write(folder.join("boolean-gate.json"),json!({"schema":BOOLEAN_FEATURES,"scale":1.,"bias":0.,"trees":[{"splits":[[7,0.5],[3,1.5]],"leaves":[0.,1.,1.,1.]}]}).to_string()).unwrap();
+    let m = ArticleModel::open(&folder).unwrap();
+    assert!(m.has_boolean_gate());
+    for filter in [
+        json!({}),
+        json!({"wiki":"frwiki"}),
+        json!({"phrase":"rose water"}),
+    ] {
+        for rank in ["early", "learned"] {
+            let req = |q, policy, clauses| {
+                query(
+                    json!({"query":q,"quorum":policy,"gate_clauses":clauses,"ranking":rank,"limit":10,"filters":filter.clone()}),
+                )
+            };
+            for q in ["rose water missing", "rose rose water", "cold"] {
+                let exact = stock.rank(&req(q, "boolean_exact", 128), Some(&m)).unwrap();
+                let upper = stock.rank(&req(q, "boolean", 128), Some(&m)).unwrap();
+                let strict = stock
+                    .rank(&req(q, "boolean_strict", 128), Some(&m))
+                    .unwrap();
+                assert_eq!(
+                    serde_json::to_value(&upper.hits).unwrap(),
+                    serde_json::to_value(&exact.hits).unwrap()
+                );
+                assert_eq!(
+                    serde_json::to_value(&strict.hits).unwrap(),
+                    serde_json::to_value(&exact.hits).unwrap()
+                );
+                assert_eq!(
+                    upper.stats.boolean.as_ref().unwrap().admitted_rows,
+                    exact.stats.boolean.as_ref().unwrap().admitted_rows
+                );
+                let small = stock.rank(&req(q, "boolean", 1), Some(&m)).unwrap();
+                assert!(
+                    small.stats.boolean.as_ref().unwrap().admitted_rows
+                        >= exact.stats.boolean.as_ref().unwrap().admitted_rows
+                );
+                let native = stock
+                    .rank(&req(q, "boolean_native", 128), Some(&m))
+                    .unwrap();
+                let nstrict = stock
+                    .rank(&req(q, "boolean_native_strict", 128), Some(&m))
+                    .unwrap();
+                assert_eq!(
+                    serde_json::to_value(&native.hits).unwrap(),
+                    serde_json::to_value(&exact.hits).unwrap()
+                );
+                assert_eq!(
+                    serde_json::to_value(&nstrict.hits).unwrap(),
+                    serde_json::to_value(&exact.hits).unwrap()
+                );
+                for policy in [
+                    "boolean",
+                    "boolean_strict",
+                    "boolean_exact",
+                    "boolean_native",
+                    "boolean_native_strict",
+                    "boolean_native_hybrid",
+                ] {
+                    let a = stock.rank(&req(q, policy, 32), Some(&m)).unwrap();
+                    let b = fast.rank(&req(q, policy, 32), Some(&m)).unwrap();
+                    assert_eq!(
+                        serde_json::to_value(a.hits).unwrap(),
+                        serde_json::to_value(b.hits).unwrap()
+                    );
+                    let a = a.stats.boolean.unwrap();
+                    let b = b.stats.boolean.unwrap();
+                    assert_eq!(a.union_rows, b.union_rows);
+                    assert_eq!(a.admitted_rows, b.admitted_rows);
+                }
+            }
+        }
+    }
+    assert!(
+        stock
+            .rank(
+                &query(json!({"query":"rose","quorum":"boolean","gate_clauses":129})),
+                Some(&m)
+            )
+            .is_err()
+    );
+    assert!(
+        stock
+            .rank(
+                &query(json!({"query":"rose","gate_threshold":0.1})),
+                Some(&m)
+            )
+            .is_err()
+    );
+    let err = stock
+        .rank(
+            &query(json!({"query":"rose","quorum":"boolean_native","gate_clauses":129})),
+            Some(&m),
+        )
+        .unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput);
 }

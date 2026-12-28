@@ -64,3 +64,12 @@ The experiment never mutates the dataset or index. Original run log, native
 checkpoints, blinded evidence, receipts and exact diagnostics are preserved in
 `/hdd/search-engine/terra-rerank-20261227` and
 `/hdd/search-engine/terra-label-100k-20261227` (local only).
+
+## Optional Boolean coverage gate
+
+An independent shallow gate may be loaded from the adjacent `boolean-gate.json`
+and `boolean-settings.json`. It does not change the current pairwise L2 ranker
+or the scalar adaptive quorum. The two opt-in UI modes compile the shallow
+boosted score threshold to a query-specific Boolean formula; the exact mode
+refines unresolved cubes. See [method and limitations](../../docs/article-boolean-gate.md)
+and [experiment evidence](../article-boolean-gate-v1/README.md).

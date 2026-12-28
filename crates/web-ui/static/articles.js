@@ -53,6 +53,9 @@ function working(value) {
 function minimumVisibility() {
   const custom = get('gate').value === 'custom';
   get('minimum-row').hidden = get('minimum').disabled = !custom;
+  const boolean = get('gate').value.startsWith('boolean');
+  get('boolean-row').hidden = get('gate-threshold').disabled = !boolean;
+  get('gate-clauses').disabled = !boolean || get('gate').value === 'boolean_exact';
 }
 get('gate').addEventListener('change', minimumVisibility);
 
@@ -63,6 +66,8 @@ function request() {
     query: get('query').value.trim(), limit,
     ranking: get('ranker').value, quorum: custom ? 'fixed' : get('gate').value,
     minimum_match: custom ? get('minimum').valueAsNumber : undefined,
+    gate_threshold: !get('gate-threshold').disabled && get('gate-threshold').value !== '' ? get('gate-threshold').valueAsNumber : undefined,
+    gate_clauses: !get('gate-clauses').disabled && get('gate-clauses').value !== '' ? get('gate-clauses').valueAsNumber : undefined,
     filters: {
       wiki: opt('wiki'), edited_from: opt('from'), edited_to: opt('to'),
       include_missing_dates: get('undated').checked,
@@ -87,7 +92,9 @@ function appliedOptions(input, minimum) {
     const scope = f.field === 'either' ? 'Neither field includes ' : field + ' excludes ';
     labels.push(scope + '“' + f.exclude_phrase + '”');
   }
-  if (input.quorum !== 'fixed' || input.minimum_match) {
+  if (input.quorum.startsWith('boolean')) {
+    labels.push({boolean:'Boolean upper envelope',boolean_strict:'Boolean certified only',boolean_exact:'Exact coverage threshold',boolean_native:'Boolean coverage predicates',boolean_native_strict:'Boolean predicate certified only',boolean_native_hybrid:'Boolean with exact refinement'}[input.quorum]);
+  } else if (input.quorum !== 'fixed' || input.minimum_match) {
     labels.push('At least ' + minimum + (minimum === 1 ? ' word' : ' words'));
   }
   return labels.join(' · ');
@@ -99,7 +106,7 @@ function details() {
   const stats = [
     ['Ranking', submitted.rank],
     ['Distinct query words', data.terms.length],
-    ['Minimum matches', s.minimum_match],
+    [s.boolean ? 'Coverage threshold' : 'Minimum matches', s.boolean ? metric(s.boolean.threshold) : s.minimum_match],
     ['Postings', format.format(s.postings)],
     ['Pages admitted', format.format(s.scored)],
     ['Skipped by score bound', format.format(s.pruned)],
@@ -111,6 +118,12 @@ function details() {
     ['Article features', ms(s.features_ms)],
     ['Reranking', ms(s.rerank_ms)],
   ];
+  if (s.boolean) {
+    stats.push(['Boolean clauses', (s.boolean.native_clauses || s.boolean.clauses).length+' / '+s.boolean.clause_limit],
+      ['Before score threshold',format.format(s.boolean.union_rows)],
+      ['After score threshold',format.format(s.boolean.admitted_rows)],
+      ['Formula compiler',ms(s.boolean.compile_ms)]);
+  }
   get('stats').replaceChildren(...stats.flatMap(([label,value]) => [
     element('dt', label), element('dd', value),
   ]));
@@ -221,7 +234,8 @@ function renderPipeline() {
   get('inspect-total').textContent=elapsed(s.total_ms);
   const flow = [
     flowStep('Query',format.format(t.tokens.length)+' tokens',format.format(t.terms.length)+' distinct'),
-    flowStep('L0 · quorum','≥ '+t.quorum.minimum+' matched', {fixed:'Fixed',half:'Half',adaptive:'Learned'}[t.quorum.policy]),
+    flowStep('L0 · gate',s.boolean ? (s.boolean.mode === 'exact' ? 'Exact score test' : (s.boolean.native_clauses || s.boolean.clauses).length+' clauses') : '≥ '+t.quorum.minimum+' matched',
+      s.boolean ? format.format(s.boolean.admitted_rows)+' admitted' : {fixed:'Fixed',half:'Half',adaptive:'Learned'}[t.quorum.policy]),
     flowStep('L1 · retrieval',format.format(t.retained)+' retained',format.format(s.scored)+' admitted · '+format.format(s.pruned)+' pruned'),
     flowStep('L2 · rerank',hasModel ? format.format(t.retained)+' scored' : 'Skipped',hasModel ? t.l2_feature_names.length+' features' : 'Lexical order'),
     flowStep('Results',format.format(data.hits.length)+' returned',t.lexical_ranking+(hasModel?' → learned':''))
@@ -238,7 +252,48 @@ function renderPipeline() {
   const qinfo = [
     element('p','Require ' + gate.minimum + ' of ' + t.terms.length + ' distinct terms.','inspect-query-text'),
   ];
-  if (evalGate) {
+  if (s.boolean) {
+    const b=s.boolean;
+    qinfo.splice(0,qinfo.length, element('p','Coverage score ≥ '+metric(b.threshold),'inspect-query-text'));
+    qinfo.push(element('p',format.format(b.admitted_rows)+' / '+format.format(b.union_rows)+' union-matched pages admitted.','note'));
+    if (b.mode === 'exact') qinfo.push(element('p','Exact numeric coverage test; no formula approximation.','note'));
+    else {
+      qinfo.push(element('p',(b.native_clauses || b.clauses).length+' / '+b.clause_limit+' OR clauses; '+b.unresolved_clauses+' unresolved cubes. '+
+        ((b.mode === 'strict' || b.mode === 'native_strict') ? 'Unresolved cubes excluded; may lose score-qualified pages.' :
+          b.mode === 'native_hybrid' ? 'Unresolved matches checked with the exact score; no threshold approximation.' :
+          b.exact_formula ? 'Every score-qualified match represented.' : 'Unresolved cubes included conservatively; may admit below-threshold pages.'),'note'));
+      const rows=(b.native_clauses || b.clauses).map((clause,i)=>{
+        if (clause.tests) {
+          const tests=clause.tests.map(test=>{
+            if (test.feature === 'coverage_words' || test.feature === 'title_hits') {
+              const field=test.feature === 'title_hits' ? 'title words' : 'query words';
+              return (test.greater?'≥ '+(Math.floor(test.threshold)+1):'≤ '+Math.floor(test.threshold))+' '+field;
+            }
+            if (test.feature==='coverage_rarest' && test.threshold===0.5) {
+              const max=Math.max(...t.terms.map(w=>w.idf));
+              const rare=t.terms.filter(w=>w.idf===max).map(w=>w.term).join(' OR ');
+              return (test.greater?'RAREST: ':'NOT RAREST: ')+rare;
+            }
+            return test.feature.replaceAll('_',' ')+' '+(test.greater?'>':'≤')+' '+metric(test.threshold);
+          });
+          return [String(i+1),tests.join(' AND ') || 'Any matched word',clause.certified?'Certified':'Conservative'];
+        }
+        const literals=[];
+        for (const [field,kind] of [['any',''],['absent','NOT '],['title','TITLE:'],['no_title','NOT TITLE:']]) {
+          t.terms.forEach((term,j)=>{if ((clause[field] & (1<<j))!==0) literals.push(kind+term.term);});
+        }
+        return [String(i+1),literals.join(' AND ') || 'Any matched word',clause.certified?'Certified':'Conservative'];
+      });
+      const formula=element('div','','inspect-formula');
+      table(formula,['OR clause','Required literals','Status'],rows);
+      qinfo.push(formula);
+    }
+    if (b.mode === 'native_hybrid') qinfo.push(element('p',format.format(b.certified_rows)+' certified above threshold; '+format.format(b.exact_refined_rows)+' exactly refined.','note'));
+    if (b.native_atoms !== undefined && b.native_atoms !== null) {
+      qinfo.push(element('p',b.native_atoms+' unique threshold predicates; '+b.weighted_boolean_atoms+' weighted predicates expanded to '+b.weighted_subclauses+' Boolean subclauses; '+b.weighted_scalar_atoms+' use exact weighted-sum fallback.','note'));
+    }
+    qinfo.push(element('p','This gate uses shallow match and title coverage, not the full L2 ranker. Formula compilation: '+elapsed(b.compile_ms)+'.','note'));
+  } else if (evalGate) {
     qinfo.push(element('p','Raw fraction '+metric(evalGate.raw_fraction)+' + offset '+metric(evalGate.offset)+' = '+metric(evalGate.adjusted_fraction),'note'));
     qinfo.push(element('p','× '+t.terms.length+' words = '+metric(evalGate.unrounded_count)+'; round and clamp to [1, '+t.terms.length+'] → '+evalGate.minimum,'note'));
   } else {
@@ -315,6 +370,11 @@ async function run() {
     get('minimum').reportValidity();
     return;
   }
+  for (const id of ['gate-threshold','gate-clauses']) {
+    if (!get(id).disabled && !get(id).checkValidity()) {
+      controls.open=true;get(id).reportValidity();return;
+    }
+  }
   if (input.filters.edited_from && input.filters.edited_to &&
       input.filters.edited_from > input.filters.edited_to) {
     controls.open = true;
@@ -383,13 +443,21 @@ async function init() {
   working(false);
   const response = await fetch('/api/articles');
   if (!response.ok) throw new Error('The collection is unavailable.');
-  const {index, model_budget, model_label} = await response.json();
+  const {index, model_budget, model_label, model_boolean_gate, boolean_gate_defaults} = await response.json();
   get('index-total').textContent = format.format(index.documents) + (index.sampled ? ' sampled articles' : ' articles');
   get('collection').textContent = 'Search ' + format.format(index.enwiki) + ' English and ' +
     format.format(index.frwiki) + ' French articles together, or narrow your results by language, date and phrase.';
   if (model_budget) {
     get('ranker').add(new Option(model_label || 'Trained reranker', 'learned'), 0);
     get('gate').add(new Option('Learned minimum', 'adaptive'));
+    if (model_boolean_gate) {
+      get('gate').add(new Option('Boolean score gate (exact)', 'boolean_native_hybrid'));
+      get('gate').add(new Option('Boolean score gate (bounded)', 'boolean_native'));
+      if (boolean_gate_defaults) {
+        get('gate-threshold').placeholder = String(boolean_gate_defaults.threshold);
+        get('gate-clauses').placeholder = String(boolean_gate_defaults.max_clauses);
+      }
+    }
     defaultOrder = 'learned';
     limit = Math.min(50, model_budget);
   }

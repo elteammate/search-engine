@@ -75,7 +75,7 @@
                 <option value="fields">Title and body</option>
                 <option value="bm25">BM25</option>
               </select>
-              <label for="gate">Match distinct words</label>
+              <label for="gate">Candidate gate</label>
               <select id="gate" name="quorum">
                 <option value="fixed">At least one</option>
                 <option value="half">At least half</option>
@@ -84,6 +84,12 @@
               <div id="minimum-row" hidden>
                 <label for="minimum">Minimum distinct words</label>
                 <input type="number" id="minimum" name="minimum_match" min="1" max="24" value="2" required disabled>
+              </div>
+              <div id="boolean-row" hidden>
+                <label for="gate-threshold">Coverage score threshold (optional)</label>
+                <input type="number" id="gate-threshold" name="gate_threshold" step="any" placeholder="Calibrated default" disabled>
+                <label for="gate-clauses">Maximum Boolean clauses (optional)</label>
+                <input type="number" id="gate-clauses" name="gate_clauses" min="1" max="128" placeholder="32" disabled>
               </div>
             </fieldset>
             <label class="check"><input type="checkbox" id="inspect" name="inspect">Inspect full ranking pipeline</label>
