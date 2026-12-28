@@ -1,0 +1,458 @@
+{
+  "protocol": {
+    "all_contrasts": [
+      [
+        "fields",
+        "body_tuned",
+        "ndcg10"
+      ],
+      [
+        "lexical",
+        "fields",
+        "ndcg10"
+      ],
+      [
+        "gate_budget",
+        "half",
+        "admission_recall"
+      ],
+      [
+        "gate_recall",
+        "half",
+        "admitted"
+      ],
+      [
+        "gate_exact",
+        "half",
+        "admission_recall"
+      ],
+      [
+        "l2_full",
+        "lexical",
+        "ndcg10"
+      ],
+      [
+        "blend_full",
+        "lexical",
+        "ndcg10"
+      ],
+      [
+        "dense",
+        "lexical",
+        "recall100"
+      ],
+      [
+        "union",
+        "lexical",
+        "recall100"
+      ],
+      [
+        "union_blend",
+        "blend_full",
+        "ndcg10"
+      ],
+      [
+        "body",
+        "count",
+        "ndcg10"
+      ],
+      [
+        "body_tuned",
+        "body",
+        "ndcg10"
+      ],
+      [
+        "lexical",
+        "body",
+        "ndcg10"
+      ],
+      [
+        "gate_budget",
+        "half",
+        "admitted"
+      ],
+      [
+        "gate_budget",
+        "half",
+        "recall100"
+      ],
+      [
+        "gate_recall",
+        "half",
+        "admission_recall"
+      ],
+      [
+        "gate_exact",
+        "half",
+        "recall100"
+      ],
+      [
+        "gate_budget_blend",
+        "blend_full",
+        "ndcg10"
+      ],
+      [
+        "gate_union_blend",
+        "blend_full",
+        "ndcg10"
+      ],
+      [
+        "l2_full",
+        "lexical",
+        "condensed_ndcg10"
+      ],
+      [
+        "blend_full",
+        "lexical",
+        "condensed_ndcg10"
+      ],
+      [
+        "blend_full",
+        "lexical",
+        "judged10"
+      ],
+      [
+        "dense",
+        "lexical",
+        "ndcg10"
+      ],
+      [
+        "union",
+        "lexical",
+        "ndcg10"
+      ],
+      [
+        "union_raw",
+        "lexical",
+        "recall100"
+      ],
+      [
+        "union_raw_blend",
+        "blend_full",
+        "ndcg10"
+      ],
+      [
+        "union_l2",
+        "l2_full",
+        "ndcg10"
+      ],
+      [
+        "l2_full",
+        "l2_score_only",
+        "ndcg10"
+      ],
+      [
+        "blend_full",
+        "blend_score_only",
+        "ndcg10"
+      ],
+      [
+        "l2_full",
+        "l2_without_l1",
+        "ndcg10"
+      ],
+      [
+        "blend_full",
+        "blend_without_l1",
+        "ndcg10"
+      ],
+      [
+        "l2_full",
+        "l2_without_coverage",
+        "ndcg10"
+      ],
+      [
+        "blend_full",
+        "blend_without_coverage",
+        "ndcg10"
+      ],
+      [
+        "l2_full",
+        "l2_without_title",
+        "ndcg10"
+      ],
+      [
+        "blend_full",
+        "blend_without_title",
+        "ndcg10"
+      ],
+      [
+        "l2_full",
+        "l2_without_body",
+        "ndcg10"
+      ],
+      [
+        "blend_full",
+        "blend_without_body",
+        "ndcg10"
+      ],
+      [
+        "l2_full",
+        "l2_without_position",
+        "ndcg10"
+      ],
+      [
+        "blend_full",
+        "blend_without_position",
+        "ndcg10"
+      ]
+    ],
+    "artifacts": {
+      "assessment-validation/known-outputs.jsonl": "6ef544714340e82e24d93dad828cf04d5984d0843d8f617fb82c4c468f917138",
+      "assessment-validation/known.json": "6ebcf7ad7e602b656991f430760585432c16647a719111c07eaf9de6d6385df9",
+      "assessment-validation/metrics.json": "91262006cbbfd1a5930e78cb23dd6807a1d284632ab9713caaf4829968b83433",
+      "assessment-validation/orders.jsonl.gz": "31207e7cd48674b186f61b73b3fabd72fa384689eae383a323664ebf77b8a09d",
+      "blend.json": "c9461838cd8ba008d3d747e8c84c0fbb71308e978e2f220a819e589a4f708cce",
+      "bundle/config.json": "d0f771f762a5c162e6b7ef8f15464f66f90ce288e901071108d9420282362744",
+      "bundle/en.dense": "a320208e1436bb0c1d65b71e428551019751ca48de37eaa0c509760003376575",
+      "bundle/en.rank": "b442b0905901f6977f1c742b1032340320b7a81f6de428d0e4dbdb761dfff62a",
+      "bundle/fr.dense": "84574c9523a01ce9e70fdd29faef2fe4881e8136b413ffa6c9346e38c04b1835",
+      "bundle/fr.rank": "da952f4938f430fc49c9619972d91d5b6a5a66d2a998f4c6fb19dd7a8aa2252d",
+      "bundle/l2-full.json": "d2d160dcc45d09c45599cde0beb33f2a97759fe581d3dc4cd45f88fdaa6f01a8",
+      "bundle/l2-score_only.json": "633ce32a91bdcbebf299b7c77dcd6a3f52a7599525d82953b1b486b26c9ab200",
+      "bundle/l2-without_body.json": "ee39042fe617efbfbb58ce0817bc3ffe018431245ba64b504f0026b56e2c0932",
+      "bundle/l2-without_coverage.json": "0a742aa8108af2f5f2b63382f0108042261fcad23bf48dd9cc113a97ef1db691",
+      "bundle/l2-without_l1.json": "06e2f4cb6062a1df7d68c6b2e4ce9ad682531414131b953aff855509314dd341",
+      "bundle/l2-without_position.json": "513503b73ad8c59e5cc95e6a9cf3c2f3da43595060dc5791669f5c1a0a39cdc8",
+      "bundle/l2-without_title.json": "797d2656f07dbcfa3013126e4b370841d13cb76fcaffa00971900ac495f87185",
+      "bundle/quorum.json": "f9a9e4f3329a535cc8c51847bac658f3d32ab8b7d18c5a5cd7ae55597287f2ff",
+      "dense.json": "eefde56fd67db6b922bc963d97bdc71b151bd54a33a18bb17271903e559400f6",
+      "environment.json": "bea1c378be45dbd4d7364f64b75d983af28a37f5f37336dbd4f7335d0677f251",
+      "gate-validation.json": "a6762a5b1f969fc0bfece9437c53dd003332353ac7173cf08b87c57d1181ce22",
+      "hybrid.json": "19f3303460318b74ec85ce391c3fc540138470f831649f9794c98c04c5d67148",
+      "l2-report.json": "103446c6ceb59cf787413575fca20dbf87222aabebbf28a273380ebc05fd5dcb",
+      "l2-training-pools.jsonl": "e569f59557072c38bc617507bc68ce14ad602a7ca6470faf8233d39195145294",
+      "lexical.json": "9f2caf675166b02d67386b2d05250494fba937b5ac4c1d0443b116896d6a903c",
+      "quorum-report.json": "2bea95c202d51fdbc6cc4239e449bb633fe4455cd24ee897da137cd2e5ead18b",
+      "snapshots.json": "18a84eb3cab652e506356dde0fabc1e8338dacf3f209211614f20c12f035a51f"
+    },
+    "binary": "4225cc11dd270e2bd0a091639c435ac19d8e18f815b82525123d0562a080a204",
+    "blend": 0.2,
+    "budget": 100,
+    "draws": 10000,
+    "fusion": "alternating from lexical, RRF k=60, unique and raw",
+    "gate_controls": {
+      "and": 1.0,
+      "by_length": [
+        0.3,
+        0.2,
+        0.2
+      ],
+      "half": 0.5,
+      "or": 0.0,
+      "three_quarters": 0.75
+    },
+    "gate_points": {
+      "gate_budget": {
+        "admitted": 1151.7613661277062,
+        "quorum_margin": -0.159,
+        "recall": 0.8622922240057074
+      },
+      "gate_recall": {
+        "admitted": 576.6981912852837,
+        "quorum_margin": -0.1,
+        "recall": 0.7697912017643451
+      }
+    },
+    "inputs": {
+      "edges.jsonl": "82d9012eee3440420bd394ccc482f20be7b4b3987b753eb4f559d1a0640893e2",
+      "en/docs.jsonl": "3a65a4f947b0d69867b4a44239cb3891394b97525bd30feff82038b49ae7f798",
+      "en/ids.jsonl": "c9898f2b481d8691453cd3c56bc3956a3b30a850aa6d335531e9b312c0daa375",
+      "en/test.jsonl": "bf0f653d1092d232f7892e2830004f2107a5a4718b1732c5b28fc4655eaefa2d",
+      "en/train.jsonl": "38c975d2b1017651bd568b0b7b16f37a5ae2ce0f69841448b7a879475b5adcc5",
+      "en/validation.jsonl": "516ecd228403d8e4e1d215c5e9e3eb54d6cc16139a6b567c4f36633407dad4f7",
+      "fr/docs.jsonl": "9cfbe99062a6b7db6870218eeb657cc2d7d43628f4720b226d42a3fa1bf6b8bd",
+      "fr/ids.jsonl": "477024c3d0047eb671c93e99a5e602bf6e721982cdddd7fe29b914a4580734c0",
+      "fr/test.jsonl": "b24cbf4e8061e4aa54df322ac39b0f46986fdc6ce247339a8464b0df37180679",
+      "fr/train.jsonl": "3a083d7f38d08feb8c21cf68b0a9a5918cee70736aa743e47851b8a0264c6d27",
+      "fr/validation.jsonl": "a8c9d276970032360a8b8428263f286d7b1f655c80defbef72868faeba5f6b7a"
+    },
+    "known_item_cap_per_language_and_family": 100,
+    "lexical": {
+      "body": {
+        "title_weight": 0.0
+      },
+      "body_tuned": {
+        "title_weight": 0.0
+      },
+      "count": {
+        "order": "matched_terms"
+      },
+      "fields": {
+        "title_weight": 0.5
+      },
+      "lexical": {
+        "phrase_weight": 4.0,
+        "title_weight": 0.5,
+        "window_weight": 4.0
+      },
+      "phrase": {
+        "phrase_weight": 1.0,
+        "title_weight": 0.5,
+        "window_weight": 0.0
+      },
+      "phrase_matched": {
+        "phrase_weight": 4.0,
+        "title_weight": 0.5,
+        "window_weight": 0.0
+      },
+      "title": {
+        "body_weight": 0.0,
+        "title_weight": 1.0
+      },
+      "window": {
+        "phrase_weight": 0.0,
+        "title_weight": 0.5,
+        "window_weight": 1.0
+      },
+      "window_matched": {
+        "phrase_weight": 0.0,
+        "title_weight": 0.5,
+        "window_weight": 4.0
+      }
+    },
+    "methods": [
+      "body",
+      "body_tuned",
+      "count",
+      "fields",
+      "lexical",
+      "phrase",
+      "title",
+      "window",
+      "phrase_matched",
+      "window_matched",
+      "and",
+      "by_length",
+      "half",
+      "three_quarters",
+      "gate_budget",
+      "gate_recall",
+      "gate_exact",
+      "l2_full",
+      "blend_full",
+      "l2_score_only",
+      "blend_score_only",
+      "l2_without_l1",
+      "blend_without_l1",
+      "l2_without_coverage",
+      "blend_without_coverage",
+      "l2_without_title",
+      "blend_without_title",
+      "l2_without_body",
+      "blend_without_body",
+      "l2_without_position",
+      "blend_without_position",
+      "dense",
+      "dense_l2",
+      "dense_blend",
+      "union_raw",
+      "union_raw_l2",
+      "union_raw_blend",
+      "union",
+      "union_l2",
+      "union_blend",
+      "gate_budget_blend",
+      "gate_union",
+      "gate_union_blend"
+    ],
+    "models": [
+      "full",
+      "score_only",
+      "without_l1",
+      "without_coverage",
+      "without_title",
+      "without_body",
+      "without_position"
+    ],
+    "primary": [
+      [
+        "fields",
+        "body_tuned",
+        "ndcg10"
+      ],
+      [
+        "lexical",
+        "fields",
+        "ndcg10"
+      ],
+      [
+        "gate_budget",
+        "half",
+        "admission_recall"
+      ],
+      [
+        "gate_recall",
+        "half",
+        "admitted"
+      ],
+      [
+        "gate_exact",
+        "half",
+        "admission_recall"
+      ],
+      [
+        "l2_full",
+        "lexical",
+        "ndcg10"
+      ],
+      [
+        "blend_full",
+        "lexical",
+        "ndcg10"
+      ],
+      [
+        "dense",
+        "lexical",
+        "recall100"
+      ],
+      [
+        "union",
+        "lexical",
+        "recall100"
+      ],
+      [
+        "union_blend",
+        "blend_full",
+        "ndcg10"
+      ]
+    ],
+    "seed": 4001,
+    "source": {
+      "Cargo.lock": "d376cbce85fd04b78300a56e9240496dd9ee8099dbc461a023c055ecead8b3b5",
+      "crates/engine/src/bin/rank.rs": "f21de6309ee2eaf5edd48a949c41edd407bd715d608d8641e02fb03553014360",
+      "crates/engine/src/ranking/dense.rs": "fa00141da8f7f9db57fda07e0473a3b1f8330ca1dee372005b5e9f3431223642",
+      "crates/engine/src/ranking/fusion.rs": "cc1ee410a8bc99baf1d37df8cb7e0d393b948dced966f473276f906889171ce5",
+      "crates/engine/src/ranking/mod.rs": "489d0a9f543ef589eeb741162f45e99ecbca929051d136f8b6f2a094a41b8a05",
+      "crates/engine/src/ranking/pipeline.rs": "434871021a2f9a9ba9c3d4d8b218a48d31f2e505c4142e22b340caea27e42122",
+      "crates/engine/src/ranking/quorum.rs": "35909dbcf5d7fa220a68e27cdd3f690a93ed9fe76c1e41f304f085b79655ad94",
+      "crates/engine/src/ranking/rerank.rs": "888182a3ecd2598f780f1419f3debce16de0d1811856218be0a5f6dcd24c2b49",
+      "crates/engine/src/ranking/storage.rs": "498b6a26b52452615404366465017fcaff4390cab78d2630bed79af482a59c88",
+      "crates/engine/src/ranking/trees.rs": "b486152e85a983fd07135d276d2270484e6f6bd4732765575c68ba09e737e756",
+      "crates/engine/src/tokenizer.rs": "e443d6449c5daf7d1503ebef789edcbff547bad06c0088b2694a437564c2385d",
+      "scripts/ranking/audit.py": "91c346225dcb952aa80c8a8dd5f033fc1ea71e2a1869042dae9890e54680fe84",
+      "scripts/ranking/blend.py": "6383aa84f9f7e00052f07361a70b98e9a41b53009fdef33bef3313c3f3afb14a",
+      "scripts/ranking/common.py": "719cfcd458d1675aa2ccd8207910aeb4b72c72f237bd4b9cdac672c78ddd6856",
+      "scripts/ranking/configure.py": "db08ad1453282ee970489eff2251c972552b41b59454c62de8fa9f5edf8ce03a",
+      "scripts/ranking/dense.py": "155f1181a0dc79e9ccebffb1e4cdc50cdc0a089ac6fd7bc711114e1726ab4a3f",
+      "scripts/ranking/estimates.py": "1530cc975e4b1eaf8dc14acb6b255c0841cfe6ecdf32710a2476037f66dd2849",
+      "scripts/ranking/evaluate.py": "4ea0a091ff16ac6920494042f3d7830d9ac334dd790c4918d070dbceb12252d8",
+      "scripts/ranking/expected-inputs.json": "d9252968b3f2ad2f0c83dca97715e9ad086d95af0f19d32d16987a2935c696ce",
+      "scripts/ranking/hybrid.py": "c6584d3d113dd1b7de6e0647f62a0d42a608966d615bd82c1dd59d2f5b423077",
+      "scripts/ranking/known.py": "9f5c06e00c46bd8617fae8fe8032593050e8121a9c0f87596b68209724d5b944",
+      "scripts/ranking/lexical.py": "9bb9a41cf362494a9055318cf0d48285225b7211bb1c23200722806c15341015",
+      "scripts/ranking/parity.py": "193818db9e9eec2219586b877d1c685b2e452d440bd165ce1c4e9aafc185fcfa",
+      "scripts/ranking/prepare.py": "4d344d3bc44e15ae588b4afde1b55f9c711ccc38463694e0ca2f798367d4a186",
+      "scripts/ranking/quorum.py": "f1d786ad86aab1df1845060230422fb2429076eb0413eb2440acff3e73a50c81",
+      "scripts/ranking/reproduce.py": "64d9a417ab2cd01376e6825fd892c8c06f4bd8ae4a12f1b84087e3bf945a7616",
+      "scripts/ranking/requirements.txt": "0f25c85d533e9bb8746a23326fdf4c62ebdc74defad5e71792cbbdd6e114291e",
+      "scripts/ranking/rerank.py": "48be4a6162ea2789da149e32e75f71e5e5bb708c482a57a750bcad2beeef71fb",
+      "scripts/ranking/runs.py": "9b8abe1af8bb6c22bfb2257cb45337ce2660770140c36672051eb375de94e926",
+      "scripts/ranking/test_protocol.py": "fd5118e185e81c264e53ba03e57f3fb926f96345d3442665208c526aced0a017",
+      "scripts/ranking/trees.py": "137110009e8a48639abb986c95a5112280e784401ee90d356219991e36f614d5"
+    },
+    "unit": "MIRACL train passage, internal grouped test, closed judged-passage collection",
+    "web_ui": "282482e3bcaed007d5e681d107e11d4affc748fe5267e456249d240b1f8d11b0"
+  },
+  "revision": "4a3efa72137dd83d15eba48439115bd106498f53"
+}

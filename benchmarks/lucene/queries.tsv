@@ -1,0 +1,13 @@
+# name<TAB>limit (0=all)<TAB>postfix expression
+rare_load	0	title:anarchism
+common_load	0	content:the
+medium_load	0	content:science
+and_balanced	0	content:science content:art &
+and_skewed	0	content:the content:anarchism &
+or_balanced	0	content:science content:art |
+or_broad	0	content:the content:of |
+three_way	0	content:computer content:science & content:history &
+shared_branches	0	content:science content:art & content:science content:music & |
+cross_field	0	title:history content:history |
+limited_and	100	content:science content:art &
+limited_union	100	content:science content:art |

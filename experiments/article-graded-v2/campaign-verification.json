@@ -1,0 +1,95 @@
+{
+  "complete": true,
+  "expected": {
+    "queries": 5000,
+    "splits": {
+      "train": 5000
+    },
+    "primary": 100000,
+    "audit": 10000
+  },
+  "verified": {
+    "queries": 5000,
+    "historical_queries_checked": 5000,
+    "provenance": 100000,
+    "primary_inputs": 100000,
+    "audit_inputs": 10000,
+    "primary_labels": 100000,
+    "audit_labels": 10000,
+    "per_batch_receipts": 1720,
+    "group_receipts": 0
+  },
+  "runner_state": "complete",
+  "problems": [],
+  "incomplete": [],
+  "usage": {
+    "accepted_invocations": {
+      "unique_worker_calls": 1720,
+      "judgments_returned_by_calls": 110000,
+      "tokens": {
+        "input_tokens": 54898254,
+        "cached_input_tokens": 18326863,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 2717008,
+        "reasoning_output_tokens": 1770
+      }
+    },
+    "all_verified_successful_invocations": {
+      "unique_worker_calls": 1720,
+      "judgments_returned_by_calls": 110000,
+      "tokens": {
+        "input_tokens": 54898254,
+        "cached_input_tokens": 18326863,
+        "cache_write_input_tokens": 0,
+        "output_tokens": 2717008,
+        "reasoning_output_tokens": 1770
+      }
+    },
+    "successful_group_calls_without_accepted_subbatch": 0,
+    "note": "Usage is counted once per worker call, not per grouped subbatch. Successful group calls may include unused rows; failed attempts and retries without receipts are not counted."
+  },
+  "primary_grade_histogram_on_verified_labels": {
+    "0": 30323,
+    "1": 31191,
+    "2": 20453,
+    "3": 4011,
+    "4": 12678,
+    "U": 1344,
+    "missing": 0
+  },
+  "audit_grade_histogram_on_verified_labels": {
+    "0": 3396,
+    "1": 3169,
+    "2": 1945,
+    "3": 354,
+    "4": 988,
+    "U": 148,
+    "missing": 0
+  },
+  "note": "Partial annotation counts are not a quality evaluation.",
+  "diversity": {
+    "query_count": 5000,
+    "language": {
+      "en": 2611,
+      "fr": 2389
+    },
+    "kind": {
+      "topical": 515,
+      "alias": 3480,
+      "title": 1005
+    },
+    "length_bin": {
+      "3-5": 1934,
+      "1-2": 2568,
+      "6-9": 498
+    },
+    "postings_quartile": {
+      "4": 1605,
+      "1": 753,
+      "3": 1583,
+      "2": 1059
+    },
+    "cross_campaign_query_uid_normalized_term_group_overlap": 0,
+    "archived_holdout_group_family_overlap": 0
+  }
+}

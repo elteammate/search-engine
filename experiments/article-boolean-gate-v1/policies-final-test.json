@@ -1,0 +1,6 @@
+{
+  "fixed":{"quorum":"fixed"},
+  "adaptive":{"quorum":"adaptive"},
+  "hybrid32":{"quorum":"boolean_native_hybrid","gate_clauses":32},
+  "bounded8":{"quorum":"boolean_native","gate_clauses":8}
+}

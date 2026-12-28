@@ -1,0 +1,137 @@
+{
+  "documents": 10031579,
+  "panels": {
+    "body": {
+      "all": {
+        "faster": 22,
+        "groups": 16,
+        "n": 24,
+        "paired": {
+          "p50_ms": {
+            "after": 61.508323000000004,
+            "before": 61.933377,
+            "delta": -0.4250539999999958,
+            "paired_ci95": [
+              -1.618140000000011,
+              -0.11672200000000288
+            ]
+          },
+          "p95_ms": {
+            "after": 169.923021,
+            "before": 171.78235,
+            "delta": -1.8593290000000025,
+            "paired_ci95": [
+              -2.4139220000000137,
+              2.2397724999999866
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 5,
+          "blocks_skipped": 0,
+          "forward_checked": 1304,
+          "forward_reads": 1304,
+          "hits": 1200,
+          "indexed": {
+            "available": 0,
+            "bytes": 0,
+            "bytes_read": 0,
+            "decoded": 0,
+            "postings": 0,
+            "read": 0,
+            "read_runs": 0,
+            "rows_bypassed": 0
+          },
+          "indexed_queries": 0,
+          "payload_bytes": 89549403,
+          "payload_read": 89549403,
+          "payload_skipped": 0,
+          "postings": 17257924,
+          "postings_decoded": 17257924,
+          "postings_skipped": 0,
+          "pruned": 0,
+          "scored": 2500308,
+          "skipping_queries": 0
+        }
+      },
+      "pre_l2": "1d624222c9a04cce6c97c62b8eb399cff65adf9e7b90f8580f802900aa789b90",
+      "reranked_and_counts": "877504631ecd1788e7a0a1d180d2713f1b36cebfdce923b235ae91d7929850bf"
+    },
+    "title": {
+      "all": {
+        "faster": 22,
+        "groups": 16,
+        "n": 24,
+        "paired": {
+          "p50_ms": {
+            "after": 13.7654635,
+            "before": 14.601377500000002,
+            "delta": -0.8359140000000025,
+            "paired_ci95": [
+              -1.5009014999999977,
+              -0.2554204999999996
+            ]
+          },
+          "p95_ms": {
+            "after": 92.500573,
+            "before": 91.679988,
+            "delta": 0.8205850000000083,
+            "paired_ci95": [
+              -1.2329069999999973,
+              0.8205850000000083
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 0,
+          "forward_checked": 1078,
+          "forward_reads": 0,
+          "hits": 1069,
+          "indexed": {
+            "available": 0,
+            "bytes": 0,
+            "bytes_read": 0,
+            "decoded": 0,
+            "postings": 0,
+            "read": 0,
+            "read_runs": 0,
+            "rows_bypassed": 0
+          },
+          "indexed_queries": 0,
+          "payload_bytes": 89549403,
+          "payload_read": 89549403,
+          "payload_skipped": 0,
+          "postings": 17257924,
+          "postings_decoded": 17257924,
+          "postings_skipped": 0,
+          "pruned": 0,
+          "scored": 26831,
+          "skipping_queries": 0
+        }
+      },
+      "pre_l2": "e95e0dad95d7e86ef918fe53c8c35ff90c4f02e6e61cac9a4566010e231bb38e",
+      "reranked_and_counts": "bec0a6a5e57bc5744b27a1b4e0d0ed124c113e9d84af182307bdea0a0af19dd1"
+    }
+  },
+  "plan": {
+    "candidate": "7844e41613ae85760fc15d2457fbf0c223213e99a5d47df29eb240106f4bb3cc",
+    "cli_proof": "full-proof6",
+    "cli_requests": "a69fd2b57a7a47f7d815821fb1fcd583bf6ec7024e9b20ba97208cffa2821a1c",
+    "directory": "e630cac1810a0fd7cf415f01709cb6e54fa776e292a348c38d1d88f98c3a2d26",
+    "manifest": "24576a94e61f620303dffa7512fed7f31c6928ad2049f0612640674b9e59d4f7",
+    "mode": "loopback",
+    "open_seconds": [
+      1.568104317993857,
+      2.7345631630159914
+    ],
+    "panels": [
+      "title",
+      "body"
+    ],
+    "reference": "f369ceda6974016a692c177ef9e4b30053cd442a151364ee50b44a5d4460ce40",
+    "repeats": 8,
+    "requests": "52509f41d23c9a57875d585ff21c13d726614c2e863f4af113c43dc13b949670",
+    "tuning": null
+  }
+}

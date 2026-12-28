@@ -1,0 +1,49 @@
+{
+  "selection": [
+    "q01118",
+    "q01444",
+    "q01351",
+    "q01703",
+    "q00004",
+    "q01133",
+    "q03842",
+    "q02694",
+    "q01658",
+    "q00055",
+    "q01697",
+    "q00083",
+    "q02852",
+    "q00252",
+    "q04490",
+    "q00095",
+    "q04358",
+    "q04795",
+    "q03517",
+    "q03061",
+    "q03580",
+    "q00987",
+    "q04741",
+    "q03670"
+  ],
+  "seed": 4123,
+  "strata": {
+    "('fr', '10+')": 13,
+    "('en', '1-2')": 83,
+    "('fr', '1-2')": 86,
+    "('fr', '3-5')": 106,
+    "('en', '6-9')": 43,
+    "('en', '10+')": 13,
+    "('fr', '6-9')": 52,
+    "('en', '3-5')": 104
+  },
+  "policies": [
+    "fixed",
+    "adaptive",
+    "boolean8",
+    "boolean32",
+    "boolean_exact",
+    "bool_strict32"
+  ],
+  "repeats": 2,
+  "note": "Selection by language and query length, round robin kinds, no score/grade used. All defaults fixed before test read."
+}

@@ -1,0 +1,173 @@
+{
+  "model": "count-d4-i64",
+  "model_label_selection": "Across 13 compact full, monotone, count-only and monotone-count fits: minimize judged validation admission subject to >=98% grade2+ recall and >=99% grade4 recall; count d4 64 retained 86.428%.",
+  "installed_threshold": 0.0375,
+  "max_clauses": 32,
+  "policy": "boolean_native_hybrid",
+  "calibrated_judged_validation_cutoff": 0.042534728323656554,
+  "real_index_selection": "Frozen 48-query validation replay across the count threshold grid. Subject to known-useful recall@50 and known source-positive recall@50 >= adaptive, no empty queries. Among eligible native cap32 thresholds choose lowest actual OR admission; .0375 wins. Latency secondary; pFound bounds overlap and are not used to claim improvement. The explicit choice to use count-only for inexpensive exact formulas is also based only on validation.",
+  "validation_selection": {
+    "ms": {
+      "mean": 130.41469337499998,
+      "median": 74.5212895,
+      "p95": 376.48932099999996
+    },
+    "paired_ms_ratio": {
+      "mean": 1.1672927133512778,
+      "median": 1.0669452448985082,
+      "p95": 1.58756852053648
+    },
+    "scored": {
+      "mean": 2008051.2708333333,
+      "median": 567130.0,
+      "p95": 7298185
+    },
+    "total_scored_ratio": 0.5113373688894572,
+    "lexical_top50_recall": 0.9091666666666667,
+    "fixed_final_top10_recall": 0.9645833333333333,
+    "unchanged_top10_queries": 35,
+    "known_useful_recall_at50": 0.9867986798679867,
+    "source_positive_recall_at50": 1.0,
+    "empty_queries": 0,
+    "numeric_slot_coverage": 0.7729166666666667,
+    "slots": 480,
+    "comparisons": {
+      "fixed": {
+        "matched_complete_queries": 4,
+        "matched_pfound": {
+          "base": 0.8324178553618256,
+          "policy": 0.8324178553618256
+        },
+        "pfound_delta_bounds": [
+          -0.012626643794479801,
+          0.010981670496375669
+        ]
+      },
+      "adaptive": {
+        "matched_complete_queries": 4,
+        "matched_pfound": {
+          "base": 0.8228374465996544,
+          "policy": 0.8324178553618256
+        },
+        "pfound_delta_bounds": [
+          -0.013843568310894947,
+          0.02222051021746503
+        ]
+      }
+    },
+    "boolean": {
+      "union_rows": 188498762,
+      "admitted_rows": 96386461,
+      "admitted_fraction": 0.5113373688894572,
+      "exact_formulas": 48,
+      "clauses": {
+        "mean": 4.583333333333333,
+        "median": 4.0,
+        "p95": 9
+      },
+      "unresolved": {
+        "mean": 0,
+        "median": 0.0,
+        "p95": 0
+      },
+      "compile_ms": {
+        "mean": 0.031084625,
+        "median": 0.0283715,
+        "p95": 0.055432
+      },
+      "certified_rows": 96386461,
+      "exact_refined_rows": 0,
+      "weighted_boolean_atoms": {
+        "mean": 0,
+        "median": 0.0,
+        "p95": 0
+      },
+      "weighted_scalar_atoms": {
+        "mean": 0,
+        "median": 0.0,
+        "p95": 0
+      },
+      "weighted_subclauses": {
+        "mean": 0,
+        "median": 0.0,
+        "p95": 0
+      }
+    }
+  },
+  "validation_adaptive": {
+    "ms": {
+      "mean": 115.09493610416666,
+      "median": 63.985772999999995,
+      "p95": 332.202064
+    },
+    "paired_ms_ratio": {
+      "mean": 0.9601138290756658,
+      "median": 0.9265173947518424,
+      "p95": 1.1529468680739938
+    },
+    "scored": {
+      "mean": 671761,
+      "median": 306597.0,
+      "p95": 1740635
+    },
+    "total_scored_ratio": 0.17105962743670433,
+    "lexical_top50_recall": 0.9545833333333333,
+    "fixed_final_top10_recall": 0.9645833333333333,
+    "unchanged_top10_queries": 40,
+    "known_useful_recall_at50": 0.9801980198019802,
+    "source_positive_recall_at50": 1.0,
+    "empty_queries": 0,
+    "numeric_slot_coverage": 0.7729166666666667,
+    "slots": 480,
+    "comparisons": {
+      "fixed": {
+        "matched_complete_queries": 5,
+        "matched_pfound": {
+          "base": 0.8295982385228101,
+          "policy": 0.8219339115130733
+        },
+        "pfound_delta_bounds": [
+          -0.01235234955036482,
+          0.0036102247546540684
+        ]
+      },
+      "adaptive": {
+        "matched_complete_queries": 5,
+        "matched_pfound": {
+          "base": 0.8219339115130733,
+          "policy": 0.8219339115130733
+        },
+        "pfound_delta_bounds": [
+          0.0,
+          0.0
+        ]
+      }
+    }
+  },
+  "test_exclude_previous_24": [
+    "q01118",
+    "q01444",
+    "q01351",
+    "q01703",
+    "q00004",
+    "q01133",
+    "q03842",
+    "q02694",
+    "q01658",
+    "q00055",
+    "q01697",
+    "q00083",
+    "q02852",
+    "q00252",
+    "q04490",
+    "q00095",
+    "q04358",
+    "q04795",
+    "q03517",
+    "q03061",
+    "q03580",
+    "q00987",
+    "q04741",
+    "q03670"
+  ]
+}

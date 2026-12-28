@@ -1,0 +1,62 @@
+[
+  {
+    "split": "train",
+    "mode": "pool",
+    "queries": 15189,
+    "candidates": 749294,
+    "binary_sha256": [
+      "a44d3ce6ed5d06089558a041dc356b4a0bea0b7dd64b57a0d57b0408bd2e83f5",
+      "387773cbfd5acbd9b867e8a965288fc4c3a29a7d168a3e55eb2f50a74f9d591c"
+    ],
+    "panel_sha256": "91beecf43925bb0b51a8da46e394c624620e30202c9c00c5861bf95bb849aad3",
+    "results_sha256": "09ac70cc74020995bf198f010b9686bb4561216759e7634de61fc139fc678702"
+  },
+  {
+    "split": "validation",
+    "mode": "pool",
+    "queries": 3222,
+    "candidates": 158551,
+    "binary_sha256": [
+      "a44d3ce6ed5d06089558a041dc356b4a0bea0b7dd64b57a0d57b0408bd2e83f5",
+      "387773cbfd5acbd9b867e8a965288fc4c3a29a7d168a3e55eb2f50a74f9d591c"
+    ],
+    "panel_sha256": "788275fbad53405fdb7b430ebe7a28b312d8293815c14facaa3a021282166bfb",
+    "results_sha256": "632e74ff9bbab4aa30072d89cd489deb2964a05230800348ffa2baebea805e24"
+  },
+  {
+    "split": "validation",
+    "mode": "bm25",
+    "queries": 3222,
+    "candidates": 158551,
+    "binary_sha256": [
+      "a44d3ce6ed5d06089558a041dc356b4a0bea0b7dd64b57a0d57b0408bd2e83f5",
+      "387773cbfd5acbd9b867e8a965288fc4c3a29a7d168a3e55eb2f50a74f9d591c"
+    ],
+    "panel_sha256": "788275fbad53405fdb7b430ebe7a28b312d8293815c14facaa3a021282166bfb",
+    "results_sha256": "25828835483b9a8835aa1bf37c13b3015a532f12e33df35911cdcbbdd02ad399"
+  },
+  {
+    "split": "validation",
+    "mode": "fields",
+    "queries": 3222,
+    "candidates": 158551,
+    "binary_sha256": [
+      "a44d3ce6ed5d06089558a041dc356b4a0bea0b7dd64b57a0d57b0408bd2e83f5",
+      "387773cbfd5acbd9b867e8a965288fc4c3a29a7d168a3e55eb2f50a74f9d591c"
+    ],
+    "panel_sha256": "788275fbad53405fdb7b430ebe7a28b312d8293815c14facaa3a021282166bfb",
+    "results_sha256": "82365317f96861d7a9f35565e5ea033aeb3767c705bbf0bec63bdd316c112a77"
+  },
+  {
+    "split": "validation",
+    "mode": "half",
+    "queries": 3222,
+    "candidates": 158403,
+    "binary_sha256": [
+      "a44d3ce6ed5d06089558a041dc356b4a0bea0b7dd64b57a0d57b0408bd2e83f5",
+      "387773cbfd5acbd9b867e8a965288fc4c3a29a7d168a3e55eb2f50a74f9d591c"
+    ],
+    "panel_sha256": "788275fbad53405fdb7b430ebe7a28b312d8293815c14facaa3a021282166bfb",
+    "results_sha256": "8083a97bcb8b02c21793265485554b3842bf326244b14d80dea33f51feb9c1b8"
+  }
+]

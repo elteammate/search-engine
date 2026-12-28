@@ -1,0 +1,196 @@
+//! Directed DocId difference. Positive batches drive monotonic negative probes.
+use crate::{
+    core::DocId,
+    index::{block::AdvanceDoc, cursor::Cursor},
+};
+use std::{
+    io,
+    pin::Pin,
+    task::{Context, Poll, ready},
+};
+const CAPACITY: usize = 256;
+
+pub struct AndNot<L: Cursor<D = DocId>, R: Cursor<D = DocId>> {
+    lhs: L,
+    rhs: R,
+    candidates: Vec<Option<DocId>>,
+    targets: Vec<DocId>,
+    probes: Vec<Option<AdvanceDoc<DocId>>>,
+    matches: Vec<DocId>,
+    head: usize,
+    probed: usize,
+    reading: bool,
+    floor: DocId,
+    seeking: Option<DocId>,
+    negative_ended: bool,
+    ended: bool,
+    failure: Option<(io::ErrorKind, String)>,
+}
+
+impl<L: Cursor<D = DocId> + Unpin, R: Cursor<D = DocId> + Unpin> AndNot<L, R> {
+    pub fn new(lhs: L, rhs: R) -> Self {
+        Self {
+            lhs,
+            rhs,
+            candidates: vec![None; CAPACITY],
+            targets: Vec::with_capacity(CAPACITY),
+            probes: (0..CAPACITY).map(|_| None).collect(),
+            matches: Vec::with_capacity(CAPACITY),
+            head: 0,
+            probed: 0,
+            reading: false,
+            floor: DocId::MIN,
+            seeking: None,
+            negative_ended: false,
+            ended: false,
+            failure: None,
+        }
+    }
+
+    fn fill(&mut self, cx: &mut Context<'_>, demand: usize) -> Poll<io::Result<()>> {
+        if let Some((kind, message)) = &self.failure {
+            return Poll::Ready(Err(io::Error::new(*kind, message.clone())));
+        }
+
+        let result = self.fill_inner(cx, demand);
+        if let Poll::Ready(Err(error)) = &result {
+            self.failure = Some((error.kind(), error.to_string()));
+        }
+        result
+    }
+
+    fn fill_inner(&mut self, cx: &mut Context<'_>, demand: usize) -> Poll<io::Result<()>> {
+        if self.head < self.matches.len() || self.ended {
+            return Poll::Ready(Ok(()));
+        }
+        self.matches.clear();
+        self.head = 0;
+
+        // Even resident, almost-identical lists must give the runtime a chance
+        // to observe cancellation. Never report a zero batch for a mere yield.
+        for _ in 0..16 {
+            if self.targets.is_empty() {
+                if !self.reading && (self.floor > DocId::MIN || self.seeking.is_some()) {
+                    let target = *self.seeking.get_or_insert(self.floor);
+                    let result = ready!(Pin::new(&mut self.lhs).poll_advance(cx, target))?;
+                    self.seeking = None;
+
+                    if matches!(result, AdvanceDoc::End) {
+                        self.ended = true;
+                        return Poll::Ready(Ok(()));
+                    }
+                }
+                self.reading = true;
+                let out = &mut self.candidates[..demand.clamp(1, CAPACITY)];
+                let n = ready!(Pin::new(&mut self.lhs).poll_next_n(cx, out))?;
+                self.reading = n < out.len();
+
+                if n == 0 {
+                    self.ended = true;
+                    return Poll::Ready(Ok(()));
+                }
+                self.targets
+                    .extend(self.candidates[..n].iter_mut().map(|v| v.take().unwrap()));
+                self.probed = 0;
+            }
+
+            if !self.negative_ended {
+                while self.probed < self.targets.len() {
+                    let n = ready!(Pin::new(&mut self.rhs).poll_advance_batch(
+                        cx,
+                        &self.targets[self.probed..],
+                        &mut self.probes[self.probed..self.targets.len()]
+                    ))?;
+                    assert!(n > 0, "nonempty advance batch must make progress");
+                    self.probed += n;
+                }
+            }
+
+            for (i, candidate) in self.targets.drain(..).enumerate() {
+                if self.negative_ended {
+                    self.matches.push(candidate);
+
+                    // A completed batch can include End for all remaining targets.
+                    self.probes[i] = None;
+                    continue;
+                }
+
+                match self.probes[i].take().unwrap() {
+                    AdvanceDoc::Found(id) => assert_eq!(id, candidate),
+                    AdvanceDoc::NotFound(_) => self.matches.push(candidate),
+                    AdvanceDoc::End => {
+                        self.negative_ended = true;
+                        self.matches.push(candidate);
+                    }
+                }
+            }
+
+            if !self.matches.is_empty() {
+                return Poll::Ready(Ok(()));
+            }
+        }
+        cx.waker().wake_by_ref();
+        Poll::Pending
+    }
+}
+
+impl<L: Cursor<D = DocId> + Unpin, R: Cursor<D = DocId> + Unpin> Cursor for AndNot<L, R> {
+    type D = DocId;
+    fn poll_peek(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<DocId>>> {
+        let this = self.get_mut();
+        ready!(this.fill(cx, 1))?;
+        Poll::Ready(Ok(this.matches.get(this.head).copied()))
+    }
+
+    fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<DocId>>> {
+        let mut out = [None];
+        ready!(self.poll_next_n(cx, &mut out))?;
+        Poll::Ready(Ok(out[0]))
+    }
+
+    fn poll_next_n(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        out: &mut [Option<DocId>],
+    ) -> Poll<io::Result<usize>> {
+        if out.is_empty() {
+            return Poll::Ready(Ok(0));
+        }
+
+        let this = self.get_mut();
+        ready!(this.fill(cx, out.len()))?;
+        let n = out.len().min(this.matches.len() - this.head);
+
+        for (slot, id) in out.iter_mut().zip(&this.matches[this.head..this.head + n]) {
+            *slot = Some(*id);
+        }
+        this.head += n;
+        Poll::Ready(Ok(n))
+    }
+
+    fn poll_advance(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        target: DocId,
+    ) -> Poll<io::Result<AdvanceDoc<DocId>>> {
+        let this = self.get_mut();
+        this.floor = this.floor.max(target);
+
+        loop {
+            ready!(this.fill(cx, 1))?;
+            this.head += this.matches[this.head..].partition_point(|&id| id < target);
+
+            if let Some(&id) = this.matches.get(this.head) {
+                return Poll::Ready(Ok(if id == target {
+                    AdvanceDoc::Found(id)
+                } else {
+                    AdvanceDoc::NotFound(id)
+                }));
+            }
+
+            if this.ended {
+                return Poll::Ready(Ok(AdvanceDoc::End));
+            }
+        }
+    }
+}

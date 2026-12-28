@@ -1,0 +1,290 @@
+[
+  {
+    "en": {
+      "id": 9915,
+      "lead_hash": "a18fb29c8675b5b92f8fafe4c036a62a9b22c1cfe7223a07b9ff9fe1976dfca2",
+      "page": 20408,
+      "revision": 1378672573,
+      "text_sha1": "4bbk7h3yp0wsg0q972jsklzax2c7jlm",
+      "title": "Marie Curie"
+    },
+    "fr": {
+      "id": 8136469,
+      "lead_hash": "ff89ba7a00833b153d8c36483426c4ad553c343a83c3e014072467a65f8365dd",
+      "page": 4493780,
+      "revision": 239714602,
+      "text_sha1": "9yfxs84cts61uqusn9gayb33x2835wt",
+      "title": "Marie Curie"
+    }
+  },
+  {
+    "en": {
+      "id": 91,
+      "lead_hash": "758ed838c9c15fd84cc3738479dd2e1eb04867014fe381df2e0286fa482b7d69",
+      "page": 736,
+      "revision": 1376862306,
+      "text_sha1": "53a6t6x3n2492glvg80ply94aba5eae",
+      "title": "Albert Einstein"
+    },
+    "fr": {
+      "id": 7252975,
+      "lead_hash": "1c4ec570c4e19a4df82b86635e67a9a22ed25b708f1d13e968e39933920ff5ba",
+      "page": 7856,
+      "revision": 239714626,
+      "text_sha1": "924ezqbweh90fffqks24sfy6n4liigf",
+      "title": "Albert Einstein"
+    }
+  },
+  {
+    "en": {
+      "id": 11169,
+      "lead_hash": "a0774dfda0525a620498a2e366838439882172a5a608a081218637c2201d98f0",
+      "page": 22989,
+      "revision": 1378334973,
+      "text_sha1": "ea3iqmdnsptel12nxxs6jk5es2nlwec",
+      "title": "Paris"
+    },
+    "fr": {
+      "id": 7485632,
+      "lead_hash": "d145a4e066c62780bfb0f72115f2feb8356192616e5c39ca17c6a3c4511eae3e",
+      "page": 681159,
+      "revision": 239771294,
+      "text_sha1": "ae6u5mt5kdx7zas4hjuzr1cn8hidxuf",
+      "title": "Paris"
+    }
+  },
+  {
+    "en": {
+      "id": 56,
+      "lead_hash": "a2123ca3b71b00f4866445bcb91c9975b8fcd8089d86df923d128d5908012c92",
+      "page": 662,
+      "revision": 1371120273,
+      "text_sha1": "afmx68oqzmgslwkis60l3atdldlnyat",
+      "title": "Apollo 11"
+    },
+    "fr": {
+      "id": 7260287,
+      "lead_hash": "b6c380a41a1b1dd0d84df696d4ff266641a5c25cf2ac8f570822876629a59f19",
+      "page": 20860,
+      "revision": 239432547,
+      "text_sha1": "653mtf2wpwowewdrecqz20c0007jhq3",
+      "title": "Apollo 11"
+    }
+  },
+  {
+    "en": {
+      "id": 1315127,
+      "lead_hash": "59faa16ecf961aaade41c82e391569e58059756d750a9c7d04126a6d7e32541d",
+      "page": 8145410,
+      "revision": 1378984667,
+      "text_sha1": "p81cvsywfr1nea4unuhaw4tfi9xok0w",
+      "title": "Charles Darwin"
+    },
+    "fr": {
+      "id": 7707350,
+      "lead_hash": "9299fccde3bfe0dfda09055f905cf1a16b6285120b938efcc98f8ee136705d82",
+      "page": 1544866,
+      "revision": 239796297,
+      "text_sha1": "1htfzoqhd824og76alplzu5yx62lpsf",
+      "title": "Charles Darwin"
+    }
+  },
+  {
+    "en": {
+      "id": 2502222,
+      "lead_hash": "d7a876796ea1e3ab851187d673946f621f6f218b26d314e36994f86f4b4da3b6",
+      "page": 21492751,
+      "revision": 1378689052,
+      "text_sha1": "oa38n932ftweiapij857ls87905lxpf",
+      "title": "Nelson Mandela"
+    },
+    "fr": {
+      "id": 7257701,
+      "lead_hash": "040a440cacb591f54e45e7bf13d83d61ed7317ee96d91fa2ed23727d4b11127e",
+      "page": 15353,
+      "revision": 239865200,
+      "text_sha1": "barbvrvmxbtdtp01aj0cbsm4vs68hfi",
+      "title": "Nelson Mandela"
+    }
+  },
+  {
+    "en": {
+      "id": 16225,
+      "lead_hash": "a67359a796cc9ef12c60684a5d7b067801db5d63e54ba1341c108f63e458428f",
+      "page": 32897,
+      "revision": 1378865917,
+      "text_sha1": "ar8b6iv0a66xeu257kmf07e7xn5o2k4",
+      "title": "William Shakespeare"
+    },
+    "fr": {
+      "id": 7734938,
+      "lead_hash": "fdc3055cd69b4a273e6a231ba6933686f75f1f3b6c83c9126bc8c6b70deb3391",
+      "page": 1690786,
+      "revision": 239724666,
+      "text_sha1": "73hxxpkob5l8ke8vbo5w2zj04zse73h",
+      "title": "William Shakespeare"
+    }
+  },
+  {
+    "en": {
+      "id": 978550,
+      "lead_hash": "5b156926170f744822b19940e411209d5896c87451e63a21d534d807cc912d47",
+      "page": 5042916,
+      "revision": 1378964758,
+      "text_sha1": "eyn1xkmn9iyt3554tjtg5n43qo86un0",
+      "title": "Canada"
+    },
+    "fr": {
+      "id": 7823883,
+      "lead_hash": "b44ad1c72586b51385fa7e68b926f19eedab2da40da314c0899a5fbf624dae36",
+      "page": 2673416,
+      "revision": 239651822,
+      "text_sha1": "sbx9yo1akb2v7ifs3n403uw7eg7cmlu",
+      "title": "Canada"
+    }
+  },
+  {
+    "en": {
+      "id": 4250,
+      "lead_hash": "78148145603f8cc867086253d3e110e914fca921de5f89438ae06bff045668a5",
+      "page": 9232,
+      "revision": 1376706466,
+      "text_sha1": "nj306q5og2ttkwo3b2k80ke9mxz05ga",
+      "title": "Eiffel Tower"
+    },
+    "fr": {
+      "id": 7672699,
+      "lead_hash": "86aff0ba56961468e11848b89f804bde5c615a240eaceb0d2744afe2358fd0bc",
+      "page": 1359783,
+      "revision": 239220518,
+      "text_sha1": "mbd01l9dle42a20hraloqofg4n6k4pu",
+      "title": "Tour Eiffel"
+    }
+  },
+  {
+    "en": {
+      "id": 13201,
+      "lead_hash": "62cb55e941b818bdfdb63f42d54c3e17d17f6fb275eef3dd2bc7dda376ba9201",
+      "page": 26903,
+      "revision": 1377020987,
+      "text_sha1": "9dp15jgntslgs6yh2o2h6cq9olzntro",
+      "title": "Solar System"
+    },
+    "fr": {
+      "id": 7744886,
+      "lead_hash": "7fe00b161fcd61507801518ee8678d4c15782dfdeab626e34ec5e9b1f314e0e0",
+      "page": 1769188,
+      "revision": 238892528,
+      "text_sha1": "kbxyl3ivqka2td7th0o2r7fma1t6gbi",
+      "title": "Système solaire"
+    }
+  },
+  {
+    "en": {
+      "id": 4248,
+      "lead_hash": "a563de4e886971133537e84e5f406d8a5157bb104b71649ce9ad39b84fd9be95",
+      "page": 9228,
+      "revision": 1378791963,
+      "text_sha1": "cgr4qzdr0c7oawbzby8lzyyrixfu8gw",
+      "title": "Earth"
+    },
+    "fr": {
+      "id": 7250836,
+      "lead_hash": "68a8f364ff50f290f44469b2a68d9c1ef29e0522464d9714dba05ee1560493d5",
+      "page": 3027,
+      "revision": 239631578,
+      "text_sha1": "20vd4o5849dnkflf72vc1f49r7ik2h4",
+      "title": "Terre"
+    }
+  },
+  {
+    "en": {
+      "id": 9394,
+      "lead_hash": "d5b3b618d01115c0a8f4909e081225089554b15fed4666b33a6d878232f6e99e",
+      "page": 19331,
+      "revision": 1378452949,
+      "text_sha1": "tlamnv8zzzw57n81n1f8wbonkl5rtd4",
+      "title": "Moon"
+    },
+    "fr": {
+      "id": 7250158,
+      "lead_hash": "9ab851398c6dee1bb80c58da9e956e896882cd59bb8df8d8efc1ebab39bde236",
+      "page": 1893,
+      "revision": 239889331,
+      "text_sha1": "8jg1itih9d38u2pg15js2eal1a4lb86",
+      "title": "Lune"
+    }
+  },
+  {
+    "en": {
+      "id": 21489,
+      "lead_hash": "c86a39e0027fddeb9885ef0637dd01f409d6dc4144d461d8e4473bd9b372392c",
+      "page": 42179,
+      "revision": 1376942985,
+      "text_sha1": "4ow9ncaf78g98xw8i36r6x0snimqmpp",
+      "title": "Mount Everest"
+    },
+    "fr": {
+      "id": 7291394,
+      "lead_hash": "aba2ca50c46f69c33ec4a07ffd17e18d1fd767c9a46cd35943a714244c89dc46",
+      "page": 103687,
+      "revision": 239594010,
+      "text_sha1": "h8n4w1tpz78ihy5fstx8bm0y5lvacjg",
+      "title": "Everest"
+    }
+  },
+  {
+    "en": {
+      "id": 8733,
+      "lead_hash": "bf7f481d71bc14ac84c582f2771ed3c05faee73d72127b23a2bc692510bd5cb4",
+      "page": 18079,
+      "revision": 1377616629,
+      "text_sha1": "ev0nrfwu5qw6micmiawczl3k4vgv64d",
+      "title": "Leonardo da Vinci"
+    },
+    "fr": {
+      "id": 7254384,
+      "lead_hash": "be6499ed944984be4ac7c66a803122389e2e4a992493d91ee969926f593e63ac",
+      "page": 10049,
+      "revision": 239575861,
+      "text_sha1": "6c6uhe60vwxl6cuifh50x06c6iq738n",
+      "title": "Léonard de Vinci"
+    }
+  },
+  {
+    "en": {
+      "id": 10328,
+      "lead_hash": "54d2d58a669c7b9b5f840e7f4f10dc071e6f3e77769aa235f6ad1de37741b8fe",
+      "page": 21244,
+      "revision": 1368885921,
+      "text_sha1": "o2f7shtdpkahls5rw3tzdqyj4npdr99",
+      "title": "Nile"
+    },
+    "fr": {
+      "id": 7250340,
+      "lead_hash": "7147616c0bc21f4c618203d425ac8bb150be07b6231f35efc71847dee7ca1ce9",
+      "page": 2192,
+      "revision": 239691738,
+      "text_sha1": "8784s6klnn8501paiq4chqu1022x1am",
+      "title": "Nil"
+    }
+  },
+  {
+    "en": {
+      "id": 2035,
+      "lead_hash": "0e034b3c7dd032ed419b5dc8e0a37b8ba1241b39fb19704ad8086767f118737a",
+      "page": 4650,
+      "revision": 1378693646,
+      "text_sha1": "sl6i5eors77ebg3aplgi0akxsanriqk",
+      "title": "Black hole"
+    },
+    "fr": {
+      "id": 7253183,
+      "lead_hash": "b20c4e1ff47d9e92262e59a9fc6bc87090a1b8c777d85af8b7fbc75b5c2fdf38",
+      "page": 8128,
+      "revision": 239861387,
+      "text_sha1": "kl1jw4rhtjrxzf2ky8vsy8ykl3hdkve",
+      "title": "Trou noir"
+    }
+  }
+]

@@ -1,0 +1,23 @@
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),vm=require('node:vm');
+const source=fs.readFileSync(__dirname+'/articles.js','utf8');
+test('session input is opt-in, bounded, age-limited and cleared by reset',()=>{
+  const nodes=new Map();
+  const get=id=>{if(!nodes.has(id))nodes.set(id,{checked:false,textContent:'',addEventListener(){}});return nodes.get(id);};
+  const ctx=vm.createContext({get,Date,TextEncoder,changed(){}});
+  vm.runInContext(source.slice(source.indexOf('let sessionAvailable'),source.indexOf('function responsive')),ctx);
+  vm.runInContext('sessionAvailable=true; sessionQueries=[{query:"ignored",time:0}]',ctx);
+  assert.equal(vm.runInContext('sessionPayload()',ctx),undefined);
+  get('personalize').checked=true;
+  vm.runInContext('sessionQueries=[{query:"expired",time:0},...Array.from({length:30},(_,i)=>({query:"q"+i,time:Date.now()}))];recordSessionClick(17)',ctx);
+  const payload=vm.runInContext('sessionPayload()',ctx);
+  assert.equal(payload.queries.length,16);
+  assert.equal(payload.queries[0].query,'q14');
+  assert.equal(payload.clicks[0].doc_id,17);
+  vm.runInContext('resetSession()',ctx);
+  const reset=vm.runInContext('sessionPayload()',ctx);
+  assert.equal(reset.queries.length,0);
+  assert.equal(reset.clicks.length,0);
+  assert.match(get('session-history-count').textContent,/0 searches/);
+});

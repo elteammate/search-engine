@@ -1,0 +1,24 @@
+{
+  "articles": 158551,
+  "max_margin_error": 3.552713678800501e-15,
+  "max_quorum_error": 1.1102230246251565e-16,
+  "online_top50_orders": 48,
+  "queries": 3222,
+  "replicated_numeric_models_sha256": {
+    "balanced4": "3ad82cedf00ed53aa5eddb2496b0c247a41ccb5186a62a1ea7f9c984455454dd",
+    "balanced6": "f7f21dbbcb9d3ce69c39f4749e3b5358435d23db766e47d0f8d5a6c57425199b",
+    "balanced7": "c1ea3af237c3d4d7a9706f458d09ac42361716b3897ba092d29c8d36f4e6ebe7",
+    "depth4": "f5a32c57f332b04449dd6ac38cc75f27154d43e2f9f15ed871483b449b9266b1",
+    "depth6": "b223afda872b062b06f90642bcf43b2e8a796e77342e4375e30c78159c31aa96",
+    "depth7": "edc3bec37a552ce6d470a5974cb7da6e880c03cb7d1ed15c0bdda9a8319091e6",
+    "gate-lower": "9d24cb84f761dfa20cd6bfceded507c2556b3aa4d59051d6f938994f4b5410a0",
+    "gate-mean": "2b7364952395330babfb8f41d187ddd6b339215c4eb0381be709b1c9ed8c1050",
+    "navigation": "796a70abdb1ae0db74bcc37511f0c852fe0b398ebb71d9160d98a3f73b5f5180",
+    "no_body": "a53d3427ed8faf2757174d13b5a798c4adeeb6785975545f82008c7fc3c7f0f5",
+    "no_early": "933ed06d00568fb1f70fbff8a112ab0d87171a97ca9730116a6119b9e78fc432",
+    "no_l1": "ca40c11d01148c8d4291005eac4119a765fb1e7c9a01943324e3430b97b4d388",
+    "no_language": "e965144759d20ca83e0e1a06467a7e975d4ba1d64cf12dcfa48735aa6b465d94",
+    "no_title": "aa58ff883aef59357bd7324d0009a285189dcbc92db4acd3d499b1a6073eb435",
+    "quarter": "f15037ebf2c88cc3bd5d07e77f007771de2f7e82409d222c8cc117d070a9a172"
+  }
+}

@@ -1,0 +1,19 @@
+[package]
+name = "engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+monoio = "0.2.4"
+rhai = { version = "1", features = ["no_module"] }
+bitpacking = { version = "0.9.3", default-features = false, features = ["bitpacker4x"] }
+fst = "0.4.7"
+zstd = "0.13"
+smol_str = { version = "0.3", features = ["serde"] }
+
+unicode-segmentation = "=1.13.3"
+unicode-normalization = "=0.1.26"
+caseless = "=0.2.2"

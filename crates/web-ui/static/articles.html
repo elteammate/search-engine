@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Wikipedia · Article search</title>
+  <link rel="stylesheet" href="/articles.css">
+  <link rel="icon" href="data:,">
+  <script defer src="/articles.js"></script>
+</head>
+<body>
+  <header>
+    <div class="wrap mast">
+      <a class="brand" href="/" aria-label="Article search home">
+        <svg width="34" height="34" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <circle cx="20" cy="20" r="18"/><ellipse cx="20" cy="20" rx="8" ry="18"/>
+          <path d="M2 20h36M5 10q15 5 30 0M5 30q15-5 30 0M20 2v36"/>
+        </svg>
+        <span>Wikipedia</span>
+      </a>
+      <span class="section">Article search</span>
+      <span id="index-total">Opening collection…</span>
+    </div>
+  </header>
+  <main class="wrap">
+    <form id="form">
+      <div class="searchline">
+        <label class="sr" for="query">Search English and French Wikipedia</label>
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+          <circle cx="10.5" cy="10.5" r="7"/><path d="M16 16l6 6"/>
+        </svg>
+        <input id="query" name="q" type="search" placeholder="Search English and French Wikipedia" required maxlength="2048" autocomplete="off">
+        <button class="primary" id="submit" disabled>Search</button>
+      </div>
+      <div class="layout">
+        <details id="controls" open>
+          <summary>Search options</summary>
+          <div class="panel">
+            <div class="row">
+              <h2>Filters</h2>
+              <button type="button" class="link" id="clear">Reset</button>
+            </div>
+            <label for="wiki">Language</label>
+            <select id="wiki" name="wiki">
+              <option value="">English and French</option><option value="enwiki">English</option>
+              <option value="frwiki">Français</option>
+            </select>
+            <fieldset>
+              <legend>Last edited</legend>
+              <p class="note">Latest stored revision, UTC. Both dates are inclusive.</p>
+              <div class="date"><label for="from">From</label><input type="date" id="from" name="from" max="9999-12-31"></div>
+              <div class="date"><label for="to">To</label><input type="date" id="to" name="to" max="9999-12-31"></div>
+              <label class="check"><input type="checkbox" id="undated" name="undated">Include undated pages in range</label>
+            </fieldset>
+            <fieldset>
+              <legend>Exact phrases</legend>
+              <p class="note">Consecutive words in the stored text, including wiki markup. Case is ignored.</p>
+              <label for="phrase">Must include</label>
+              <input type="text" id="phrase" name="phrase" maxlength="2048">
+              <label for="exclude">Must exclude</label>
+              <input type="text" id="exclude" name="exclude" maxlength="2048">
+              <label for="field">Check in</label>
+              <select id="field" name="field">
+                <option value="either">Title or body</option>
+                <option value="title">Title only</option>
+                <option value="body">Body only</option>
+              </select>
+            </fieldset>
+            <fieldset>
+              <legend>Ranking</legend>
+              <label for="ranker">Order results by</label>
+              <select id="ranker" name="ranking">
+                <option value="early">Fields + early positions</option>
+                <option value="fields">Title and body</option>
+                <option value="bm25">BM25</option>
+              </select>
+              <label for="snippets">Result passages</label>
+              <select id="snippets" name="snippets">
+                <option value="learned" selected>Learned passage relevance</option>
+                <option value="lexical">Lexical passage match</option>
+                <option value="off">None</option>
+              </select>
+              <p class="note">Extracts visible text from the stored revision of the first ten results. The learned model uses English and French MIRACL passage judgments. Unsafe markup is skipped.</p>
+              <label for="gate">Candidate gate</label>
+              <select id="gate" name="quorum">
+                <option value="fixed">At least one</option>
+                <option value="half">At least half</option>
+                <option value="custom">Choose a minimum</option>
+              </select>
+              <div id="minimum-row" hidden>
+                <label for="minimum">Minimum distinct words</label>
+                <input type="number" id="minimum" name="minimum_match" min="1" max="24" value="2" required disabled>
+              </div>
+              <div id="boolean-row" hidden>
+                <label for="gate-threshold">Coverage score threshold (optional)</label>
+                <input type="number" id="gate-threshold" name="gate_threshold" step="any" placeholder="Calibrated default" disabled>
+                <label for="gate-clauses">Maximum Boolean clauses (optional)</label>
+                <input type="number" id="gate-clauses" name="gate_clauses" min="1" max="128" placeholder="32" disabled>
+              </div>
+            </fieldset>
+            <fieldset id="session-controls" hidden>
+              <legend>Session personalization (experimental)</legend>
+              <label class="check"><input type="checkbox" id="personalize">Use recent searches and article clicks</label>
+              <p class="note">Reorders the same L2 candidates using recent queries and categories of articles you open. Signals decay over three minutes; filters still apply. History stays in this tab's memory and is sent only with personalized searches.</p>
+              <div class="row"><span id="session-history-count" class="note"></span><button id="session-reset" type="button" class="link">Clear history</button></div>
+            </fieldset>
+            <label class="check"><input type="checkbox" id="inspect" name="inspect">Inspect full ranking pipeline</label>
+            <button id="apply" class="primary" disabled>Apply options</button>
+          </div>
+        </details>
+        <section class="content" aria-label="Article search">
+          <div id="welcome">
+            <div class="kicker">English &amp; French</div>
+            <h1 id="heading">One collection,<br>two languages.</h1>
+            <p id="collection"></p>
+            <h2>Try a search</h2>
+            <div class="samples">
+              <button type="button">Marie Curie</button>
+              <button type="button">History of jazz</button>
+              <button type="button">Architecture de Paris</button>
+              <button type="button">Solar eclipse</button>
+            </div>
+            <div class="guide">
+              <h2>About the results</h2>
+              <p>Each result represents one article in the stored snapshot. The English and French editions of a topic can both appear.</p>
+              <p>Open a title to read the live Wikipedia page. <strong>Stored text</strong> opens the original wikitext used for this search.</p>
+            </div>
+          </div>
+          <div id="status" role="status" aria-live="polite"></div>
+          <div id="error" role="alert" hidden></div>
+          <div id="results" hidden>
+            <div class="resulthead">
+              <h1 id="results-title" tabindex="-1">Articles</h1>
+              <span id="duration"></span>
+            </div>
+            <p id="summary"></p>
+            <p id="applied" hidden></p>
+            <p id="session-summary" class="note" hidden></p>
+            <section id="pipeline-inspector" aria-label="Ranking pipeline inspection" hidden>
+              <div class="row inspect-heading">
+                <h2>Ranking pipeline</h2>
+                <span id="inspect-total" class="inspect-muted"></span>
+              </div>
+              <div id="inspect-flow" class="pipeline-flow"></div>
+              <details open><summary>Execution timeline</summary>
+                <div id="inspect-timeline" class="pipeline-timeline"></div>
+                <p class="note">Elapsed time inside the engine for this execution. Inspector steps include snapshot overhead; network and browser time are excluded.</p>
+              </details>
+              <details open><summary>Query and term statistics</summary>
+                <div id="inspect-query"></div>
+                <div class="inspect-table-wrap"><table class="inspect-table" id="inspect-terms"></table></div>
+              </details>
+              <details open><summary>L0 · Quorum</summary>
+                <div id="inspect-quorum"></div>
+                <details id="gate-input-details" hidden><summary>Quorum model inputs</summary>
+                  <div id="inspect-gate-inputs" class="inspect-feature-grid"></div>
+                </details>
+              </details>
+              <details open><summary>L1 → L2 · Candidate pool</summary>
+                <p id="inspect-pool-note" class="note"></p>
+                <label class="inspect-order" for="inspect-order">Order
+                  <select id="inspect-order"><option value="l1">L1 score order</option><option value="l2">L2 score order</option></select>
+                </label>
+                <div class="inspect-table-wrap"><table class="inspect-table" id="inspect-candidates"></table></div>
+                <details id="candidate-feature-details" hidden>
+                  <summary id="candidate-feature-title">Selected candidate features</summary>
+                  <p id="candidate-feature-score" class="note"></p>
+                  <div id="candidate-features" class="inspect-feature-grid"></div>
+                </details>
+              </details>
+              <details id="session-inspection" open hidden><summary>L3 · Session personalization</summary>
+                <p id="session-inspection-summary" class="note"></p>
+                <div id="session-profile"></div>
+                <div class="inspect-table-wrap"><table class="inspect-table" id="session-candidates"></table></div>
+                <details id="session-feature-details" hidden>
+                  <summary id="session-feature-title">Selected candidate features</summary>
+                  <p id="session-category-matches" class="note"></p>
+                  <div id="session-feature-grid" class="inspect-feature-grid"></div>
+                </details>
+              </details>
+            </section>
+            <ol id="hits"></ol>
+            <nav aria-label="Results pages" hidden>
+              <button type="button" id="prev">Previous</button>
+              <span id="page"></span>
+              <button type="button" id="next">Next</button>
+            </nav>
+            <details id="timing">
+              <summary>Search details</summary>
+              <dl id="stats"></dl>
+            </details>
+          </div>
+        </section>
+      </div>
+    </form>
+  </main>
+</body>
+</html>
