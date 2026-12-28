@@ -41,7 +41,13 @@ impl Entities {
                 let radix = if hex { 16 } else { 10 };
                 let end = rest
                     .bytes()
-                    .take_while(|c| if hex { c.is_ascii_hexdigit() } else { c.is_ascii_digit() })
+                    .take_while(|c| {
+                        if hex {
+                            c.is_ascii_hexdigit()
+                        } else {
+                            c.is_ascii_digit()
+                        }
+                    })
                     .count();
 
                 if end > 0 {
@@ -97,17 +103,45 @@ fn word(c: char) -> bool {
 
 fn maintenance(s: &str) -> bool {
     const PREFIXES: &[&str] = &[
-        "all articles", "articles with", "articles containing", "articles needing",
-        "articles lacking", "articles requiring", "articles wishing", "articles using",
-        "wikipedia", "pages with", "pages using", "pages containing", "pages needing",
-        "pages lacking", "cs1", "webarchive template", "commons category", "use dmy",
-        "use mdy", "use american", "use british", "article avec", "article sans",
-        "article contenant", "article à", "article de qualité", "article manquant",
-        "article utilisant", "wikipédia", "page avec", "page sans", "page utilisant",
-        "page contenant", "page à", "catégorie cachée",
+        "all articles",
+        "articles with",
+        "articles containing",
+        "articles needing",
+        "articles lacking",
+        "articles requiring",
+        "articles wishing",
+        "articles using",
+        "wikipedia",
+        "pages with",
+        "pages using",
+        "pages containing",
+        "pages needing",
+        "pages lacking",
+        "cs1",
+        "webarchive template",
+        "commons category",
+        "use dmy",
+        "use mdy",
+        "use american",
+        "use british",
+        "article avec",
+        "article sans",
+        "article contenant",
+        "article à",
+        "article de qualité",
+        "article manquant",
+        "article utilisant",
+        "wikipédia",
+        "page avec",
+        "page sans",
+        "page utilisant",
+        "page contenant",
+        "page à",
+        "catégorie cachée",
     ];
     PREFIXES.iter().any(|p| {
-        s.strip_prefix(p).is_some_and(|r| !r.chars().next().is_some_and(word))
+        s.strip_prefix(p)
+            .is_some_and(|r| !r.chars().next().is_some_and(word))
     })
 }
 
@@ -122,7 +156,9 @@ fn ignore_regions(text: &str) -> String {
         out.push_str(&text[pos..i]);
         let rest = &lower[i..];
         if let Some(comment) = rest.strip_prefix("<!--") {
-            pos = comment.find("-->").map_or(text.len(), |end| i + 4 + end + 3);
+            pos = comment
+                .find("-->")
+                .map_or(text.len(), |end| i + 4 + end + 3);
             continue;
         }
 
@@ -137,11 +173,13 @@ fn ignore_regions(text: &str) -> String {
         {
             let start = i + end + 1;
             let close = format!("</{tag}");
-            let found = lower[start..].match_indices(&close).find_map(|(offset, _)| {
-                let a = start + offset + close.len();
-                let ws = lower[a..].len() - lower[a..].trim_start().len();
-                lower[a + ws..].starts_with('>').then_some(a + ws + 1)
-            });
+            let found = lower[start..]
+                .match_indices(&close)
+                .find_map(|(offset, _)| {
+                    let a = start + offset + close.len();
+                    let ws = lower[a..].len() - lower[a..].trim_start().len();
+                    lower[a + ws..].starts_with('>').then_some(a + ws + 1)
+                });
             pos = found.unwrap_or(text.len());
             continue;
         }
@@ -157,19 +195,27 @@ fn extract(wiki: Wiki, text: &str, entities: &Entities) -> BTreeSet<String> {
     let clean = ignore_regions(text);
     let mut found = BTreeSet::new();
     let mut pos = 0;
-    let prefix = if wiki == Wiki::En { "enwiki:" } else { "frwiki:" };
+    let prefix = if wiki == Wiki::En {
+        "enwiki:"
+    } else {
+        "frwiki:"
+    };
 
     while let Some(delta) = clean[pos..].find("[[") {
         let start = pos + delta + 2;
         pos = start;
         let tail = &clean[start..];
-        let Some(first_bracket) = tail.find(['[', ']']) else { break };
+        let Some(first_bracket) = tail.find(['[', ']']) else {
+            break;
+        };
         let body = &tail[..first_bracket];
         if !tail[first_bracket..].starts_with("]]") {
             continue;
         }
 
-        let Some((namespace, value)) = body.split_once(':') else { continue };
+        let Some((namespace, value)) = body.split_once(':') else {
+            continue;
+        };
         let namespace = namespace.trim().to_lowercase();
         if !matches!(namespace.as_str(), "category" | "catégorie" | "categorie") {
             continue;
@@ -238,7 +284,9 @@ impl CategoryStore {
 
         for line in BufReader::new(dict).lines() {
             let (name, df): (String, u32) = serde_json::from_str(&line?)?;
-            if name <= prev || name.len() > 4096 || df > train_docs
+            if name <= prev
+                || name.len() > 4096
+                || df > train_docs
                 || !(name.starts_with("enwiki:") || name.starts_with("frwiki:"))
             {
                 return Err(invalid("malformed category dictionary"));
@@ -246,7 +294,12 @@ impl CategoryStore {
             prev = name.clone();
             let name: Arc<str> = name.into();
             strings.push(name.clone());
-            idf.insert(name, (f64::from(train_docs) / (1. + f64::from(df))).ln_1p().min(8.));
+            idf.insert(
+                name,
+                (f64::from(train_docs) / (1. + f64::from(df)))
+                    .ln_1p()
+                    .min(8.),
+            );
         }
 
         let mut input = BufReader::new(File::open(dir.join("category-docs.bin"))?);
@@ -266,7 +319,11 @@ impl CategoryStore {
                 1 => Wiki::Fr,
                 _ => return Err(invalid("invalid category edition")),
             };
-            let prefix = if wiki == Wiki::En { "enwiki:" } else { "frwiki:" };
+            let prefix = if wiki == Wiki::En {
+                "enwiki:"
+            } else {
+                "frwiki:"
+            };
             if index.page(id)?.wiki != wiki {
                 return Err(invalid("category document edition mismatch"));
             }
@@ -279,7 +336,9 @@ impl CategoryStore {
             let mut last = None;
             for _ in 0..n {
                 let id = u32_in(&mut input)? as usize;
-                let value = strings.get(id).ok_or_else(|| invalid("unknown category ID"))?;
+                let value = strings
+                    .get(id)
+                    .ok_or_else(|| invalid("unknown category ID"))?;
                 if last.is_some_and(|prior| prior >= id) || !value.starts_with(prefix) {
                     return Err(invalid("invalid ordered category membership"));
                 }
@@ -302,8 +361,13 @@ impl CategoryStore {
         let entities = serde_json::from_reader(File::open(file)?)?;
 
         Ok(Self {
-            base, idf, entities,
-            cold: Mutex::new(Cache { entries: HashMap::new(), fifo: VecDeque::new() }),
+            base,
+            idf,
+            entities,
+            cold: Mutex::new(Cache {
+                entries: HashMap::new(),
+                fifo: VecDeque::new(),
+            }),
             unknown_idf: f64::from(train_docs).ln_1p().min(8.),
         })
     }
@@ -320,7 +384,13 @@ impl CategoryStore {
         if let Some(value) = self.base.get(&id) {
             return Ok((value.clone(), false));
         }
-        if let Some(value) = self.cold.lock().map_err(|_| invalid("category cache unavailable"))?.entries.get(&id) {
+        if let Some(value) = self
+            .cold
+            .lock()
+            .map_err(|_| invalid("category cache unavailable"))?
+            .entries
+            .get(&id)
+        {
             return Ok((value.clone(), false));
         }
 
@@ -335,11 +405,20 @@ impl CategoryStore {
             return Err(invalid("article exceeds category membership bounds"));
         }
 
-        let value: Categories = names.into_iter().map(|name| {
-            self.idf.get_key_value(name.as_str()).map_or_else(|| Arc::<str>::from(name), |(key, _)| key.clone())
-        }).collect::<Vec<_>>().into();
+        let value: Categories = names
+            .into_iter()
+            .map(|name| {
+                self.idf
+                    .get_key_value(name.as_str())
+                    .map_or_else(|| Arc::<str>::from(name), |(key, _)| key.clone())
+            })
+            .collect::<Vec<_>>()
+            .into();
 
-        let mut cache = self.cold.lock().map_err(|_| invalid("category cache unavailable"))?;
+        let mut cache = self
+            .cold
+            .lock()
+            .map_err(|_| invalid("category cache unavailable"))?;
         if !cache.entries.contains_key(&id) {
             if cache.entries.len() >= CACHE_LIMIT
                 && let Some(old) = cache.fifo.pop_front()
@@ -361,12 +440,27 @@ mod tests {
     fn explicit_category_membership_only_and_normalization() {
         let entities = Entities {
             names: [("amp;".into(), "&".into()), ("eacute;".into(), "é".into())].into(),
-            numeric: HashMap::new(), invalid: HashSet::new(),
+            numeric: HashMap::new(),
+            invalid: HashSet::new(),
         };
         let text = "[[Category:Machine_learning|A]] [[:Category:Link]] <!--[[Category:Hidden]]--> [[Category:Articles with dead links]] [[Category:AI]] <nowiki>[[Category:Literal]]</nowiki> [[Category:Rock &amp; Roll]] [[Category:Caf&eacute;]] [[Category:&#x43;afÉ]]";
         let cats: Vec<_> = extract(Wiki::En, text, &entities).into_iter().collect();
-        assert_eq!(cats, ["enwiki:ai", "enwiki:café", "enwiki:machine learning", "enwiki:rock & roll"]);
-        let cats: Vec<_> = extract(Wiki::Fr, "[[CATÉGORIE:Chimie]] [[Catégorie:Article sans source]] <pre>[[Catégorie:Faux]]</pre>", &entities).into_iter().collect();
+        assert_eq!(
+            cats,
+            [
+                "enwiki:ai",
+                "enwiki:café",
+                "enwiki:machine learning",
+                "enwiki:rock & roll"
+            ]
+        );
+        let cats: Vec<_> = extract(
+            Wiki::Fr,
+            "[[CATÉGORIE:Chimie]] [[Catégorie:Article sans source]] <pre>[[Catégorie:Faux]]</pre>",
+            &entities,
+        )
+        .into_iter()
+        .collect();
         assert_eq!(cats, ["frwiki:chimie"]);
     }
 }

@@ -32,7 +32,9 @@ pub use inspection::{
 };
 pub use model::ArticleModel;
 pub use search::{Hit, Quorum, Ranking, SearchRequest, SearchResult, Stats};
-pub use session::{PriorClick, PriorQuery, SessionHistory, SessionInspection, SessionModel, SessionSummary};
+pub use session::{
+    PriorClick, PriorQuery, SessionHistory, SessionInspection, SessionModel, SessionSummary,
+};
 pub use snapshot::{ArticleIndex, Info, Page, Wiki};
 pub use snippets::{Snippet, SnippetMode};
 

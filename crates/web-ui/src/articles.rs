@@ -8,7 +8,9 @@ use axum::{
     response::Response,
     routing::get,
 };
-use engine::article::{ArticleIndex, ArticleModel, InspectedSearch, SearchRequest, SearchResult, SessionModel};
+use engine::article::{
+    ArticleIndex, ArticleModel, InspectedSearch, SearchRequest, SearchResult, SessionModel,
+};
 use serde_json::json;
 use std::{
     fs::File,
@@ -152,10 +154,15 @@ pub fn router(dir: &str, options: &[&str]) -> io::Result<Router> {
     }
 
     let session = session
-        .map(|path| SessionModel::open(FilePath::new(path), FilePath::new(dir), &index).map(Arc::new))
+        .map(|path| {
+            SessionModel::open(FilePath::new(path), FilePath::new(dir), &index).map(Arc::new)
+        })
         .transpose()?;
     if session.is_some() && model.is_none() {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "personalization requires an article ranker"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "personalization requires an article ranker",
+        ));
     }
     info["personalization"] = json!({
         "available": session.is_some(),

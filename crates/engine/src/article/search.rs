@@ -9,8 +9,8 @@ use super::{
     invalid,
     reader::PostingList,
 };
-use crate::{Term, tokenizer};
 use super::{SessionHistory, SessionModel, SessionSummary};
+use crate::{Term, tokenizer};
 use serde::{Deserialize, Serialize};
 use std::{
     cmp::{Ordering, Reverse},
@@ -1078,16 +1078,27 @@ impl ArticleIndex {
             // baseline Hit.score and L2 features intact; only final order moves.
             if let Some(history) = &request.session {
                 let (summary, detail) = if let Some(session_model) = session_model {
-                    session_model.rerank(self, &request.query, history, &mut rows, trace.is_some())?
+                    session_model.rerank(
+                        self,
+                        &request.query,
+                        history,
+                        &mut rows,
+                        trace.is_some(),
+                    )?
                 } else {
-                    (SessionSummary::baseline(history, rows.len(), "model_unavailable"), None)
+                    (
+                        SessionSummary::baseline(history, rows.len(), "model_unavailable"),
+                        None,
+                    )
                 };
 
                 stats.personalization = Some(summary);
 
                 if let Some(t) = trace.as_deref_mut() {
                     t.personalization = detail;
-                    let ranks: HashMap<_, _> = rows.iter().enumerate()
+                    let ranks: HashMap<_, _> = rows
+                        .iter()
+                        .enumerate()
                         .map(|(i, s)| (self.pages[s.row as usize - 1].id, i + 1))
                         .collect();
 
@@ -1102,7 +1113,10 @@ impl ArticleIndex {
             rows.truncate(request.limit);
         } else if let Some(history) = &request.session {
             stats.personalization = Some(SessionSummary::baseline(
-                history, rows.len(), "requires_learned_ranker"));
+                history,
+                rows.len(),
+                "requires_learned_ranker",
+            ));
         }
 
         let mut hits: Vec<_> = rows.into_iter().map(|s| self.hit(s)).collect();
