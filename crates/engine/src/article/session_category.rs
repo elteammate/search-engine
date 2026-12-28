@@ -360,10 +360,10 @@ mod tests {
     #[test]
     fn explicit_category_membership_only_and_normalization() {
         let entities = Entities {
-            names: [("amp;".into(), "&".into())].into(),
+            names: [("amp;".into(), "&".into()), ("eacute;".into(), "é".into())].into(),
             numeric: HashMap::new(), invalid: HashSet::new(),
         };
-        let text = "[[Category:Machine_learning|A]] [[:Category:Link]] <!--[[Category:Hidden]]--> [[Category:Articles with dead links]] [[Category:AI]] <nowiki>[[Category:Literal]]</nowiki> [[Category:Rock &amp; Roll]] [[Category:&#x43;afÉ]]";
+        let text = "[[Category:Machine_learning|A]] [[:Category:Link]] <!--[[Category:Hidden]]--> [[Category:Articles with dead links]] [[Category:AI]] <nowiki>[[Category:Literal]]</nowiki> [[Category:Rock &amp; Roll]] [[Category:Caf&eacute;]] [[Category:&#x43;afÉ]]";
         let cats: Vec<_> = extract(Wiki::En, text, &entities).into_iter().collect();
         assert_eq!(cats, ["enwiki:ai", "enwiki:café", "enwiki:machine learning", "enwiki:rock & roll"]);
         let cats: Vec<_> = extract(Wiki::Fr, "[[CATÉGORIE:Chimie]] [[Catégorie:Article sans source]] <pre>[[Catégorie:Faux]]</pre>", &entities).into_iter().collect();
