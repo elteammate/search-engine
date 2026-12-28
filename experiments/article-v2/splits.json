@@ -1,0 +1,55 @@
+{
+  "dropped": {
+    "anchor_overlap": 8,
+    "dev_no_evidence": 457,
+    "dev_overlap": 326,
+    "train_no_evidence": 1590,
+    "validation_no_evidence": 355,
+    "validation_overlap": 6
+  },
+  "test": {
+    "groups": 2748,
+    "kinds": {
+      "en-alias": 1203,
+      "en-title": 354,
+      "en-topical": 187,
+      "fr-alias": 1229,
+      "fr-title": 288,
+      "fr-topical": 172
+    },
+    "rows": 3433,
+    "same_title_other_wiki": 490,
+    "sha256": "8d23c58947bb81ed4c2da4c952defd7e8d3ff68eb3ffb9485c59c497d354a4c1",
+    "targets": 2911
+  },
+  "train": {
+    "groups": 12079,
+    "kinds": {
+      "en-alias": 5581,
+      "en-title": 1402,
+      "en-topical": 713,
+      "fr-alias": 5578,
+      "fr-title": 1411,
+      "fr-topical": 504
+    },
+    "rows": 15189,
+    "same_title_other_wiki": 2044,
+    "sha256": "91beecf43925bb0b51a8da46e394c624620e30202c9c00c5861bf95bb849aad3",
+    "targets": 12709
+  },
+  "validation": {
+    "groups": 2603,
+    "kinds": {
+      "en-alias": 1212,
+      "en-title": 291,
+      "en-topical": 139,
+      "fr-alias": 1191,
+      "fr-title": 280,
+      "fr-topical": 109
+    },
+    "rows": 3222,
+    "same_title_other_wiki": 445,
+    "sha256": "788275fbad53405fdb7b430ebe7a28b312d8293815c14facaa3a021282166bfb",
+    "targets": 2726
+  }
+}

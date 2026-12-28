@@ -1,0 +1,87 @@
+{
+  "selection": [
+    "q01974",
+    "q01787",
+    "q03167",
+    "q04202",
+    "q03477",
+    "q04853",
+    "q00548",
+    "q04507",
+    "q03939",
+    "q01078",
+    "q03051",
+    "q03277",
+    "q03180",
+    "q00953",
+    "q04877",
+    "q01028",
+    "q02459",
+    "q04239",
+    "q04006",
+    "q03581",
+    "q04999",
+    "q04561",
+    "q03204",
+    "q01186",
+    "q02355",
+    "q01071",
+    "q04836",
+    "q01781",
+    "q03945",
+    "q02204",
+    "q00808",
+    "q02216",
+    "q01470",
+    "q04184",
+    "q00096",
+    "q01935",
+    "q03857",
+    "q00973",
+    "q02055",
+    "q03924",
+    "q02510",
+    "q00336",
+    "q02106",
+    "q03552",
+    "q03716",
+    "q03234",
+    "q02671",
+    "q02892"
+  ],
+  "seed": 80712,
+  "split": "test",
+  "strata": {
+    "('en', '1-2')": 80,
+    "('fr', '3-5')": 103,
+    "('fr', '1-2')": 83,
+    "('en', '6-9')": 40,
+    "('fr', '10+')": 10,
+    "('en', '3-5')": 101,
+    "('fr', '6-9')": 49,
+    "('en', '10+')": 10
+  },
+  "policies": {
+    "fixed": {
+      "quorum": "fixed"
+    },
+    "adaptive": {
+      "quorum": "adaptive"
+    },
+    "hybrid32": {
+      "quorum": "boolean_native_hybrid",
+      "gate_clauses": 32
+    },
+    "bounded8": {
+      "quorum": "boolean_native",
+      "gate_clauses": 8
+    },
+    "exact": {
+      "quorum": "boolean_exact"
+    }
+  },
+  "model_dir": "final-model",
+  "default_threshold": 0.0375,
+  "repeats": 2,
+  "note": "Selection by language and query length, round robin kinds, no grade/score used; old 24 test excluded if requested."
+}

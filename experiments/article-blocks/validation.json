@@ -1,0 +1,94 @@
+{
+  "candidate": "fd5f8f6f9371af5859aeef1ea971faaa07fd2e64a60a32f9778d2556a4fb8973",
+  "directory": "e630cac1810a0fd7cf415f01709cb6e54fa776e292a348c38d1d88f98c3a2d26",
+  "groups": 2603,
+  "languages": {
+    "en": 1642,
+    "fr": 1580
+  },
+  "manifest": "24576a94e61f620303dffa7512fed7f31c6928ad2049f0612640674b9e59d4f7",
+  "model": {
+    "config.json": "6249f4965660bf8f98dc77c371e6ade189756eb8a7c1290551bc91e5a7f7e4fa",
+    "quorum.json": "bc63e7371fb5870464332b6fce5cfbd41d014b35da9bf31a3873095de9c2a4dd",
+    "ranker.json": "edc3bec37a552ce6d470a5974cb7da6e880c03cb7d1ed15c0bdda9a8319091e6"
+  },
+  "modes": {
+    "adaptive": {
+      "blocks_read": 1777143,
+      "blocks_skipped": 242216480,
+      "eligible": 1344955040,
+      "hits": 158440,
+      "indexed_queries": 1015,
+      "payload_bytes": 45288463033,
+      "payload_skipped": 36228933657,
+      "postings": 8611809261,
+      "postings_skipped": 6809134544,
+      "pruned": 1245830515,
+      "queries": 3222,
+      "sha256": "530e06fc895740a319e8b06df4d143f24df198dd548fdbb945466bf247acb057",
+      "skipping_queries": 1015
+    },
+    "bm25": {
+      "blocks_read": 1948297,
+      "blocks_skipped": 242045326,
+      "eligible": 5821096044,
+      "hits": 158551,
+      "indexed_queries": 1015,
+      "payload_bytes": 45288463033,
+      "payload_skipped": 36222681846,
+      "postings": 8611809261,
+      "postings_skipped": 6806829488,
+      "pruned": 5368636356,
+      "queries": 3222,
+      "sha256": "5726518afa9083b200bf9be846a09833f221e785940075347d0411dd39dc49e1",
+      "skipping_queries": 1015
+    },
+    "fields": {
+      "blocks_read": 1121300,
+      "blocks_skipped": 242872323,
+      "eligible": 5821096044,
+      "hits": 158551,
+      "indexed_queries": 1015,
+      "payload_bytes": 45288463033,
+      "payload_skipped": 36381081895,
+      "postings": 8611809261,
+      "postings_skipped": 6835725250,
+      "pruned": 5481316973,
+      "queries": 3222,
+      "sha256": "0a28934c15f55c6d4ab1cbb5e6a3a4fb408b2453d9812b0715ac777e9c624150",
+      "skipping_queries": 1015
+    },
+    "half": {
+      "blocks_read": 1778265,
+      "blocks_skipped": 242215358,
+      "eligible": 1518611254,
+      "hits": 158403,
+      "indexed_queries": 1015,
+      "payload_bytes": 45288463033,
+      "payload_skipped": 36227136935,
+      "postings": 8611809261,
+      "postings_skipped": 6808865629,
+      "pruned": 1404350288,
+      "queries": 3222,
+      "sha256": "fe32a110870c6332edd5b0892c01ba0c036940d562afc1cd14c5d7325b39de51",
+      "skipping_queries": 1015
+    },
+    "learned": {
+      "blocks_read": 1711130,
+      "blocks_skipped": 242282493,
+      "eligible": 5821096044,
+      "hits": 158551,
+      "indexed_queries": 1015,
+      "payload_bytes": 45288463033,
+      "payload_skipped": 36239669732,
+      "postings": 8611809261,
+      "postings_skipped": 6811161194,
+      "pruned": 5474865941,
+      "queries": 3222,
+      "sha256": "549098d18d49db0a8b189f060b8a136a2740a1cdb2542fffc9ea6477310cc4a2",
+      "skipping_queries": 1015
+    }
+  },
+  "reference": "387773cbfd5acbd9b867e8a965288fc4c3a29a7d168a3e55eb2f50a74f9d591c",
+  "validation": "788275fbad53405fdb7b430ebe7a28b312d8293815c14facaa3a021282166bfb"
+}

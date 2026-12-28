@@ -1,0 +1,300 @@
+{
+  "pair": {
+    "model": "pair-d7-i256",
+    "rows_compared": 10000,
+    "max_absolute_margin_error": 2.6645352591003757e-15,
+    "sha256": {
+      "ranker.json": "43b0e1805667a538d3b9e2a6725368dd50484fdd107f594c9a660081fa237b12",
+      "config.json": "6249f4965660bf8f98dc77c371e6ade189756eb8a7c1290551bc91e5a7f7e4fa",
+      "label.txt": "400e73e7ffd0a089ea4d8a2016774c1f57c9c330bb925f44915751c5daa6669e",
+      "quorum.json": "bc63e7371fb5870464332b6fce5cfbd41d014b35da9bf31a3873095de9c2a4dd"
+    },
+    "actual_search_checks": [
+      {
+        "query_id": "q00021",
+        "query": "When was the Mansfield Town Football Club first founded?",
+        "top10_ids": [
+          7375170,
+          3446650,
+          185620,
+          4926491,
+          1910588,
+          6751859,
+          4731045,
+          6557533,
+          4398053,
+          6954262
+        ],
+        "rerank_ms": 0.102219
+      },
+      {
+        "query_id": "q00029",
+        "query": "Quelle est l'id\u00e9ologie du nazisme?",
+        "top10_ids": [
+          7705460,
+          7514757,
+          9108106,
+          9416768,
+          10021816,
+          9371962,
+          9416475,
+          7622779,
+          8283585,
+          8563697
+        ],
+        "rerank_ms": 0.101127
+      },
+      {
+        "query_id": "q00042",
+        "query": "Deputy Minister of National Defence",
+        "top10_ids": [
+          6506158,
+          228623,
+          7133542,
+          6884898,
+          3600618,
+          6970955,
+          1459231,
+          4719974,
+          1495014,
+          4620185
+        ],
+        "rerank_ms": 0.11582200000000001
+      },
+      {
+        "query_id": "q00045",
+        "query": "Who identified inclusive fitness theory?",
+        "top10_ids": [
+          249551,
+          4924835,
+          8181275,
+          32921,
+          3468730,
+          168960,
+          3400089,
+          4429384,
+          177836,
+          954727
+        ],
+        "rerank_ms": 0.11943
+      },
+      {
+        "query_id": "q00049",
+        "query": "La Chatte",
+        "top10_ids": [
+          970279,
+          7681231,
+          7713340,
+          7643271,
+          9452778,
+          7286763,
+          7364533,
+          8685423,
+          7360802,
+          9137340
+        ],
+        "rerank_ms": 0.102215
+      },
+      {
+        "query_id": "q00058",
+        "query": "Did Portugal participate in the slave trade?",
+        "top10_ids": [
+          24775,
+          6673376,
+          6745566,
+          5658676,
+          1929575,
+          179321,
+          6745569,
+          200401,
+          6753997,
+          290428
+        ],
+        "rerank_ms": 0.101755
+      },
+      {
+        "query_id": "q00062",
+        "query": "Horloge biologique (film)",
+        "top10_ids": [
+          7567803,
+          7622966,
+          3015208,
+          7440500,
+          7379941,
+          7653485,
+          8036699,
+          9068384,
+          8803937,
+          9136503
+        ],
+        "rerank_ms": 0.108137
+      },
+      {
+        "query_id": "q00066",
+        "query": "helmet for civilian use",
+        "top10_ids": [
+          228925,
+          3287764,
+          376761,
+          3697058,
+          2183811,
+          4046911,
+          103539,
+          74042,
+          5002458,
+          2107578
+        ],
+        "rerank_ms": 0.122339
+      }
+    ]
+  },
+  "regression": {
+    "model": "regression-d7-i256",
+    "rows_compared": 10000,
+    "max_absolute_margin_error": 2.220446049250313e-16,
+    "sha256": {
+      "ranker.json": "aa78876369d43c4fa5a35604ad479fa80d13397449cc5a18483779508e9884be",
+      "config.json": "6249f4965660bf8f98dc77c371e6ade189756eb8a7c1290551bc91e5a7f7e4fa",
+      "label.txt": "f34aacf003d7b045edeb8d7f369084a94b5e98bf9c7319ab49c24e449be1a33d",
+      "quorum.json": "bc63e7371fb5870464332b6fce5cfbd41d014b35da9bf31a3873095de9c2a4dd"
+    },
+    "actual_search_checks": [
+      {
+        "query_id": "q00021",
+        "query": "When was the Mansfield Town Football Club first founded?",
+        "top10_ids": [
+          7375170,
+          185620,
+          3446650,
+          4926491,
+          1910588,
+          6751859,
+          6954262,
+          4731045,
+          6557533,
+          7163869
+        ],
+        "rerank_ms": 0.100188
+      },
+      {
+        "query_id": "q00029",
+        "query": "Quelle est l'id\u00e9ologie du nazisme?",
+        "top10_ids": [
+          7705460,
+          7514757,
+          9108106,
+          9416768,
+          8563697,
+          8283585,
+          7945715,
+          9918415,
+          9371962,
+          10021816
+        ],
+        "rerank_ms": 0.100398
+      },
+      {
+        "query_id": "q00042",
+        "query": "Deputy Minister of National Defence",
+        "top10_ids": [
+          6506158,
+          6884898,
+          4719974,
+          7133542,
+          1459231,
+          228623,
+          6970955,
+          3600618,
+          5154648,
+          6619011
+        ],
+        "rerank_ms": 0.102097
+      },
+      {
+        "query_id": "q00045",
+        "query": "Who identified inclusive fitness theory?",
+        "top10_ids": [
+          249551,
+          4924835,
+          32921,
+          8181275,
+          3468730,
+          3400089,
+          177836,
+          168960,
+          271683,
+          4429384
+        ],
+        "rerank_ms": 0.102333
+      },
+      {
+        "query_id": "q00049",
+        "query": "La Chatte",
+        "top10_ids": [
+          970279,
+          7681231,
+          7713340,
+          7643271,
+          9452778,
+          7286763,
+          9137340,
+          7360802,
+          9138688,
+          7364533
+        ],
+        "rerank_ms": 0.104367
+      },
+      {
+        "query_id": "q00058",
+        "query": "Did Portugal participate in the slave trade?",
+        "top10_ids": [
+          24775,
+          6673376,
+          5658676,
+          6745566,
+          1929575,
+          179321,
+          290428,
+          200401,
+          6745569,
+          6232678
+        ],
+        "rerank_ms": 0.099654
+      },
+      {
+        "query_id": "q00062",
+        "query": "Horloge biologique (film)",
+        "top10_ids": [
+          7567803,
+          7622966,
+          3015208,
+          7440500,
+          7379941,
+          7653485,
+          8036699,
+          9068384,
+          8803937,
+          9388880
+        ],
+        "rerank_ms": 0.103172
+      },
+      {
+        "query_id": "q00066",
+        "query": "helmet for civilian use",
+        "top10_ids": [
+          3287764,
+          228925,
+          3697058,
+          376761,
+          4046911,
+          2107578,
+          2183811,
+          103539,
+          5002458,
+          5500361
+        ],
+        "rerank_ms": 0.102537
+      }
+    ]
+  }
+}

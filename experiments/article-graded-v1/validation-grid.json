@@ -1,0 +1,242 @@
+[
+  {
+    "name": "pair-d4-i96",
+    "scheme": "pair",
+    "depth": 4,
+    "iterations": 96,
+    "blend": 0.0,
+    "n": 413,
+    "pFound": 0.7291985552992347,
+    "nDCG": 0.8668955928380827
+  },
+  {
+    "name": "pair-d4-i96",
+    "scheme": "pair",
+    "depth": 4,
+    "iterations": 96,
+    "blend": 0.03,
+    "n": 413,
+    "pFound": 0.7291747613841979,
+    "nDCG": 0.8667570576931778
+  },
+  {
+    "name": "pair-d4-i96",
+    "scheme": "pair",
+    "depth": 4,
+    "iterations": 96,
+    "blend": 0.1,
+    "n": 413,
+    "pFound": 0.7291277745341103,
+    "nDCG": 0.8667145956373293
+  },
+  {
+    "name": "pair-d4-i96",
+    "scheme": "pair",
+    "depth": 4,
+    "iterations": 96,
+    "blend": 0.3,
+    "n": 413,
+    "pFound": 0.729638824218264,
+    "nDCG": 0.8686829545781465
+  },
+  {
+    "name": "pair-d6-i160",
+    "scheme": "pair",
+    "depth": 6,
+    "iterations": 160,
+    "blend": 0.0,
+    "n": 413,
+    "pFound": 0.7340013539376162,
+    "nDCG": 0.8750386076250568
+  },
+  {
+    "name": "pair-d6-i160",
+    "scheme": "pair",
+    "depth": 6,
+    "iterations": 160,
+    "blend": 0.03,
+    "n": 413,
+    "pFound": 0.7342459455672097,
+    "nDCG": 0.8756735295589042
+  },
+  {
+    "name": "pair-d6-i160",
+    "scheme": "pair",
+    "depth": 6,
+    "iterations": 160,
+    "blend": 0.1,
+    "n": 413,
+    "pFound": 0.7342314863698891,
+    "nDCG": 0.8757011031121651
+  },
+  {
+    "name": "pair-d6-i160",
+    "scheme": "pair",
+    "depth": 6,
+    "iterations": 160,
+    "blend": 0.3,
+    "n": 413,
+    "pFound": 0.7339712851009904,
+    "nDCG": 0.8763149589714861
+  },
+  {
+    "name": "pair-d7-i256",
+    "scheme": "pair",
+    "depth": 7,
+    "iterations": 256,
+    "blend": 0.0,
+    "n": 413,
+    "pFound": 0.734699523574048,
+    "nDCG": 0.8787863082479282
+  },
+  {
+    "name": "pair-d7-i256",
+    "scheme": "pair",
+    "depth": 7,
+    "iterations": 256,
+    "blend": 0.03,
+    "n": 413,
+    "pFound": 0.7348328845025003,
+    "nDCG": 0.8790794176571202
+  },
+  {
+    "name": "pair-d7-i256",
+    "scheme": "pair",
+    "depth": 7,
+    "iterations": 256,
+    "blend": 0.1,
+    "n": 413,
+    "pFound": 0.7348105316121434,
+    "nDCG": 0.8791021535606676
+  },
+  {
+    "name": "pair-d7-i256",
+    "scheme": "pair",
+    "depth": 7,
+    "iterations": 256,
+    "blend": 0.3,
+    "n": 413,
+    "pFound": 0.734769231756174,
+    "nDCG": 0.8795646566376089
+  },
+  {
+    "name": "regression-d4-i96",
+    "scheme": "regression",
+    "depth": 4,
+    "iterations": 96,
+    "blend": 0.0,
+    "n": 413,
+    "pFound": 0.726358310181695,
+    "nDCG": 0.8585759360899932
+  },
+  {
+    "name": "regression-d4-i96",
+    "scheme": "regression",
+    "depth": 4,
+    "iterations": 96,
+    "blend": 0.03,
+    "n": 413,
+    "pFound": 0.7260767915584558,
+    "nDCG": 0.8582023484776836
+  },
+  {
+    "name": "regression-d4-i96",
+    "scheme": "regression",
+    "depth": 4,
+    "iterations": 96,
+    "blend": 0.1,
+    "n": 413,
+    "pFound": 0.7251321149615423,
+    "nDCG": 0.8562922511314635
+  },
+  {
+    "name": "regression-d4-i96",
+    "scheme": "regression",
+    "depth": 4,
+    "iterations": 96,
+    "blend": 0.3,
+    "n": 413,
+    "pFound": 0.7233069652390415,
+    "nDCG": 0.8550175193349444
+  },
+  {
+    "name": "regression-d6-i160",
+    "scheme": "regression",
+    "depth": 6,
+    "iterations": 160,
+    "blend": 0.0,
+    "n": 413,
+    "pFound": 0.7306788204341024,
+    "nDCG": 0.8686343865324392
+  },
+  {
+    "name": "regression-d6-i160",
+    "scheme": "regression",
+    "depth": 6,
+    "iterations": 160,
+    "blend": 0.03,
+    "n": 413,
+    "pFound": 0.7308261719685746,
+    "nDCG": 0.8697576861693781
+  },
+  {
+    "name": "regression-d6-i160",
+    "scheme": "regression",
+    "depth": 6,
+    "iterations": 160,
+    "blend": 0.1,
+    "n": 413,
+    "pFound": 0.7301754178038968,
+    "nDCG": 0.8670271835866711
+  },
+  {
+    "name": "regression-d6-i160",
+    "scheme": "regression",
+    "depth": 6,
+    "iterations": 160,
+    "blend": 0.3,
+    "n": 413,
+    "pFound": 0.7276917944609786,
+    "nDCG": 0.8611256890686886
+  },
+  {
+    "name": "regression-d7-i256",
+    "scheme": "regression",
+    "depth": 7,
+    "iterations": 256,
+    "blend": 0.0,
+    "n": 413,
+    "pFound": 0.7318411631019617,
+    "nDCG": 0.873880364254254
+  },
+  {
+    "name": "regression-d7-i256",
+    "scheme": "regression",
+    "depth": 7,
+    "iterations": 256,
+    "blend": 0.03,
+    "n": 413,
+    "pFound": 0.7318762711785458,
+    "nDCG": 0.8746100439697213
+  },
+  {
+    "name": "regression-d7-i256",
+    "scheme": "regression",
+    "depth": 7,
+    "iterations": 256,
+    "blend": 0.1,
+    "n": 413,
+    "pFound": 0.7319256462435261,
+    "nDCG": 0.8740761694945965
+  },
+  {
+    "name": "regression-d7-i256",
+    "scheme": "regression",
+    "depth": 7,
+    "iterations": 256,
+    "blend": 0.3,
+    "n": 413,
+    "pFound": 0.7295932714332953,
+    "nDCG": 0.8679496922026855
+  }
+]

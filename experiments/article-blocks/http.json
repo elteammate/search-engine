@@ -1,0 +1,1987 @@
+{
+  "documents": 10031579,
+  "panels": {
+    "adaptive": {
+      "1_to_20pct": {
+        "faster": 3,
+        "groups": 3,
+        "n": 3,
+        "paired": {
+          "p50_ms": {
+            "after": 50.4984155,
+            "before": 52.728069500000004,
+            "delta": -2.2296540000000036,
+            "paired_ci95": [
+              -17.843937500000003,
+              -1.6296580000000063
+            ]
+          },
+          "p95_ms": {
+            "after": 51.0984115,
+            "before": 68.342353,
+            "delta": -17.243941500000005,
+            "paired_ci95": [
+              -17.843937500000003,
+              -1.6296580000000063
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 132061,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 150,
+          "indexed": {
+            "available": 133217,
+            "bytes": 10102451,
+            "bytes_read": 266200,
+            "decoded": 42220,
+            "postings": 1924055,
+            "read": 1156,
+            "read_runs": 823,
+            "rows_bypassed": 172538
+          },
+          "indexed_queries": 1,
+          "payload_bytes": 54343816,
+          "payload_read": 44507565,
+          "payload_skipped": 9836251,
+          "postings": 10794978,
+          "postings_decoded": 8913143,
+          "postings_skipped": 1881835,
+          "pruned": 522084,
+          "scored": 713182,
+          "skipping_queries": 1
+        }
+      },
+      "20_to_50pct": {
+        "faster": 43,
+        "groups": 43,
+        "n": 43,
+        "paired": {
+          "p50_ms": {
+            "after": 29.194218,
+            "before": 140.7510825,
+            "delta": -111.55686449999999,
+            "paired_ci95": [
+              -124.57512899999998,
+              -90.11359999999999
+            ]
+          },
+          "p95_ms": {
+            "after": 69.5164805,
+            "before": 304.202884,
+            "delta": -234.68640349999998,
+            "paired_ci95": [
+              -305.37681050000003,
+              -154.536881
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 16766548,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 2150,
+          "indexed": {
+            "available": 16961370,
+            "bytes": 1990698974,
+            "bytes_read": 38545075,
+            "decoded": 6832967,
+            "postings": 378388659,
+            "read": 194822,
+            "read_runs": 148007,
+            "rows_bypassed": 56961169
+          },
+          "indexed_queries": 43,
+          "payload_bytes": 2228571260,
+          "payload_read": 276417361,
+          "payload_skipped": 1952153899,
+          "postings": 425603561,
+          "postings_decoded": 54047869,
+          "postings_skipped": 371555692,
+          "pruned": 46902455,
+          "scored": 57068386,
+          "skipping_queries": 43
+        }
+      },
+      "50pct_plus": {
+        "faster": 50,
+        "groups": 50,
+        "n": 50,
+        "paired": {
+          "p50_ms": {
+            "after": 38.750736,
+            "before": 259.082621,
+            "delta": -220.331885,
+            "paired_ci95": [
+              -254.28024150000002,
+              -168.62771449999997
+            ]
+          },
+          "p95_ms": {
+            "after": 100.2188295,
+            "before": 420.590599,
+            "delta": -320.3717695,
+            "paired_ci95": [
+              -363.019044,
+              -235.75583550000002
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 23805040,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 2500,
+          "indexed": {
+            "available": 23981035,
+            "bytes": 4478172971,
+            "bytes_read": 48604513,
+            "decoded": 8211228,
+            "postings": 846799433,
+            "read": 175995,
+            "read_runs": 111026,
+            "rows_bypassed": 63277969
+          },
+          "indexed_queries": 50,
+          "payload_bytes": 4844936195,
+          "payload_read": 415367737,
+          "payload_skipped": 4429568458,
+          "postings": 921115735,
+          "postings_decoded": 82527530,
+          "postings_skipped": 838588205,
+          "pruned": 57335384,
+          "scored": 63507914,
+          "skipping_queries": 50
+        }
+      },
+      "accelerated": {
+        "faster": 94,
+        "groups": 94,
+        "n": 94,
+        "paired": {
+          "p50_ms": {
+            "after": 29.619159500000002,
+            "before": 165.5844335,
+            "delta": -135.965274,
+            "paired_ci95": [
+              -185.336185,
+              -116.99728695
+            ]
+          },
+          "p95_ms": {
+            "after": 97.1330375,
+            "before": 374.9363455,
+            "delta": -277.803308,
+            "paired_ci95": [
+              -350.124543,
+              -239.238992
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 40703649,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 4700,
+          "indexed": {
+            "available": 41075622,
+            "bytes": 6478974396,
+            "bytes_read": 87415788,
+            "decoded": 15086415,
+            "postings": 1227112147,
+            "read": 371973,
+            "read_runs": 259856,
+            "rows_bypassed": 120411676
+          },
+          "indexed_queries": 94,
+          "payload_bytes": 7100066202,
+          "payload_read": 708507594,
+          "payload_skipped": 6391558608,
+          "postings": 1351944694,
+          "postings_decoded": 139918962,
+          "postings_skipped": 1212025732,
+          "pruned": 104369086,
+          "scored": 120752970,
+          "skipping_queries": 94
+        }
+      },
+      "all": {
+        "faster": 96,
+        "groups": 96,
+        "n": 96,
+        "paired": {
+          "p50_ms": {
+            "after": 30.4269495,
+            "before": 162.033825,
+            "delta": -131.6068755,
+            "paired_ci95": [
+              -174.83165628749998,
+              -115.540092
+            ]
+          },
+          "p95_ms": {
+            "after": 97.1330375,
+            "before": 374.9363455,
+            "delta": -277.803308,
+            "paired_ci95": [
+              -350.17640200000005,
+              -239.82136616250023
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 40703649,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 4800,
+          "indexed": {
+            "available": 41075622,
+            "bytes": 6478974396,
+            "bytes_read": 87415788,
+            "decoded": 15086415,
+            "postings": 1227112147,
+            "read": 371973,
+            "read_runs": 259856,
+            "rows_bypassed": 120411676
+          },
+          "indexed_queries": 94,
+          "payload_bytes": 7127851271,
+          "payload_read": 736292663,
+          "payload_skipped": 6391558608,
+          "postings": 1357514274,
+          "postings_decoded": 145488542,
+          "postings_skipped": 1212025732,
+          "pruned": 104759923,
+          "scored": 121289482,
+          "skipping_queries": 94
+        }
+      },
+      "en": {
+        "faster": 48,
+        "groups": 48,
+        "n": 48,
+        "paired": {
+          "p50_ms": {
+            "after": 43.66002,
+            "before": 225.93472350000002,
+            "delta": -182.27470350000002,
+            "paired_ci95": [
+              -253.46724499999996,
+              -109.33303800000002
+            ]
+          },
+          "p95_ms": {
+            "after": 100.2188295,
+            "before": 420.590599,
+            "delta": -320.3717695,
+            "paired_ci95": [
+              -363.019044,
+              -235.75583550000002
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 21186579,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 2400,
+          "indexed": {
+            "available": 21329365,
+            "bytes": 3988997123,
+            "bytes_read": 41470665,
+            "decoded": 6938659,
+            "postings": 753537497,
+            "read": 142786,
+            "read_runs": 87622,
+            "rows_bypassed": 55309386
+          },
+          "indexed_queries": 46,
+          "payload_bytes": 4381270616,
+          "payload_read": 433744158,
+          "payload_skipped": 3947526458,
+          "postings": 832911847,
+          "postings_decoded": 86313009,
+          "postings_skipped": 746598838,
+          "pruned": 51122472,
+          "scored": 56067011,
+          "skipping_queries": 46
+        }
+      },
+      "fr": {
+        "faster": 48,
+        "groups": 48,
+        "n": 48,
+        "paired": {
+          "p50_ms": {
+            "after": 29.124862,
+            "before": 147.55265599999998,
+            "delta": -118.42779399999998,
+            "paired_ci95": [
+              -144.05417300000002,
+              -98.198272
+            ]
+          },
+          "p95_ms": {
+            "after": 69.5164805,
+            "before": 304.202884,
+            "delta": -234.68640349999998,
+            "paired_ci95": [
+              -299.94997,
+              -191.29269749999997
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 19517070,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 2400,
+          "indexed": {
+            "available": 19746257,
+            "bytes": 2489977273,
+            "bytes_read": 45945123,
+            "decoded": 8147756,
+            "postings": 473574650,
+            "read": 229187,
+            "read_runs": 172234,
+            "rows_bypassed": 65102290
+          },
+          "indexed_queries": 48,
+          "payload_bytes": 2746580655,
+          "payload_read": 302548505,
+          "payload_skipped": 2444032150,
+          "postings": 524602427,
+          "postings_decoded": 59175533,
+          "postings_skipped": 465426894,
+          "pruned": 53637451,
+          "scored": 65222471,
+          "skipping_queries": 48
+        }
+      },
+      "ordinary": {
+        "faster": 2,
+        "groups": 2,
+        "n": 2,
+        "paired": {
+          "p50_ms": {
+            "after": 31.034613999999998,
+            "before": 32.7778575,
+            "delta": -1.7432435000000055,
+            "paired_ci95": [
+              -1.7432435000000055,
+              -1.6296580000000063
+            ]
+          },
+          "p95_ms": {
+            "after": 51.0984115,
+            "before": 52.728069500000004,
+            "delta": -1.6296580000000063,
+            "paired_ci95": [
+              -1.7432435000000055,
+              -1.6296580000000063
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 0,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 100,
+          "indexed": {
+            "available": 0,
+            "bytes": 0,
+            "bytes_read": 0,
+            "decoded": 0,
+            "postings": 0,
+            "read": 0,
+            "read_runs": 0,
+            "rows_bypassed": 0
+          },
+          "indexed_queries": 0,
+          "payload_bytes": 27785069,
+          "payload_read": 27785069,
+          "payload_skipped": 0,
+          "postings": 5569580,
+          "postings_decoded": 5569580,
+          "postings_skipped": 0,
+          "pruned": 390837,
+          "scored": 536512,
+          "skipping_queries": 0
+        }
+      },
+      "pre_l2": "8eab0492dab385f8046611724fa1b5a8efd5a303ab70dab4275c63fbe910306f",
+      "reranked_and_counts": "c5e8690bc5fa946d03257b07f5a58b8ab054324866a9ee080988c309b1a203b0"
+    },
+    "aliases": {
+      "1_to_20pct": {
+        "faster": 28,
+        "groups": 40,
+        "n": 40,
+        "paired": {
+          "p50_ms": {
+            "after": 19.780766,
+            "before": 20.5504315,
+            "delta": -0.7696654999999986,
+            "paired_ci95": [
+              -5.125217499999998,
+              6.091394000000001
+            ]
+          },
+          "p95_ms": {
+            "after": 58.73369649999999,
+            "before": 61.6162095,
+            "delta": -2.882513000000003,
+            "paired_ci95": [
+              -17.232194,
+              12.887338
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 297570,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 2000,
+          "indexed": {
+            "available": 299155,
+            "bytes": 18671654,
+            "bytes_read": 325620,
+            "decoded": 56682,
+            "postings": 3666994,
+            "read": 1585,
+            "read_runs": 834,
+            "rows_bypassed": 4532492
+          },
+          "indexed_queries": 2,
+          "payload_bytes": 154640598,
+          "payload_read": 136294564,
+          "payload_skipped": 18346034,
+          "postings": 30547242,
+          "postings_decoded": 26936930,
+          "postings_skipped": 3610312,
+          "pruned": 26695660,
+          "scored": 28401429,
+          "skipping_queries": 2
+        }
+      },
+      "20_to_50pct": {
+        "faster": 17,
+        "groups": 17,
+        "n": 17,
+        "paired": {
+          "p50_ms": {
+            "after": 17.0893175,
+            "before": 83.20611450000001,
+            "delta": -66.11679700000002,
+            "paired_ci95": [
+              -90.6744215,
+              -48.07848849999999
+            ]
+          },
+          "p95_ms": {
+            "after": 78.440279,
+            "before": 208.64358499999997,
+            "delta": -130.20330599999997,
+            "paired_ci95": [
+              -157.514527,
+              -36.292137
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 2795681,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 850,
+          "indexed": {
+            "available": 2820197,
+            "bytes": 316001985,
+            "bytes_read": 3665350,
+            "decoded": 643960,
+            "postings": 59337842,
+            "read": 24516,
+            "read_runs": 17381,
+            "rows_bypassed": 59760078
+          },
+          "indexed_queries": 17,
+          "payload_bytes": 358984502,
+          "payload_read": 46647867,
+          "payload_skipped": 312336635,
+          "postings": 67885112,
+          "postings_decoded": 9191230,
+          "postings_skipped": 58693882,
+          "pruned": 56629284,
+          "scored": 59936758,
+          "skipping_queries": 17
+        }
+      },
+      "50pct_plus": {
+        "faster": 3,
+        "groups": 3,
+        "n": 3,
+        "paired": {
+          "p50_ms": {
+            "after": 61.5506065,
+            "before": 244.406876,
+            "delta": -182.8562695,
+            "paired_ci95": [
+              -266.598164,
+              -155.7616195
+            ]
+          },
+          "p95_ms": {
+            "after": 88.6452565,
+            "before": 328.1487705,
+            "delta": -239.503514,
+            "paired_ci95": [
+              -266.598164,
+              -155.7616195
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 624383,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 150,
+          "indexed": {
+            "available": 626273,
+            "bytes": 169755798,
+            "bytes_read": 701163,
+            "decoded": 118343,
+            "postings": 31574634,
+            "read": 1890,
+            "read_runs": 1301,
+            "rows_bypassed": 24466398
+          },
+          "indexed_queries": 3,
+          "payload_bytes": 189035626,
+          "payload_read": 19980991,
+          "payload_skipped": 169054635,
+          "postings": 35432817,
+          "postings_decoded": 3976526,
+          "postings_skipped": 31456291,
+          "pruned": 23372911,
+          "scored": 24480486,
+          "skipping_queries": 3
+        }
+      },
+      "accelerated": {
+        "faster": 22,
+        "groups": 22,
+        "n": 22,
+        "paired": {
+          "p50_ms": {
+            "after": 17.8573795,
+            "before": 83.20611450000001,
+            "delta": -65.348735,
+            "paired_ci95": [
+              -94.092974,
+              -54.2969495
+            ]
+          },
+          "p95_ms": {
+            "after": 78.440279,
+            "before": 244.406876,
+            "delta": -165.966597,
+            "paired_ci95": [
+              -266.598164,
+              -60.30029099999999
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 3717634,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 1100,
+          "indexed": {
+            "available": 3745625,
+            "bytes": 504429437,
+            "bytes_read": 4692133,
+            "decoded": 818985,
+            "postings": 94579470,
+            "read": 27991,
+            "read_runs": 19516,
+            "rows_bypassed": 88758968
+          },
+          "indexed_queries": 22,
+          "payload_bytes": 574827042,
+          "payload_read": 75089738,
+          "payload_skipped": 499737304,
+          "postings": 108566927,
+          "postings_decoded": 14806442,
+          "postings_skipped": 93760485,
+          "pruned": 84420903,
+          "scored": 88966270,
+          "skipping_queries": 22
+        }
+      },
+      "all": {
+        "faster": 75,
+        "groups": 96,
+        "n": 96,
+        "paired": {
+          "p50_ms": {
+            "after": 10.9133295,
+            "before": 15.727704,
+            "delta": -4.8143745,
+            "paired_ci95": [
+              -9.637101999999999,
+              -0.4060215000000005
+            ]
+          },
+          "p95_ms": {
+            "after": 61.5506065,
+            "before": 138.74057,
+            "delta": -77.18996349999999,
+            "paired_ci95": [
+              -175.5975125,
+              -33.7469935
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 3717634,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 4729,
+          "indexed": {
+            "available": 3745625,
+            "bytes": 504429437,
+            "bytes_read": 4692133,
+            "decoded": 818985,
+            "postings": 94579470,
+            "read": 27991,
+            "read_runs": 19516,
+            "rows_bypassed": 88758968
+          },
+          "indexed_queries": 22,
+          "payload_bytes": 705002183,
+          "payload_read": 205264879,
+          "payload_skipped": 499737304,
+          "postings": 134323250,
+          "postings_decoded": 40562765,
+          "postings_skipped": 93760485,
+          "pruned": 107033986,
+          "scored": 113264180,
+          "skipping_queries": 22
+        }
+      },
+      "en": {
+        "faster": 35,
+        "groups": 48,
+        "n": 48,
+        "paired": {
+          "p50_ms": {
+            "after": 15.425214,
+            "before": 18.417856,
+            "delta": -2.992642,
+            "paired_ci95": [
+              -10.2919475,
+              0.5773820000000001
+            ]
+          },
+          "p95_ms": {
+            "after": 68.8093635,
+            "before": 194.0220995,
+            "delta": -125.21273599999999,
+            "paired_ci95": [
+              -263.171999,
+              -9.952849925000212
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 1690025,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 2360,
+          "indexed": {
+            "available": 1705402,
+            "bytes": 249603509,
+            "bytes_read": 2343534,
+            "decoded": 412093,
+            "postings": 47186159,
+            "read": 15377,
+            "read_runs": 10048,
+            "rows_bypassed": 41305097
+          },
+          "indexed_queries": 9,
+          "payload_bytes": 377615213,
+          "payload_read": 130355238,
+          "payload_skipped": 247259975,
+          "postings": 72592197,
+          "postings_decoded": 25818131,
+          "postings_skipped": 46774066,
+          "pruned": 55716557,
+          "scored": 58461108,
+          "skipping_queries": 9
+        }
+      },
+      "fr": {
+        "faster": 40,
+        "groups": 48,
+        "n": 48,
+        "paired": {
+          "p50_ms": {
+            "after": 6.6721955,
+            "before": 7.3548184999999995,
+            "delta": -0.6826229999999995,
+            "paired_ci95": [
+              -15.185853999999999,
+              0.5093804999999998
+            ]
+          },
+          "p95_ms": {
+            "after": 52.631828,
+            "before": 120.720267,
+            "delta": -68.08843900000001,
+            "paired_ci95": [
+              -157.514527,
+              -29.927829000000003
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 2027609,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 2369,
+          "indexed": {
+            "available": 2040223,
+            "bytes": 254825928,
+            "bytes_read": 2348599,
+            "decoded": 406892,
+            "postings": 47393311,
+            "read": 12614,
+            "read_runs": 9468,
+            "rows_bypassed": 47453871
+          },
+          "indexed_queries": 13,
+          "payload_bytes": 327386970,
+          "payload_read": 74909641,
+          "payload_skipped": 252477329,
+          "postings": 61731053,
+          "postings_decoded": 14744634,
+          "postings_skipped": 46986419,
+          "pruned": 51317429,
+          "scored": 54803072,
+          "skipping_queries": 13
+        }
+      },
+      "ordinary": {
+        "faster": 53,
+        "groups": 74,
+        "n": 74,
+        "paired": {
+          "p50_ms": {
+            "after": 5.806179,
+            "before": 6.217143500000001,
+            "delta": -0.4109645000000004,
+            "paired_ci95": [
+              -1.0037150000000015,
+              1.0149915000000007
+            ]
+          },
+          "p95_ms": {
+            "after": 58.611672999999996,
+            "before": 58.0182255,
+            "delta": 0.5934474999999964,
+            "paired_ci95": [
+              -15.452515000000005,
+              22.955312999999997
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 0,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 3629,
+          "indexed": {
+            "available": 0,
+            "bytes": 0,
+            "bytes_read": 0,
+            "decoded": 0,
+            "postings": 0,
+            "read": 0,
+            "read_runs": 0,
+            "rows_bypassed": 0
+          },
+          "indexed_queries": 0,
+          "payload_bytes": 130175141,
+          "payload_read": 130175141,
+          "payload_skipped": 0,
+          "postings": 25756323,
+          "postings_decoded": 25756323,
+          "postings_skipped": 0,
+          "pruned": 22613083,
+          "scored": 24297910,
+          "skipping_queries": 0
+        }
+      },
+      "pre_l2": "58cc9b473c9a3c65b108dd7b8608f671683169b42fa8ee5a417e6eca0385f095",
+      "reranked_and_counts": "8111d4ab6f164b3053f918f3c6e34ec00e2fdbb16cc74c482f921c75e8cd0699",
+      "under_1pct": {
+        "faster": 27,
+        "groups": 36,
+        "n": 36,
+        "paired": {
+          "p50_ms": {
+            "after": 1.846704,
+            "before": 1.8909425,
+            "delta": -0.04423850000000007,
+            "paired_ci95": [
+              -0.3089965000000001,
+              0.20325649999999995
+            ]
+          },
+          "p95_ms": {
+            "after": 7.8523415000000005,
+            "before": 7.3548184999999995,
+            "delta": 0.49752300000000105,
+            "paired_ci95": [
+              -0.4067804999999991,
+              2.100602500000001
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 0,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 1729,
+          "indexed": {
+            "available": 0,
+            "bytes": 0,
+            "bytes_read": 0,
+            "decoded": 0,
+            "postings": 0,
+            "read": 0,
+            "read_runs": 0,
+            "rows_bypassed": 0
+          },
+          "indexed_queries": 0,
+          "payload_bytes": 2341457,
+          "payload_read": 2341457,
+          "payload_skipped": 0,
+          "postings": 458079,
+          "postings_decoded": 458079,
+          "postings_skipped": 0,
+          "pruned": 336131,
+          "scored": 445507,
+          "skipping_queries": 0
+        }
+      }
+    },
+    "body": {
+      "all": {
+        "faster": 15,
+        "groups": 16,
+        "n": 24,
+        "paired": {
+          "p50_ms": {
+            "after": 88.33246349999999,
+            "before": 111.033314,
+            "delta": -22.700850500000016,
+            "paired_ci95": [
+              -50.54117500000001,
+              9.355541837499825
+            ]
+          },
+          "p95_ms": {
+            "after": 219.26695949999998,
+            "before": 203.76675999999998,
+            "delta": 15.500199500000008,
+            "paired_ci95": [
+              -53.88189000000003,
+              55.357084499999985
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 5,
+          "blocks_skipped": 0,
+          "forward_checked": 1304,
+          "forward_reads": 1304,
+          "hits": 1200,
+          "indexed": {
+            "available": 0,
+            "bytes": 0,
+            "bytes_read": 0,
+            "decoded": 0,
+            "postings": 0,
+            "read": 0,
+            "read_runs": 0,
+            "rows_bypassed": 0
+          },
+          "indexed_queries": 0,
+          "payload_bytes": 89549403,
+          "payload_read": 89549403,
+          "payload_skipped": 0,
+          "postings": 17257924,
+          "postings_decoded": 17257924,
+          "postings_skipped": 0,
+          "pruned": 0,
+          "scored": 2500308,
+          "skipping_queries": 0
+        }
+      },
+      "pre_l2": "1d624222c9a04cce6c97c62b8eb399cff65adf9e7b90f8580f802900aa789b90",
+      "reranked_and_counts": "877504631ecd1788e7a0a1d180d2713f1b36cebfdce923b235ae91d7929850bf"
+    },
+    "date": {
+      "all": {
+        "faster": 23,
+        "groups": 16,
+        "n": 32,
+        "paired": {
+          "p50_ms": {
+            "after": 20.087688999999997,
+            "before": 20.6861215,
+            "delta": -0.5984325000000013,
+            "paired_ci95": [
+              -10.938047000000001,
+              1.2630549999999996
+            ]
+          },
+          "p95_ms": {
+            "after": 36.8364735,
+            "before": 81.53568,
+            "delta": -44.6992065,
+            "paired_ci95": [
+              -62.86241350000001,
+              5.667245999999999
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 468114,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 1600,
+          "indexed": {
+            "available": 469792,
+            "bytes": 62982531,
+            "bytes_read": 429917,
+            "decoded": 71551,
+            "postings": 11738370,
+            "read": 1678,
+            "read_runs": 776,
+            "rows_bypassed": 3266577
+          },
+          "indexed_queries": 3,
+          "payload_bytes": 131792297,
+          "payload_read": 69239683,
+          "payload_skipped": 62552614,
+          "postings": 25439513,
+          "postings_decoded": 13772694,
+          "postings_skipped": 11666819,
+          "pruned": 6285130,
+          "scored": 6792046,
+          "skipping_queries": 3
+        }
+      },
+      "pre_l2": "a23a8f6640053c5daeeaa83bbcafb954609ee2eb821440b2f65bf90a17f079ad",
+      "reranked_and_counts": "e71b27d558c75fece80958dacc99d7efae0e581c4bec1c2310e6d123dbfd99e1"
+    },
+    "filtered": {
+      "all": {
+        "faster": 24,
+        "groups": 24,
+        "n": 24,
+        "paired": {
+          "p50_ms": {
+            "after": 30.469648499999998,
+            "before": 182.49882350000001,
+            "delta": -152.029175,
+            "paired_ci95": [
+              -202.39053299999998,
+              -118.026434
+            ]
+          },
+          "p95_ms": {
+            "after": 75.1564435,
+            "before": 398.17597149999995,
+            "delta": -323.0195279999999,
+            "paired_ci95": [
+              -348.87226749999996,
+              -203.928687
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 9229240,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 1200,
+          "indexed": {
+            "available": 9293571,
+            "bytes": 1475795561,
+            "bytes_read": 19649688,
+            "decoded": 3383765,
+            "postings": 280969071,
+            "read": 64331,
+            "read_runs": 43984,
+            "rows_bypassed": 52389840
+          },
+          "indexed_queries": 23,
+          "payload_bytes": 1652338546,
+          "payload_read": 196192673,
+          "payload_skipped": 1456145873,
+          "postings": 315818790,
+          "postings_decoded": 38233484,
+          "postings_skipped": 277585306,
+          "pruned": 49640283,
+          "scored": 53313023,
+          "skipping_queries": 23
+        }
+      },
+      "pre_l2": "1f793d4b6a8314eaec65f23fe6d41cf97d663a70ba177a36b89c941693d36f5f",
+      "reranked_and_counts": "bd212d0f4764a33373fa2ef64cd3ad1d951b21a2c7261ef9a57e87c735af69da"
+    },
+    "half": {
+      "1_to_20pct": {
+        "faster": 3,
+        "groups": 3,
+        "n": 3,
+        "paired": {
+          "p50_ms": {
+            "after": 50.91454400000001,
+            "before": 52.990741,
+            "delta": -2.0761969999999934,
+            "paired_ci95": [
+              -17.972265499999992,
+              -1.0565840000000009
+            ]
+          },
+          "p95_ms": {
+            "after": 51.381953,
+            "before": 68.8868095,
+            "delta": -17.504856499999995,
+            "paired_ci95": [
+              -17.972265499999992,
+              -1.0565840000000009
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 132061,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 150,
+          "indexed": {
+            "available": 133217,
+            "bytes": 10102451,
+            "bytes_read": 266200,
+            "decoded": 42220,
+            "postings": 1924055,
+            "read": 1156,
+            "read_runs": 823,
+            "rows_bypassed": 172538
+          },
+          "indexed_queries": 1,
+          "payload_bytes": 54343816,
+          "payload_read": 44507565,
+          "payload_skipped": 9836251,
+          "postings": 10794978,
+          "postings_decoded": 8913143,
+          "postings_skipped": 1881835,
+          "pruned": 522084,
+          "scored": 713182,
+          "skipping_queries": 1
+        }
+      },
+      "20_to_50pct": {
+        "faster": 43,
+        "groups": 43,
+        "n": 43,
+        "paired": {
+          "p50_ms": {
+            "after": 28.562193999999998,
+            "before": 129.3282805,
+            "delta": -100.7660865,
+            "paired_ci95": [
+              -116.70991049999999,
+              -88.4922505
+            ]
+          },
+          "p95_ms": {
+            "after": 62.990121,
+            "before": 218.0279495,
+            "delta": -155.0378285,
+            "paired_ci95": [
+              -316.777278,
+              -128.8743095
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 16779898,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 2150,
+          "indexed": {
+            "available": 16961370,
+            "bytes": 1990698974,
+            "bytes_read": 37597739,
+            "decoded": 6668146,
+            "postings": 378388659,
+            "read": 181472,
+            "read_runs": 141575,
+            "rows_bypassed": 31614832
+          },
+          "indexed_queries": 43,
+          "payload_bytes": 2228571260,
+          "payload_read": 275470025,
+          "payload_skipped": 1953101235,
+          "postings": 425603561,
+          "postings_decoded": 53883048,
+          "postings_skipped": 371720513,
+          "pruned": 25708519,
+          "scored": 31708815,
+          "skipping_queries": 43
+        }
+      },
+      "50pct_plus": {
+        "faster": 50,
+        "groups": 50,
+        "n": 50,
+        "paired": {
+          "p50_ms": {
+            "after": 29.7741835,
+            "before": 251.522738,
+            "delta": -221.7485545,
+            "paired_ci95": [
+              -256.92700049999996,
+              -172.531201
+            ]
+          },
+          "p95_ms": {
+            "after": 82.968743,
+            "before": 423.4876465,
+            "delta": -340.51890349999996,
+            "paired_ci95": [
+              -394.5505585,
+              -282.9195685
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 23807127,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 2500,
+          "indexed": {
+            "available": 23981035,
+            "bytes": 4478172971,
+            "bytes_read": 48188879,
+            "decoded": 8131594,
+            "postings": 846799433,
+            "read": 173908,
+            "read_runs": 109675,
+            "rows_bypassed": 75356502
+          },
+          "indexed_queries": 50,
+          "payload_bytes": 4844936195,
+          "payload_read": 414952103,
+          "payload_skipped": 4429984092,
+          "postings": 921115735,
+          "postings_decoded": 82447896,
+          "postings_skipped": 838667839,
+          "pruned": 68900303,
+          "scored": 75593637,
+          "skipping_queries": 50
+        }
+      },
+      "accelerated": {
+        "faster": 94,
+        "groups": 94,
+        "n": 94,
+        "paired": {
+          "p50_ms": {
+            "after": 29.15383,
+            "before": 156.8485355,
+            "delta": -127.6947055,
+            "paired_ci95": [
+              -170.2595255,
+              -112.95005749999997
+            ]
+          },
+          "p95_ms": {
+            "after": 70.678659,
+            "before": 403.075511,
+            "delta": -332.396852,
+            "paired_ci95": [
+              -382.2604745,
+              -276.10840950000005
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 40719086,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 4700,
+          "indexed": {
+            "available": 41075622,
+            "bytes": 6478974396,
+            "bytes_read": 86052818,
+            "decoded": 14841960,
+            "postings": 1227112147,
+            "read": 356536,
+            "read_runs": 252073,
+            "rows_bypassed": 107143872
+          },
+          "indexed_queries": 94,
+          "payload_bytes": 7100066202,
+          "payload_read": 707144624,
+          "payload_skipped": 6392921578,
+          "postings": 1351944694,
+          "postings_decoded": 139674507,
+          "postings_skipped": 1212270187,
+          "pruned": 94740069,
+          "scored": 107479122,
+          "skipping_queries": 94
+        }
+      },
+      "all": {
+        "faster": 96,
+        "groups": 96,
+        "n": 96,
+        "paired": {
+          "p50_ms": {
+            "after": 29.261959,
+            "before": 156.105267,
+            "delta": -126.843308,
+            "paired_ci95": [
+              -168.8588955,
+              -110.39938449999997
+            ]
+          },
+          "p95_ms": {
+            "after": 70.678659,
+            "before": 403.075511,
+            "delta": -332.396852,
+            "paired_ci95": [
+              -382.6829325,
+              -276.10840950000005
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 40719086,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 4800,
+          "indexed": {
+            "available": 41075622,
+            "bytes": 6478974396,
+            "bytes_read": 86052818,
+            "decoded": 14841960,
+            "postings": 1227112147,
+            "read": 356536,
+            "read_runs": 252073,
+            "rows_bypassed": 107143872
+          },
+          "indexed_queries": 94,
+          "payload_bytes": 7127851271,
+          "payload_read": 734929693,
+          "payload_skipped": 6392921578,
+          "postings": 1357514274,
+          "postings_decoded": 145244087,
+          "postings_skipped": 1212270187,
+          "pruned": 95130906,
+          "scored": 108015634,
+          "skipping_queries": 94
+        }
+      },
+      "en": {
+        "faster": 48,
+        "groups": 48,
+        "n": 48,
+        "paired": {
+          "p50_ms": {
+            "after": 31.267818,
+            "before": 211.3033345,
+            "delta": -180.0355165,
+            "paired_ci95": [
+              -249.7920315,
+              -127.67461
+            ]
+          },
+          "p95_ms": {
+            "after": 82.968743,
+            "before": 423.4876465,
+            "delta": -340.51890349999996,
+            "paired_ci95": [
+              -394.5505585,
+              -282.4372812125001
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 21190222,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 2400,
+          "indexed": {
+            "available": 21329365,
+            "bytes": 3988997123,
+            "bytes_read": 40852994,
+            "decoded": 6822769,
+            "postings": 753537497,
+            "read": 139143,
+            "read_runs": 84553,
+            "rows_bypassed": 70274164
+          },
+          "indexed_queries": 46,
+          "payload_bytes": 4381270616,
+          "payload_read": 433126487,
+          "payload_skipped": 3948144129,
+          "postings": 832911847,
+          "postings_decoded": 86197119,
+          "postings_skipped": 746714728,
+          "pruned": 65165474,
+          "scored": 71041390,
+          "skipping_queries": 46
+        }
+      },
+      "fr": {
+        "faster": 48,
+        "groups": 48,
+        "n": 48,
+        "paired": {
+          "p50_ms": {
+            "after": 28.202446000000002,
+            "before": 138.8111095,
+            "delta": -110.60866349999998,
+            "paired_ci95": [
+              -126.3310835,
+              -93.8920085
+            ]
+          },
+          "p95_ms": {
+            "after": 62.990121,
+            "before": 300.550242,
+            "delta": -237.56012100000004,
+            "paired_ci95": [
+              -316.777278,
+              -152.599205
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 19528864,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 2400,
+          "indexed": {
+            "available": 19746257,
+            "bytes": 2489977273,
+            "bytes_read": 45199824,
+            "decoded": 8019191,
+            "postings": 473574650,
+            "read": 217393,
+            "read_runs": 167520,
+            "rows_bypassed": 36869708
+          },
+          "indexed_queries": 48,
+          "payload_bytes": 2746580655,
+          "payload_read": 301803206,
+          "payload_skipped": 2444777449,
+          "postings": 524602427,
+          "postings_decoded": 59046968,
+          "postings_skipped": 465555459,
+          "pruned": 29965432,
+          "scored": 36974244,
+          "skipping_queries": 48
+        }
+      },
+      "ordinary": {
+        "faster": 2,
+        "groups": 2,
+        "n": 2,
+        "paired": {
+          "p50_ms": {
+            "after": 31.267818,
+            "before": 32.324402,
+            "delta": -1.0565840000000009,
+            "paired_ci95": [
+              -1.608787999999997,
+              -1.0565840000000009
+            ]
+          },
+          "p95_ms": {
+            "after": 51.381953,
+            "before": 52.990741,
+            "delta": -1.608787999999997,
+            "paired_ci95": [
+              -1.608787999999997,
+              -1.0565840000000009
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 0,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 100,
+          "indexed": {
+            "available": 0,
+            "bytes": 0,
+            "bytes_read": 0,
+            "decoded": 0,
+            "postings": 0,
+            "read": 0,
+            "read_runs": 0,
+            "rows_bypassed": 0
+          },
+          "indexed_queries": 0,
+          "payload_bytes": 27785069,
+          "payload_read": 27785069,
+          "payload_skipped": 0,
+          "postings": 5569580,
+          "postings_decoded": 5569580,
+          "postings_skipped": 0,
+          "pruned": 390837,
+          "scored": 536512,
+          "skipping_queries": 0
+        }
+      },
+      "pre_l2": "ef167bdba0c060e724d6c07b8a4dc920e493bb5791d96326d2dc3f7501e447b2",
+      "reranked_and_counts": "a65b947f86879ac76f576e2fdfcbf8d5348849babb5f153717f6164ec6d7aa45"
+    },
+    "questions": {
+      "1_to_20pct": {
+        "faster": 3,
+        "groups": 3,
+        "n": 3,
+        "paired": {
+          "p50_ms": {
+            "after": 75.80993749999999,
+            "before": 113.418508,
+            "delta": -37.60857050000001,
+            "paired_ci95": [
+              -57.7527745,
+              -5.371814000000015
+            ]
+          },
+          "p95_ms": {
+            "after": 96.884483,
+            "before": 130.45804650000002,
+            "delta": -33.57356350000002,
+            "paired_ci95": [
+              -57.7527745,
+              -5.371814000000015
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 132098,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 150,
+          "indexed": {
+            "available": 133217,
+            "bytes": 10102451,
+            "bytes_read": 255687,
+            "decoded": 40610,
+            "postings": 1924055,
+            "read": 1119,
+            "read_runs": 808,
+            "rows_bypassed": 3122484
+          },
+          "indexed_queries": 1,
+          "payload_bytes": 54343816,
+          "payload_read": 44497052,
+          "payload_skipped": 9846764,
+          "postings": 10794978,
+          "postings_decoded": 8911533,
+          "postings_skipped": 1883445,
+          "pruned": 7116728,
+          "scored": 7372734,
+          "skipping_queries": 1
+        }
+      },
+      "20_to_50pct": {
+        "faster": 43,
+        "groups": 43,
+        "n": 43,
+        "paired": {
+          "p50_ms": {
+            "after": 34.3216565,
+            "before": 143.88363149999998,
+            "delta": -109.56197499999998,
+            "paired_ci95": [
+              -135.35705141249997,
+              -92.243822
+            ]
+          },
+          "p95_ms": {
+            "after": 110.57998900000001,
+            "before": 283.546523,
+            "delta": -172.96653399999997,
+            "paired_ci95": [
+              -328.7247565,
+              -92.723951
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 16789842,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 2150,
+          "indexed": {
+            "available": 16961370,
+            "bytes": 1990698974,
+            "bytes_read": 34737663,
+            "decoded": 6157112,
+            "postings": 378388659,
+            "read": 171528,
+            "read_runs": 125034,
+            "rows_bypassed": 183314626
+          },
+          "indexed_queries": 43,
+          "payload_bytes": 2228571260,
+          "payload_read": 272609949,
+          "payload_skipped": 1955961311,
+          "postings": 425603561,
+          "postings_decoded": 53372014,
+          "postings_skipped": 372231547,
+          "pruned": 165834512,
+          "scored": 183658760,
+          "skipping_queries": 43
+        }
+      },
+      "50pct_plus": {
+        "faster": 50,
+        "groups": 50,
+        "n": 50,
+        "paired": {
+          "p50_ms": {
+            "after": 38.4920405,
+            "before": 287.67616,
+            "delta": -249.18411949999998,
+            "paired_ci95": [
+              -283.67770099999996,
+              -170.730688
+            ]
+          },
+          "p95_ms": {
+            "after": 101.977439,
+            "before": 415.3654415,
+            "delta": -313.38800249999997,
+            "paired_ci95": [
+              -366.52612150000004,
+              -236.272036
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 23823006,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 2500,
+          "indexed": {
+            "available": 23981035,
+            "bytes": 4478172971,
+            "bytes_read": 44851733,
+            "decoded": 7540550,
+            "postings": 846799433,
+            "read": 158029,
+            "read_runs": 97583,
+            "rows_bypassed": 404193101
+          },
+          "indexed_queries": 50,
+          "payload_bytes": 4844936195,
+          "payload_read": 411614957,
+          "payload_skipped": 4433321238,
+          "postings": 921115735,
+          "postings_decoded": 81856852,
+          "postings_skipped": 839258883,
+          "pruned": 386371007,
+          "scored": 404522883,
+          "skipping_queries": 50
+        }
+      },
+      "accelerated": {
+        "faster": 94,
+        "groups": 94,
+        "n": 94,
+        "paired": {
+          "p50_ms": {
+            "after": 37.3016925,
+            "before": 185.8122875,
+            "delta": -148.510595,
+            "paired_ci95": [
+              -174.37081849999998,
+              -135.42955700000002
+            ]
+          },
+          "p95_ms": {
+            "after": 110.57998900000001,
+            "before": 413.60766350000006,
+            "delta": -303.02767450000005,
+            "paired_ci95": [
+              -333.636147,
+              -258.700709
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 40744946,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 4700,
+          "indexed": {
+            "available": 41075622,
+            "bytes": 6478974396,
+            "bytes_read": 79845083,
+            "decoded": 13738272,
+            "postings": 1227112147,
+            "read": 330676,
+            "read_runs": 223425,
+            "rows_bypassed": 590630211
+          },
+          "indexed_queries": 94,
+          "payload_bytes": 7100066202,
+          "payload_read": 700936889,
+          "payload_skipped": 6399129313,
+          "postings": 1351944694,
+          "postings_decoded": 138570819,
+          "postings_skipped": 1213373875,
+          "pruned": 555274257,
+          "scored": 591327977,
+          "skipping_queries": 94
+        }
+      },
+      "all": {
+        "faster": 96,
+        "groups": 96,
+        "n": 96,
+        "paired": {
+          "p50_ms": {
+            "after": 38.2114765,
+            "before": 184.031724,
+            "delta": -145.8202475,
+            "paired_ci95": [
+              -171.98298599999998,
+              -132.68597699999998
+            ]
+          },
+          "p95_ms": {
+            "after": 110.57998900000001,
+            "before": 413.60766350000006,
+            "delta": -303.02767450000005,
+            "paired_ci95": [
+              -333.636147,
+              -258.700709
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 40744946,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 4800,
+          "indexed": {
+            "available": 41075622,
+            "bytes": 6478974396,
+            "bytes_read": 79845083,
+            "decoded": 13738272,
+            "postings": 1227112147,
+            "read": 330676,
+            "read_runs": 223425,
+            "rows_bypassed": 590630211
+          },
+          "indexed_queries": 94,
+          "payload_bytes": 7127851271,
+          "payload_read": 728721958,
+          "payload_skipped": 6399129313,
+          "postings": 1357514274,
+          "postings_decoded": 144140399,
+          "postings_skipped": 1213373875,
+          "pruned": 559322247,
+          "scored": 595554377,
+          "skipping_queries": 94
+        }
+      },
+      "en": {
+        "faster": 48,
+        "groups": 48,
+        "n": 48,
+        "paired": {
+          "p50_ms": {
+            "after": 41.7463355,
+            "before": 252.1452965,
+            "delta": -210.39896099999999,
+            "paired_ci95": [
+              -278.3164895,
+              -150.3852235
+            ]
+          },
+          "p95_ms": {
+            "after": 101.977439,
+            "before": 415.3654415,
+            "delta": -313.38800249999997,
+            "paired_ci95": [
+              -366.52612150000004,
+              -236.272036
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 21191957,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 2400,
+          "indexed": {
+            "available": 21329365,
+            "bytes": 3988997123,
+            "bytes_read": 40435755,
+            "decoded": 6752258,
+            "postings": 753537497,
+            "read": 137408,
+            "read_runs": 83383,
+            "rows_bypassed": 350922399
+          },
+          "indexed_queries": 46,
+          "payload_bytes": 4381270616,
+          "payload_read": 432709248,
+          "payload_skipped": 3948561368,
+          "postings": 832911847,
+          "postings_decoded": 86126608,
+          "postings_skipped": 746785239,
+          "pruned": 339863908,
+          "scored": 355474039,
+          "skipping_queries": 46
+        }
+      },
+      "fr": {
+        "faster": 48,
+        "groups": 48,
+        "n": 48,
+        "paired": {
+          "p50_ms": {
+            "after": 34.3216565,
+            "before": 160.49654500000003,
+            "delta": -126.17488850000002,
+            "paired_ci95": [
+              -147.6312275,
+              -101.05418699999998
+            ]
+          },
+          "p95_ms": {
+            "after": 110.57998900000001,
+            "before": 360.4534625,
+            "delta": -249.8734735,
+            "paired_ci95": [
+              -328.7247565,
+              -135.76241499999998
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 19552989,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 2400,
+          "indexed": {
+            "available": 19746257,
+            "bytes": 2489977273,
+            "bytes_read": 39409328,
+            "decoded": 6986014,
+            "postings": 473574650,
+            "read": 193268,
+            "read_runs": 140042,
+            "rows_bypassed": 239707812
+          },
+          "indexed_queries": 48,
+          "payload_bytes": 2746580655,
+          "payload_read": 296012710,
+          "payload_skipped": 2450567945,
+          "postings": 524602427,
+          "postings_decoded": 58013791,
+          "postings_skipped": 466588636,
+          "pruned": 219458339,
+          "scored": 240080338,
+          "skipping_queries": 48
+        }
+      },
+      "ordinary": {
+        "faster": 2,
+        "groups": 2,
+        "n": 2,
+        "paired": {
+          "p50_ms": {
+            "after": 55.6657335,
+            "before": 81.1817515,
+            "delta": -25.516018000000003,
+            "paired_ci95": [
+              -57.7527745,
+              -5.371814000000015
+            ]
+          },
+          "p95_ms": {
+            "after": 75.80993749999999,
+            "before": 113.418508,
+            "delta": -37.60857050000001,
+            "paired_ci95": [
+              -57.7527745,
+              -5.371814000000015
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 0,
+          "forward_checked": 0,
+          "forward_reads": 0,
+          "hits": 100,
+          "indexed": {
+            "available": 0,
+            "bytes": 0,
+            "bytes_read": 0,
+            "decoded": 0,
+            "postings": 0,
+            "read": 0,
+            "read_runs": 0,
+            "rows_bypassed": 0
+          },
+          "indexed_queries": 0,
+          "payload_bytes": 27785069,
+          "payload_read": 27785069,
+          "payload_skipped": 0,
+          "postings": 5569580,
+          "postings_decoded": 5569580,
+          "postings_skipped": 0,
+          "pruned": 4047990,
+          "scored": 4226400,
+          "skipping_queries": 0
+        }
+      },
+      "pre_l2": "4ddd556cb34f693f2c156a0cf76fa9cca4db6c48fd82f37192b0f2ea47a25c98",
+      "reranked_and_counts": "d7c2d72cc0b073a0ce14a0ca22454846b6f78f5cb2ed98caea98684fe00e7d56"
+    },
+    "title": {
+      "all": {
+        "faster": 15,
+        "groups": 16,
+        "n": 24,
+        "paired": {
+          "p50_ms": {
+            "after": 19.837875,
+            "before": 18.649240499999998,
+            "delta": 1.1886345000000027,
+            "paired_ci95": [
+              -3.6338904999999997,
+              11.456453
+            ]
+          },
+          "p95_ms": {
+            "after": 144.3289495,
+            "before": 90.60463,
+            "delta": 53.72431949999999,
+            "paired_ci95": [
+              4.129123000000007,
+              55.44080199999999
+            ]
+          }
+        },
+        "work": {
+          "backfilled": 0,
+          "blocks_skipped": 0,
+          "forward_checked": 1078,
+          "forward_reads": 0,
+          "hits": 1069,
+          "indexed": {
+            "available": 0,
+            "bytes": 0,
+            "bytes_read": 0,
+            "decoded": 0,
+            "postings": 0,
+            "read": 0,
+            "read_runs": 0,
+            "rows_bypassed": 0
+          },
+          "indexed_queries": 0,
+          "payload_bytes": 89549403,
+          "payload_read": 89549403,
+          "payload_skipped": 0,
+          "postings": 17257924,
+          "postings_decoded": 17257924,
+          "postings_skipped": 0,
+          "pruned": 0,
+          "scored": 26831,
+          "skipping_queries": 0
+        }
+      },
+      "pre_l2": "e95e0dad95d7e86ef918fe53c8c35ff90c4f02e6e61cac9a4566010e231bb38e",
+      "reranked_and_counts": "bec0a6a5e57bc5744b27a1b4e0d0ed124c113e9d84af182307bdea0a0af19dd1"
+    }
+  },
+  "plan": {
+    "candidate": "7844e41613ae85760fc15d2457fbf0c223213e99a5d47df29eb240106f4bb3cc",
+    "cli_proof": "full-proof6",
+    "cli_requests": "a69fd2b57a7a47f7d815821fb1fcd583bf6ec7024e9b20ba97208cffa2821a1c",
+    "directory": "e630cac1810a0fd7cf415f01709cb6e54fa776e292a348c38d1d88f98c3a2d26",
+    "manifest": "24576a94e61f620303dffa7512fed7f31c6928ad2049f0612640674b9e59d4f7",
+    "mode": "loopback",
+    "open_seconds": [
+      1.3882803510059603,
+      3.0821977200102992
+    ],
+    "panels": [
+      "questions",
+      "adaptive",
+      "filtered",
+      "half",
+      "aliases",
+      "date",
+      "title",
+      "body"
+    ],
+    "reference": "f369ceda6974016a692c177ef9e4b30053cd442a151364ee50b44a5d4460ce40",
+    "repeats": 2,
+    "requests": "c9b1dba33efce9200ffc58fca55a5897912b2d6fcdac381bd8cb079f2b0224f5",
+    "tuning": null
+  }
+}

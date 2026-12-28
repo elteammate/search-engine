@@ -1,0 +1,233 @@
+{
+  "body": {
+    "cap": 50,
+    "hashes": "70c1c6ad0f64f0fba26204cb9b7a989ac5b1e9c8159b14ecbc6ea6a564845b33",
+    "kind": "body",
+    "rounds": [
+      {
+        "backfilled": 5,
+        "forward_checked": 1304,
+        "forward_ms": [
+          907.63162,
+          1349.778291
+        ],
+        "forward_reads": 1304,
+        "hits": 1200,
+        "lookup_ms": [
+          0.558752,
+          15.592623999999999
+        ],
+        "n": 24,
+        "rejected": 104,
+        "scoring_ms": [
+          40.299496999999974,
+          184.64574199999998
+        ],
+        "total_ms": [
+          973.180834,
+          1355.011869
+        ]
+      },
+      {
+        "backfilled": 5,
+        "forward_checked": 1304,
+        "forward_ms": [
+          49.148092,
+          160.471629
+        ],
+        "forward_reads": 1304,
+        "hits": 1200,
+        "lookup_ms": [
+          0.32288100000000003,
+          3.017013
+        ],
+        "n": 24,
+        "rejected": 104,
+        "scoring_ms": [
+          20.785089,
+          114.598909
+        ],
+        "total_ms": [
+          102.159679,
+          266.546057
+        ]
+      },
+      {
+        "backfilled": 5,
+        "forward_checked": 1304,
+        "forward_ms": [
+          45.183567000000004,
+          140.13096
+        ],
+        "forward_reads": 1304,
+        "hits": 1200,
+        "lookup_ms": [
+          0.239976,
+          2.952823
+        ],
+        "n": 24,
+        "rejected": 104,
+        "scoring_ms": [
+          17.08434600000001,
+          106.150579
+        ],
+        "total_ms": [
+          62.241741000000005,
+          165.71973
+        ]
+      }
+    ]
+  },
+  "date": {
+    "cap": 50,
+    "hashes": "576ac4b6cda234a79c35f78f3ab3638b1f0f4c1b97eac406d35899c7fa0ffa2f",
+    "kind": "date",
+    "rounds": [
+      {
+        "forward_checked": 0,
+        "forward_ms": [
+          0.001021,
+          0.004899
+        ],
+        "forward_reads": 0,
+        "hits": 1600,
+        "lookup_ms": [
+          0.426277,
+          6.476164000000001
+        ],
+        "n": 32,
+        "scoring_ms": [
+          18.852028999999998,
+          85.520782
+        ],
+        "total_ms": [
+          19.496112999999998,
+          94.408749
+        ]
+      },
+      {
+        "forward_checked": 0,
+        "forward_ms": [
+          0.001039,
+          0.005412
+        ],
+        "forward_reads": 0,
+        "hits": 1600,
+        "lookup_ms": [
+          0.461612,
+          3.0791299999999997
+        ],
+        "n": 32,
+        "scoring_ms": [
+          22.122873000000002,
+          88.421642
+        ],
+        "total_ms": [
+          23.449847,
+          93.45337099999999
+        ]
+      },
+      {
+        "forward_checked": 0,
+        "forward_ms": [
+          0.001143,
+          0.005086
+        ],
+        "forward_reads": 0,
+        "hits": 1600,
+        "lookup_ms": [
+          0.5255029999999999,
+          3.789996
+        ],
+        "n": 32,
+        "scoring_ms": [
+          27.118203,
+          101.082769
+        ],
+        "total_ms": [
+          27.986441,
+          105.21520500000001
+        ]
+      }
+    ]
+  },
+  "title": {
+    "cap": 50,
+    "hashes": "bb7ab27313027f4d36366ba03c95783a7afc6d8d5f6f8e2b00f1ab705fa25eb3",
+    "kind": "title",
+    "rounds": [
+      {
+        "backfilled": 0,
+        "forward_checked": 1078,
+        "forward_ms": [
+          0.056031,
+          0.099921
+        ],
+        "forward_reads": 0,
+        "hits": 1069,
+        "lookup_ms": [
+          0.243147,
+          6.555256
+        ],
+        "n": 24,
+        "rejected": 9,
+        "scoring_ms": [
+          13.33987,
+          85.094035
+        ],
+        "total_ms": [
+          14.26523,
+          92.901182
+        ]
+      },
+      {
+        "backfilled": 0,
+        "forward_checked": 1078,
+        "forward_ms": [
+          0.055347,
+          0.09860300000000001
+        ],
+        "forward_reads": 0,
+        "hits": 1069,
+        "lookup_ms": [
+          0.232068,
+          4.62292
+        ],
+        "n": 24,
+        "rejected": 9,
+        "scoring_ms": [
+          13.194332000000001,
+          83.90872900000001
+        ],
+        "total_ms": [
+          13.892359,
+          91.804846
+        ]
+      },
+      {
+        "backfilled": 0,
+        "forward_checked": 1078,
+        "forward_ms": [
+          0.144816,
+          0.377519
+        ],
+        "forward_reads": 0,
+        "hits": 1069,
+        "lookup_ms": [
+          0.491586,
+          3.066776
+        ],
+        "n": 24,
+        "rejected": 9,
+        "scoring_ms": [
+          32.112078,
+          127.89846400000002
+        ],
+        "total_ms": [
+          33.807641,
+          132.16948
+        ]
+      }
+    ]
+  }
+}

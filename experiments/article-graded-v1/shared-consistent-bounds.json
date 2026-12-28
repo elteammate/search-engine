@@ -1,0 +1,19 @@
+{
+  "validation": {
+    "queries": 500,
+    "delta_bounds": [
+      0.012417790915516789,
+      0.08307860361254694
+    ],
+    "missing_new_top10_pairs": 801
+  },
+  "test": {
+    "queries": 500,
+    "delta_bounds": [
+      0.010614512480749648,
+      0.08736549731401293
+    ],
+    "missing_new_top10_pairs": 838
+  },
+  "note": "For each query, pFound difference is multiaffine in unknown relevance probabilities, so extrema occur at endpoints. New-only unknowns minimized at 0, old-only at 4, reverse for max; shared unknowns enumerated consistently rather than assigned contradictory values. These are deterministic bounds for fixed archived rankings, not confidence intervals or evidence of human validity."
+}

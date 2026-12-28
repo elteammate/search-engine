@@ -1,0 +1,19 @@
+{
+  "winner": {
+    "name": "count-d4-i64",
+    "depth": 4,
+    "iterations": 64,
+    "seconds": 0.5221171980956569,
+    "threshold": 0.042534728323656554,
+    "retained": 0.8642828118650955,
+    "grade2plus_recall": 0.9804721655494025,
+    "grade4_recall": 0.9948132780082988
+  },
+  "installed_threshold": 0.0375,
+  "clause_cap": 32,
+  "training_labels": 177508,
+  "training_queries": 8999,
+  "validation_labels": 9844,
+  "validation_queries": 500,
+  "criterion": "minimize retained judged validation rows subject to >=98% grade >=2 recall and >=99% grade 4 recall; tie smaller tree count*depth."
+}

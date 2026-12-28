@@ -1,0 +1,124 @@
+{
+  "queries": 476,
+  "independent_groups": 463,
+  "known_useful_total": 3177,
+  "known_useful_adaptive": 3134,
+  "known_useful_hybrid": 3138,
+  "known_useful_delta": 0.0012590494176896443,
+  "group_bootstrap_ci95": [
+    -0.0068248293792655184,
+    0.010006455777921239
+  ],
+  "source_positive_total": 402,
+  "source_positive_adaptive": 400,
+  "source_positive_hybrid": 399,
+  "source_positive_delta": -0.0024875621890547263,
+  "source_bootstrap_ci95": [
+    -0.010309278350515464,
+    0.005235602094240838
+  ],
+  "changes": {
+    "useful_recovered": 37,
+    "useful_lost": 33,
+    "positive_recovered": 1,
+    "positive_lost": 2
+  },
+  "slices": {
+    "('lang', 'fr')": {
+      "queries": 245,
+      "useful_a": 1588,
+      "useful_b": 1593,
+      "useful": 1617,
+      "source_a": 203,
+      "source_b": 203,
+      "source": 205
+    },
+    "('kind', 'alias')": {
+      "queries": 195,
+      "useful_a": 1402,
+      "useful_b": 1382,
+      "useful": 1407,
+      "source_a": 151,
+      "source_b": 149,
+      "source": 152
+    },
+    "('length', '1-2')": {
+      "queries": 163,
+      "useful_a": 1229,
+      "useful_b": 1208,
+      "useful": 1229,
+      "source_a": 138,
+      "source_b": 136,
+      "source": 138
+    },
+    "('lang', 'en')": {
+      "queries": 231,
+      "useful_a": 1546,
+      "useful_b": 1545,
+      "useful": 1560,
+      "source_a": 197,
+      "source_b": 196,
+      "source": 197
+    },
+    "('kind', 'title')": {
+      "queries": 179,
+      "useful_a": 1228,
+      "useful_b": 1223,
+      "useful": 1233,
+      "source_a": 179,
+      "source_b": 179,
+      "source": 179
+    },
+    "('length', '3-5')": {
+      "queries": 204,
+      "useful_a": 1253,
+      "useful_b": 1271,
+      "useful": 1289,
+      "source_a": 172,
+      "source_b": 173,
+      "source": 174
+    },
+    "('length', '6-9')": {
+      "queries": 89,
+      "useful_a": 558,
+      "useful_b": 563,
+      "useful": 563,
+      "source_a": 75,
+      "source_b": 75,
+      "source": 75
+    },
+    "('kind', 'topical')": {
+      "queries": 102,
+      "useful_a": 504,
+      "useful_b": 533,
+      "useful": 537,
+      "source_a": 70,
+      "source_b": 71,
+      "source": 71
+    },
+    "('length', '10+')": {
+      "queries": 20,
+      "useful_a": 94,
+      "useful_b": 96,
+      "useful": 96,
+      "source_a": 15,
+      "source_b": 15,
+      "source": 15
+    }
+  },
+  "work": {
+    "adaptive_postings": 2235384962,
+    "adaptive_admitted": 296868699,
+    "adaptive_not_pruned": 22843424,
+    "hybrid32_postings": 2235384962,
+    "hybrid32_admitted": 430868205,
+    "hybrid32_not_pruned": 30214445,
+    "fixed_postings": 2235384962,
+    "fixed_admitted": 1357255776,
+    "fixed_not_pruned": 82381754,
+    "bounded8_postings": 2235384962,
+    "bounded8_admitted": 431768540,
+    "bounded8_not_pruned": 31112099
+  },
+  "note": "Known judged useful rows in original 20-document archive pool only. Paired group bootstrap conditional on the frozen synthetic/LLM-labeled evaluation population; not corpus-wide recall or human accuracy."
+}

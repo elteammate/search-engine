@@ -1,0 +1,1292 @@
+{
+  "boundaries": {
+    "closest": 0.0007045388719979506,
+    "multiword": 2401,
+    "within_01": 30
+  },
+  "counts": {
+    "1": {
+      "classes": {
+        "admitted_below_50": 180,
+        "no_overlap": 52,
+        "returned": 589
+      },
+      "differs_from_half": 0,
+      "gate_recall": 0.9366626065773447,
+      "groups": 785,
+      "mean_admitted": 15444.868453105968,
+      "mean_minimum": 1.0,
+      "minima": {
+        "1": 821
+      },
+      "or_top50_rejected": 0,
+      "queries": 821,
+      "targets": 821
+    },
+    "2": {
+      "classes": {
+        "admitted_below_50": 191,
+        "no_overlap": 7,
+        "returned": 900
+      },
+      "differs_from_half": 0,
+      "gate_recall": 0.9936247723132969,
+      "groups": 1039,
+      "mean_admitted": 731880.5965391621,
+      "mean_minimum": 1.0,
+      "minima": {
+        "1": 1098
+      },
+      "or_top50_rejected": 0,
+      "queries": 1098,
+      "targets": 1098
+    },
+    "3-5": {
+      "classes": {
+        "admitted_below_50": 149,
+        "no_overlap": 6,
+        "quorum_reject": 10,
+        "returned": 889
+      },
+      "differs_from_half": 248,
+      "gate_recall": 0.9845111326234269,
+      "groups": 925,
+      "mean_admitted": 287191.4336882865,
+      "mean_minimum": 2.357212003872217,
+      "minima": {
+        "1": 11,
+        "2": 642,
+        "3": 380
+      },
+      "or_top50_rejected": 4,
+      "queries": 1033,
+      "targets": 1054
+    },
+    "6-24": {
+      "classes": {
+        "admitted_below_50": 134,
+        "quorum_reject": 5,
+        "returned": 198
+      },
+      "differs_from_half": 120,
+      "gate_recall": 0.9907407407407407,
+      "groups": 254,
+      "mean_admitted": 859263.5444444445,
+      "mean_minimum": 3.9851851851851854,
+      "minima": {
+        "2": 7,
+        "3": 69,
+        "4": 140,
+        "5": 36,
+        "6": 12,
+        "7": 5,
+        "8": 1
+      },
+      "or_top50_rejected": 3,
+      "queries": 270,
+      "targets": 337
+    },
+    "alias": {
+      "classes": {
+        "admitted_below_50": 494,
+        "no_overlap": 64,
+        "quorum_reject": 8,
+        "returned": 1837
+      },
+      "differs_from_half": 194,
+      "gate_recall": 0.9700374531835206,
+      "groups": 2376,
+      "mean_admitted": 396636.89305035374,
+      "mean_minimum": 1.4182272159800249,
+      "minima": {
+        "1": 1691,
+        "2": 442,
+        "3": 247,
+        "4": 23
+      },
+      "or_top50_rejected": 3,
+      "queries": 2403,
+      "targets": 2403
+    },
+    "all": {
+      "classes": {
+        "admitted_below_50": 654,
+        "no_overlap": 65,
+        "quorum_reject": 15,
+        "returned": 2576
+      },
+      "differs_from_half": 368,
+      "gate_recall": 0.9759466170080695,
+      "groups": 2603,
+      "mean_admitted": 417428.62818125385,
+      "mean_minimum": 1.685288640595903,
+      "minima": {
+        "1": 1930,
+        "2": 649,
+        "3": 449,
+        "4": 140,
+        "5": 36,
+        "6": 12,
+        "7": 5,
+        "8": 1
+      },
+      "or_top50_rejected": 7,
+      "queries": 3222,
+      "targets": 3310
+    },
+    "en": {
+      "classes": {
+        "admitted_below_50": 349,
+        "no_overlap": 25,
+        "quorum_reject": 7,
+        "returned": 1316
+      },
+      "differs_from_half": 192,
+      "gate_recall": 0.9812220868859114,
+      "groups": 1329,
+      "mean_admitted": 493396.53836784407,
+      "mean_minimum": 1.7131546894031668,
+      "minima": {
+        "1": 989,
+        "2": 303,
+        "3": 237,
+        "4": 79,
+        "5": 19,
+        "6": 10,
+        "7": 4,
+        "8": 1
+      },
+      "or_top50_rejected": 4,
+      "queries": 1642,
+      "targets": 1697
+    },
+    "en-1": {
+      "classes": {
+        "admitted_below_50": 83,
+        "no_overlap": 20,
+        "returned": 278
+      },
+      "differs_from_half": 0,
+      "gate_recall": 0.94750656167979,
+      "groups": 366,
+      "mean_admitted": 18630.97900262467,
+      "mean_minimum": 1.0,
+      "minima": {
+        "1": 381
+      },
+      "or_top50_rejected": 0,
+      "queries": 381,
+      "targets": 381
+    },
+    "en-2": {
+      "classes": {
+        "admitted_below_50": 112,
+        "no_overlap": 3,
+        "returned": 488
+      },
+      "differs_from_half": 0,
+      "gate_recall": 0.9950248756218906,
+      "groups": 575,
+      "mean_admitted": 841967.679933665,
+      "mean_minimum": 1.0,
+      "minima": {
+        "1": 603
+      },
+      "or_top50_rejected": 0,
+      "queries": 603,
+      "targets": 603
+    },
+    "en-3-5": {
+      "classes": {
+        "admitted_below_50": 81,
+        "no_overlap": 2,
+        "quorum_reject": 5,
+        "returned": 447
+      },
+      "differs_from_half": 131,
+      "gate_recall": 0.9864603481624759,
+      "groups": 468,
+      "mean_admitted": 343680.92843326885,
+      "mean_minimum": 2.3945841392649903,
+      "minima": {
+        "1": 5,
+        "2": 303,
+        "3": 209
+      },
+      "or_top50_rejected": 3,
+      "queries": 517,
+      "targets": 535
+    },
+    "en-6-24": {
+      "classes": {
+        "admitted_below_50": 73,
+        "quorum_reject": 2,
+        "returned": 103
+      },
+      "differs_from_half": 61,
+      "gate_recall": 0.9940898345153664,
+      "groups": 130,
+      "mean_admitted": 834533.0638297872,
+      "mean_minimum": 4.191489361702128,
+      "minima": {
+        "3": 28,
+        "4": 79,
+        "5": 19,
+        "6": 10,
+        "7": 4,
+        "8": 1
+      },
+      "or_top50_rejected": 1,
+      "queries": 141,
+      "targets": 178
+    },
+    "en-alias": {
+      "classes": {
+        "admitted_below_50": 255,
+        "no_overlap": 24,
+        "quorum_reject": 3,
+        "returned": 930
+      },
+      "differs_from_half": 102,
+      "gate_recall": 0.9777227722772277,
+      "groups": 1204,
+      "mean_admitted": 485360.93481848185,
+      "mean_minimum": 1.4158415841584158,
+      "minima": {
+        "1": 866,
+        "2": 203,
+        "3": 128,
+        "4": 15
+      },
+      "or_top50_rejected": 2,
+      "queries": 1212,
+      "targets": 1212
+    },
+    "en-title": {
+      "classes": {
+        "returned": 291
+      },
+      "differs_from_half": 55,
+      "gate_recall": 1.0,
+      "groups": 291,
+      "mean_admitted": 308319.04810996563,
+      "mean_minimum": 1.9243986254295533,
+      "minima": {
+        "1": 123,
+        "2": 86,
+        "3": 63,
+        "4": 19
+      },
+      "or_top50_rejected": 0,
+      "queries": 291,
+      "targets": 291
+    },
+    "en-topical": {
+      "classes": {
+        "admitted_below_50": 94,
+        "no_overlap": 1,
+        "quorum_reject": 4,
+        "returned": 95
+      },
+      "differs_from_half": 35,
+      "gate_recall": 0.9724220623501199,
+      "groups": 125,
+      "mean_admitted": 950926.7625899281,
+      "mean_minimum": 3.8633093525179856,
+      "minima": {
+        "2": 14,
+        "3": 46,
+        "4": 45,
+        "5": 19,
+        "6": 10,
+        "7": 4,
+        "8": 1
+      },
+      "or_top50_rejected": 2,
+      "queries": 139,
+      "targets": 194
+    },
+    "fr": {
+      "classes": {
+        "admitted_below_50": 305,
+        "no_overlap": 40,
+        "quorum_reject": 8,
+        "returned": 1260
+      },
+      "differs_from_half": 176,
+      "gate_recall": 0.970464135021097,
+      "groups": 1277,
+      "mean_admitted": 338479.6987341772,
+      "mean_minimum": 1.6563291139240506,
+      "minima": {
+        "1": 941,
+        "2": 346,
+        "3": 212,
+        "4": 61,
+        "5": 17,
+        "6": 2,
+        "7": 1
+      },
+      "or_top50_rejected": 3,
+      "queries": 1580,
+      "targets": 1613
+    },
+    "fr-1": {
+      "classes": {
+        "admitted_below_50": 97,
+        "no_overlap": 32,
+        "returned": 311
+      },
+      "differs_from_half": 0,
+      "gate_recall": 0.9272727272727272,
+      "groups": 419,
+      "mean_admitted": 12685.986363636364,
+      "mean_minimum": 1.0,
+      "minima": {
+        "1": 440
+      },
+      "or_top50_rejected": 0,
+      "queries": 440,
+      "targets": 440
+    },
+    "fr-2": {
+      "classes": {
+        "admitted_below_50": 79,
+        "no_overlap": 4,
+        "returned": 412
+      },
+      "differs_from_half": 0,
+      "gate_recall": 0.9919191919191919,
+      "groups": 464,
+      "mean_admitted": 597774.5131313131,
+      "mean_minimum": 1.0,
+      "minima": {
+        "1": 495
+      },
+      "or_top50_rejected": 0,
+      "queries": 495,
+      "targets": 495
+    },
+    "fr-3-5": {
+      "classes": {
+        "admitted_below_50": 68,
+        "no_overlap": 4,
+        "quorum_reject": 5,
+        "returned": 442
+      },
+      "differs_from_half": 117,
+      "gate_recall": 0.9825581395348837,
+      "groups": 459,
+      "mean_admitted": 230592.46317829457,
+      "mean_minimum": 2.3197674418604652,
+      "minima": {
+        "1": 6,
+        "2": 339,
+        "3": 171
+      },
+      "or_top50_rejected": 1,
+      "queries": 516,
+      "targets": 519
+    },
+    "fr-6-24": {
+      "classes": {
+        "admitted_below_50": 61,
+        "quorum_reject": 3,
+        "returned": 95
+      },
+      "differs_from_half": 59,
+      "gate_recall": 0.9870801033591731,
+      "groups": 124,
+      "mean_admitted": 886294.5348837209,
+      "mean_minimum": 3.75968992248062,
+      "minima": {
+        "2": 7,
+        "3": 41,
+        "4": 61,
+        "5": 17,
+        "6": 2,
+        "7": 1
+      },
+      "or_top50_rejected": 2,
+      "queries": 129,
+      "targets": 159
+    },
+    "fr-alias": {
+      "classes": {
+        "admitted_below_50": 239,
+        "no_overlap": 40,
+        "quorum_reject": 5,
+        "returned": 907
+      },
+      "differs_from_half": 92,
+      "gate_recall": 0.9622166246851386,
+      "groups": 1175,
+      "mean_admitted": 306348.4475230898,
+      "mean_minimum": 1.420654911838791,
+      "minima": {
+        "1": 825,
+        "2": 239,
+        "3": 119,
+        "4": 8
+      },
+      "or_top50_rejected": 1,
+      "queries": 1191,
+      "targets": 1191
+    },
+    "fr-title": {
+      "classes": {
+        "returned": 280
+      },
+      "differs_from_half": 40,
+      "gate_recall": 1.0,
+      "groups": 277,
+      "mean_admitted": 183847.65714285715,
+      "mean_minimum": 1.9392857142857143,
+      "minima": {
+        "1": 116,
+        "2": 89,
+        "3": 52,
+        "4": 22,
+        "5": 1
+      },
+      "or_top50_rejected": 0,
+      "queries": 280,
+      "targets": 280
+    },
+    "fr-topical": {
+      "classes": {
+        "admitted_below_50": 66,
+        "quorum_reject": 3,
+        "returned": 73
+      },
+      "differs_from_half": 44,
+      "gate_recall": 0.9847094801223241,
+      "groups": 102,
+      "mean_admitted": 1086785.128440367,
+      "mean_minimum": 3.5045871559633026,
+      "minima": {
+        "2": 18,
+        "3": 41,
+        "4": 31,
+        "5": 16,
+        "6": 2,
+        "7": 1
+      },
+      "or_top50_rejected": 2,
+      "queries": 109,
+      "targets": 142
+    },
+    "title": {
+      "classes": {
+        "returned": 571
+      },
+      "differs_from_half": 95,
+      "gate_recall": 1.0,
+      "groups": 568,
+      "mean_admitted": 247282.28896672506,
+      "mean_minimum": 1.9316987740805605,
+      "minima": {
+        "1": 239,
+        "2": 175,
+        "3": 115,
+        "4": 41,
+        "5": 1
+      },
+      "or_top50_rejected": 0,
+      "queries": 571,
+      "targets": 571
+    },
+    "topical": {
+      "classes": {
+        "admitted_below_50": 160,
+        "no_overlap": 1,
+        "quorum_reject": 7,
+        "returned": 168
+      },
+      "differs_from_half": 79,
+      "gate_recall": 0.9778225806451613,
+      "groups": 227,
+      "mean_admitted": 1010638.7056451613,
+      "mean_minimum": 3.7056451612903225,
+      "minima": {
+        "2": 32,
+        "3": 87,
+        "4": 76,
+        "5": 35,
+        "6": 12,
+        "7": 5,
+        "8": 1
+      },
+      "or_top50_rejected": 4,
+      "queries": 248,
+      "targets": 336
+    }
+  },
+  "examples": [
+    {
+      "active_terms": 386,
+      "adaptive_rank": null,
+      "before_rounding": 2.6410133871964714,
+      "category": "quorum_reject",
+      "distance_to_change": 0.14101338719647138,
+      "doc": 4641680,
+      "group": "a08bf254fc0fa9a59385993c375200ad9b3f264a4c61815096ac536e679fe5bc",
+      "largest_terms": [
+        [
+          0.06483602797106683,
+          "total_idf > 14.5641212 AND sum_df_fraction > 2.94071356e-06"
+        ],
+        [
+          -0.06337366178448159,
+          "total_idf > 14.5641212"
+        ],
+        [
+          0.049132464369651574,
+          "total_idf > 15.2045107 AND sum_df_fraction > 2.94071356e-06"
+        ],
+        [
+          -0.045132875532223796,
+          "total_idf > 15.2045107"
+        ]
+      ],
+      "matched": 2,
+      "matched_terms": [
+        "winterport",
+        "new"
+      ],
+      "minimum": 3,
+      "or_rank": 1,
+      "page": 46954806,
+      "query": "Winterport, Massachusetts/New Ireland",
+      "raw": 0.9902533467991178,
+      "reason": "lost_from_or_pool",
+      "remainder": 0.05753760838248796,
+      "revision": 1375492129,
+      "row": 2730,
+      "task": "alias",
+      "title": "Winterport, Maine",
+      "uid": "35bda938fb428b0c9a4fc3260aac12c3454ec01507dc0ec7a6295afa477600a9",
+      "wiki": "enwiki",
+      "words": 4
+    },
+    {
+      "active_terms": 92,
+      "adaptive_rank": null,
+      "before_rounding": 1.525171753959612,
+      "category": "quorum_reject",
+      "distance_to_change": 0.02517175395961191,
+      "doc": 6860289,
+      "group": "49c21f4882ce0969760d9997e756b0f3b107f382fc915c0abb56065b350e3f29",
+      "largest_terms": [
+        [
+          -0.0320590487349428,
+          "common > 0.34523809"
+        ],
+        [
+          0.026783488464579407,
+          "language_confidence > 0.0525470302"
+        ],
+        [
+          0.026694286297326352,
+          "total_idf > 6.66255951 AND sum_df_fraction > 0.00139040919 AND language_confidence > 0.0525470302"
+        ],
+        [
+          -0.02658053121175027,
+          "sum_df_fraction > 0.00139040919 AND language_confidence > 0.0525470302"
+        ]
+      ],
+      "matched": 1,
+      "matched_terms": [
+        "wu"
+      ],
+      "minimum": 2,
+      "or_rank": null,
+      "page": 78347387,
+      "query": "H. W. Wu",
+      "raw": 0.8383905846532039,
+      "reason": "en_rejected",
+      "remainder": -0.0837013935546256,
+      "revision": 1342642274,
+      "row": 1319,
+      "task": "alias",
+      "title": "Hsien-wen Wu",
+      "uid": "77172172794510531d286abc5c9f8a15d228159f828c386e33cf1ba277096079",
+      "wiki": "enwiki",
+      "words": 3
+    },
+    {
+      "active_terms": 362,
+      "adaptive_rank": null,
+      "before_rounding": 3.8756437510548376,
+      "category": "quorum_reject",
+      "distance_to_change": 0.3756437510548376,
+      "doc": 2072312,
+      "group": "00cdf4b51b93f1d7795297de89215c0f9a54a27e9da3026aa0e1a21e99d9ded4",
+      "largest_terms": [
+        [
+          0.06483602797106683,
+          "total_idf > 14.5641212 AND sum_df_fraction > 2.94071356e-06"
+        ],
+        [
+          -0.06337366178448159,
+          "total_idf > 14.5641212"
+        ],
+        [
+          0.049132464369651574,
+          "total_idf > 15.2045107 AND sum_df_fraction > 2.94071356e-06"
+        ],
+        [
+          -0.046242075334033426,
+          "total_idf > 14.5641212 AND sum_df_fraction > 2.94071356e-06 AND language_confidence > 1.25745821"
+        ]
+      ],
+      "matched": 3,
+      "matched_terms": [
+        "the",
+        "nuremberg",
+        "trials"
+      ],
+      "minimum": 4,
+      "or_rank": 4,
+      "page": 16606146,
+      "query": "When did the Nuremberg trials take place?",
+      "raw": 0.8836633930078339,
+      "reason": "en_topical_loss",
+      "remainder": -0.04794314560698629,
+      "revision": 1360905746,
+      "row": 386,
+      "task": "topical",
+      "title": "Nuremberg Trials bibliography",
+      "uid": "f5466a26d30260c84e7cc7e96736534dea2cc2697969ebc03b8eb4d91732d77d",
+      "wiki": "enwiki",
+      "words": 7
+    },
+    {
+      "active_terms": 293,
+      "adaptive_rank": null,
+      "before_rounding": 2.5061874911277093,
+      "category": "quorum_reject",
+      "distance_to_change": 0.0061874911277093325,
+      "doc": 7521210,
+      "group": "cac2cf01044bf431d91b5a6a0aa8d5defc42aa1279471ae98b4e58f5a6fdd64a",
+      "largest_terms": [
+        [
+          0.06483602797106683,
+          "total_idf > 14.5641212 AND sum_df_fraction > 2.94071356e-06"
+        ],
+        [
+          -0.06337366178448159,
+          "total_idf > 14.5641212"
+        ],
+        [
+          0.049132464369651574,
+          "total_idf > 15.2045107 AND sum_df_fraction > 2.94071356e-06"
+        ],
+        [
+          -0.045132875532223796,
+          "total_idf > 15.2045107"
+        ]
+      ],
+      "matched": 2,
+      "matched_terms": [
+        "large",
+        "sxga"
+      ],
+      "minimum": 3,
+      "or_rank": 4,
+      "page": 815508,
+      "query": "Version large du SXGA+",
+      "raw": 0.9565468727819273,
+      "reason": "fr_rejected",
+      "remainder": 0.02383113436529742,
+      "revision": 238434345,
+      "row": 480,
+      "task": "alias",
+      "title": "Wide Super Extended Graphics Array+",
+      "uid": "8177f9374123fa3dd30fe51a5cd3662757f83966f99d959b135ae18f3cd55b76",
+      "wiki": "frwiki",
+      "words": 4
+    },
+    {
+      "active_terms": 300,
+      "adaptive_rank": null,
+      "before_rounding": 4.873414234300238,
+      "category": "quorum_reject",
+      "distance_to_change": 0.37341423430023823,
+      "doc": 7744240,
+      "group": "1c42bcb0ae79be6464e399f0f2e42af3efdaf15b7465ca4aa9a1ef7b1205faff",
+      "largest_terms": [
+        [
+          0.06483602797106683,
+          "total_idf > 14.5641212 AND sum_df_fraction > 2.94071356e-06"
+        ],
+        [
+          -0.06337366178448159,
+          "total_idf > 14.5641212"
+        ],
+        [
+          0.049132464369651574,
+          "total_idf > 15.2045107 AND sum_df_fraction > 2.94071356e-06"
+        ],
+        [
+          -0.046242075334033426,
+          "total_idf > 14.5641212 AND sum_df_fraction > 2.94071356e-06 AND language_confidence > 1.25745821"
+        ]
+      ],
+      "matched": 4,
+      "matched_terms": [
+        "de",
+        "provinces",
+        "en",
+        "espagne"
+      ],
+      "minimum": 5,
+      "or_rank": 3,
+      "page": 1766497,
+      "query": "Combien de provinces y a-t-il en Espagne?",
+      "raw": 0.8714904704778043,
+      "reason": "fr_topical_loss",
+      "remainder": -0.06011606813701594,
+      "revision": 218766051,
+      "row": 669,
+      "task": "topical",
+      "title": "Démographie des provinces en Espagne",
+      "uid": "1dbc1d47f6358c8721b0c2f85643b0bd704c1e75f07996086b40613ac65bdb03",
+      "wiki": "frwiki",
+      "words": 9
+    },
+    {
+      "active_terms": 386,
+      "adaptive_rank": 1,
+      "before_rounding": 2.500704538871998,
+      "category": "returned",
+      "distance_to_change": 0.0007045388719979506,
+      "doc": 8055130,
+      "group": "a9117a25325dec3a3db0ed4d88835c45d226f798936e317f63502debd8aa8a72",
+      "largest_terms": [
+        [
+          -0.11152875559062439,
+          "language_confidence > 2.18254995"
+        ],
+        [
+          0.10907980446251782,
+          "sum_df_fraction > 2.94071356e-06 AND language_confidence > 2.18254995"
+        ],
+        [
+          0.06483602797106683,
+          "total_idf > 14.5641212 AND sum_df_fraction > 2.94071356e-06"
+        ],
+        [
+          -0.06337366178448159,
+          "total_idf > 14.5641212"
+        ]
+      ],
+      "matched": 4,
+      "matched_terms": [
+        "renouvellement",
+        "voie",
+        "et",
+        "ballast"
+      ],
+      "minimum": 3,
+      "or_rank": 1,
+      "page": 4005270,
+      "query": "renouvellement voie et ballast",
+      "raw": 0.9551761347179994,
+      "reason": "just_above",
+      "remainder": 0.02890893626690396,
+      "revision": 228909371,
+      "row": 2038,
+      "task": "alias",
+      "title": "Renouvellement Voie Ballast",
+      "uid": "0d019723389bfd6b6e1881bb84a3bc5379dd7f4cf95c48474660d623673534a1",
+      "wiki": "frwiki",
+      "words": 4
+    },
+    {
+      "active_terms": 336,
+      "adaptive_rank": null,
+      "before_rounding": 2.4992104987806707,
+      "category": "admitted_below_50",
+      "distance_to_change": 0.0007895012193293027,
+      "doc": 12592,
+      "group": "01f32c0f38f67bf649dc74bdac130d11bb6e12a0771b5fada57126d41469977a",
+      "largest_terms": [
+        [
+          -0.11152875559062439,
+          "language_confidence > 2.18254995"
+        ],
+        [
+          0.10907980446251782,
+          "sum_df_fraction > 2.94071356e-06 AND language_confidence > 2.18254995"
+        ],
+        [
+          0.03255837898636219,
+          "tokens > 3.5 AND mean_chars > 2.54999995 AND common > 0.15476191 AND language_confidence > 0.553726315 AND stop_fraction > 0.174242437"
+        ],
+        [
+          -0.032335805270761124,
+          "tokens > 3.5 AND mean_chars > 2.54999995 AND common > 0.15476191 AND stop_fraction > 0.174242437"
+        ]
+      ],
+      "matched": 3,
+      "matched_terms": [
+        "was",
+        "stockholm",
+        "founded"
+      ],
+      "minimum": 2,
+      "or_rank": null,
+      "page": 25611,
+      "query": "When was Stockholm founded?",
+      "raw": 0.9548026246951676,
+      "reason": "just_below",
+      "remainder": 0.029775218715056336,
+      "revision": 1346212146,
+      "row": 2443,
+      "task": "topical",
+      "title": "Riddarfjärden",
+      "uid": "260e969c464c16de8347dacebc3994434f552b8a5aa295e389cbdf894aa0c995",
+      "wiki": "enwiki",
+      "words": 4
+    },
+    {
+      "active_terms": 489,
+      "adaptive_rank": 2,
+      "before_rounding": 8.374363318434904,
+      "category": "returned",
+      "distance_to_change": 0.125636681565096,
+      "doc": 1756523,
+      "group": "a970e53104a185505943167cc82b6abe6e3a08aa529893125b2b7fab342fa466",
+      "largest_terms": [
+        [
+          0.06483602797106683,
+          "total_idf > 14.5641212 AND sum_df_fraction > 2.94071356e-06"
+        ],
+        [
+          -0.06337366178448159,
+          "total_idf > 14.5641212"
+        ],
+        [
+          0.049132464369651574,
+          "total_idf > 15.2045107 AND sum_df_fraction > 2.94071356e-06"
+        ],
+        [
+          -0.046242075334033426,
+          "total_idf > 14.5641212 AND sum_df_fraction > 2.94071356e-06 AND language_confidence > 1.25745821"
+        ]
+      ],
+      "matched": 13,
+      "matched_terms": [
+        "many",
+        "people",
+        "the",
+        "really",
+        "achieving",
+        "your",
+        "childhood",
+        "dreams",
+        "lecture",
+        "given",
+        "by",
+        "randy",
+        "pausch"
+      ],
+      "minimum": 8,
+      "or_rank": 2,
+      "page": 13004078,
+      "query": "How many people attended the Really Achieving Your Childhood Dreams lecture given by Randy Pausch?",
+      "raw": 0.8882908878956602,
+      "reason": "high",
+      "remainder": -0.043315650719160034,
+      "revision": 1369745358,
+      "row": 2606,
+      "task": "topical",
+      "title": "Randy Pausch",
+      "uid": "5b20b834c344c159bd5c1b74fc61a56c9933846ed074ee8420083ef2fe852408",
+      "wiki": "enwiki",
+      "words": 15
+    },
+    {
+      "active_terms": 717,
+      "adaptive_rank": 32,
+      "before_rounding": 2.251592686366955,
+      "category": "returned",
+      "distance_to_change": 0.24840731363304513,
+      "doc": 8695307,
+      "group": "cbe63cad961f055276f65b981a40ed4f7c3f8044ad6ef4ad5a362ec7a88ef1c2",
+      "largest_terms": [
+        [
+          -0.11152875559062439,
+          "language_confidence > 2.18254995"
+        ],
+        [
+          0.10907980446251782,
+          "sum_df_fraction > 2.94071356e-06 AND language_confidence > 2.18254995"
+        ],
+        [
+          0.06483602797106683,
+          "total_idf > 14.5641212 AND sum_df_fraction > 2.94071356e-06"
+        ],
+        [
+          -0.06337366178448159,
+          "total_idf > 14.5641212"
+        ]
+      ],
+      "matched": 5,
+      "matched_terms": [
+        "sont",
+        "les",
+        "traits",
+        "personne",
+        "autistique"
+      ],
+      "minimum": 2,
+      "or_rank": 32,
+      "page": 7751434,
+      "query": "Quels sont les traits d’une personne autistique?",
+      "raw": 0.6516560980524221,
+      "reason": "low",
+      "remainder": -0.27461110039867337,
+      "revision": 238403317,
+      "row": 633,
+      "task": "topical",
+      "title": "Fonctionnement de la mémoire de travail dans l'autisme",
+      "uid": "bfc9d309aa3156adb9ce8bb5218ff521b4a38d07368c1bd06b269b6825977429",
+      "wiki": "frwiki",
+      "words": 7
+    },
+    {
+      "active_terms": 423,
+      "adaptive_rank": 3,
+      "before_rounding": 2.5049583853356348,
+      "category": "returned",
+      "distance_to_change": 0.004958385335634752,
+      "doc": 8609670,
+      "group": "173192b8af4d4da5b6f41df0bf698c879a07c010ae7411d96b6bd7b4d56c27ec",
+      "largest_terms": [
+        [
+          0.06483602797106683,
+          "total_idf > 14.5641212 AND sum_df_fraction > 2.94071356e-06"
+        ],
+        [
+          -0.06337366178448159,
+          "total_idf > 14.5641212"
+        ],
+        [
+          0.049132464369651574,
+          "total_idf > 15.2045107 AND sum_df_fraction > 2.94071356e-06"
+        ],
+        [
+          -0.045132875532223796,
+          "total_idf > 15.2045107"
+        ]
+      ],
+      "matched": 3,
+      "matched_terms": [
+        "lewis",
+        "chesty",
+        "puller"
+      ],
+      "minimum": 3,
+      "or_rank": 3,
+      "page": 7153918,
+      "query": "Lewis Burell \"Chesty\" Puller",
+      "raw": 0.9562395963339086,
+      "reason": "just_admitted",
+      "remainder": 0.023523857917278818,
+      "revision": 238896302,
+      "row": 1957,
+      "task": "alias",
+      "title": "Lewis Puller",
+      "uid": "2b031ed7c0b0d515e04c5909e8d5ab50120e102681aaad8c1e6022129086de97",
+      "wiki": "frwiki",
+      "words": 4
+    },
+    {
+      "active_terms": 367,
+      "adaptive_rank": null,
+      "before_rounding": 0.6001897143391003,
+      "category": "no_overlap",
+      "distance_to_change": null,
+      "doc": 845852,
+      "group": "64040f83ed68ee117e2d8011d3bb18c8083def50d5aa9404785732339ea82c9e",
+      "largest_terms": [
+        [
+          -0.11152875559062439,
+          "language_confidence > 2.18254995"
+        ],
+        [
+          0.10907980446251782,
+          "sum_df_fraction > 2.94071356e-06 AND language_confidence > 2.18254995"
+        ],
+        [
+          -0.0630626209282667,
+          "mean_chars > 9.10000038 AND sum_df_fraction > 2.94071356e-06 AND language_confidence > 1.25745821"
+        ],
+        [
+          0.0608315854263943,
+          "mean_chars > 9.10000038 AND language_confidence > 1.25745821"
+        ]
+      ],
+      "matched": 0,
+      "matched_terms": [],
+      "minimum": 1,
+      "or_rank": null,
+      "page": 3988621,
+      "query": "Canterbury's",
+      "raw": 0.9301897143391002,
+      "reason": "no_overlap",
+      "remainder": 0.007615917576462371,
+      "revision": 1378858120,
+      "row": 2041,
+      "task": "alias",
+      "title": "Canterbury cricket team",
+      "uid": "5947ec247710efbe9425d7670ca32577ec58af8c5c93875c06d4ebd36a904054",
+      "wiki": "enwiki",
+      "words": 1
+    },
+    {
+      "active_terms": 227,
+      "adaptive_rank": null,
+      "before_rounding": 1.281378953677867,
+      "category": "admitted_below_50",
+      "distance_to_change": 0.21862104632213297,
+      "doc": 7454075,
+      "group": "a3f7531085812fb8621397d6423da2ed98544b369ab18e598401192685e980f4",
+      "largest_terms": [
+        [
+          -0.11152875559062439,
+          "language_confidence > 2.18254995"
+        ],
+        [
+          0.10907980446251782,
+          "sum_df_fraction > 2.94071356e-06 AND language_confidence > 2.18254995"
+        ],
+        [
+          0.026783488464579407,
+          "language_confidence > 0.0525470302"
+        ],
+        [
+          0.026694286297326352,
+          "total_idf > 6.66255951 AND sum_df_fraction > 0.00139040919 AND language_confidence > 0.0525470302"
+        ]
+      ],
+      "matched": 1,
+      "matched_terms": [
+        "espoirs"
+      ],
+      "minimum": 1,
+      "or_rank": null,
+      "page": 567201,
+      "query": "Euro espoirs",
+      "raw": 0.9706894768389335,
+      "reason": "admitted_below_50",
+      "remainder": -0.0075931301874825816,
+      "revision": 239842014,
+      "row": 1712,
+      "task": "alias",
+      "title": "Championnat d'Europe de football espoirs",
+      "uid": "53b27827bf9d48d7ca0a3db4ea35afdb0ce4079df28dd0637604278f734bac45",
+      "wiki": "frwiki",
+      "words": 2
+    }
+  ],
+  "parity": {
+    "catboost": "1.2.10",
+    "dyadic_terms": 2387,
+    "export_sha256": "bc63e7371fb5870464332b6fce5cfbd41d014b35da9bf31a3873095de9c2a4dd",
+    "intercept": 0.9272537833926175,
+    "max_coefficient_delta": 6.661338147750939e-16,
+    "native_sha256": "a3ff96e318bfbe933d66a72e21f29a2433fdf73d2639ee190a195f2ab5b9d19f",
+    "native_terms": 2417,
+    "native_zero_terms": 30,
+    "offset": -0.32999999999999996,
+    "rounding_probes": {
+      "cases": 98,
+      "different_minima": 0,
+      "exact_internal_half_ties": 4,
+      "forced_lower_clips": 7,
+      "forced_upper_clips": 7,
+      "tie_counts": [
+        2,
+        4,
+        8,
+        16
+      ]
+    },
+    "split_probes": {
+      "borders": 212,
+      "changed_above": 212,
+      "different_minima": 0,
+      "raw_max_errors": {
+        "catboost_vs_rust": 1.1102230246251565e-16,
+        "vs_catboost": 1.3322676295501878e-15,
+        "vs_rust": 1.3322676295501878e-15
+      },
+      "rows": 636
+    },
+    "terms_including_intercept": 2387,
+    "trees": 128,
+    "validation": {
+      "different_minima": 0,
+      "minimum_mismatches_with_online": 0,
+      "raw_max_errors": {
+        "catboost_vs_rust": 1.1102230246251565e-16,
+        "vs_catboost": 1.5543122344752192e-15,
+        "vs_rust": 1.5543122344752192e-15
+      },
+      "rows": 3222,
+      "target_decisions": 3310,
+      "union_decisions": 5821096044,
+      "work_mismatches_with_online": 0
+    }
+  },
+  "terms": {
+    "conditions": [
+      {
+        "active": 3167,
+        "condition": "language_confidence > 0.0525470302",
+        "contribution_to_word_count": 0.07172189275989793,
+        "degree": 1,
+        "different_k_if_omitted": 231,
+        "groups": 2566,
+        "signed_mean": 0.026326290492651457,
+        "when_active": 0.026783488464579407
+      },
+      {
+        "active": 2412,
+        "condition": "sum_df_fraction > 0.00139040919",
+        "contribution_to_word_count": 0.06335939826081352,
+        "degree": 1,
+        "different_k_if_omitted": 222,
+        "groups": 2004,
+        "signed_mean": 0.019577615757760982,
+        "when_active": 0.02615218821372549
+      },
+      {
+        "active": 943,
+        "condition": "language_confidence > 2.18254995",
+        "contribution_to_word_count": -0.09934436019400746,
+        "degree": 1,
+        "different_k_if_omitted": 244,
+        "groups": 829,
+        "signed_mean": -0.032641718349459586,
+        "when_active": -0.11152875559062439
+      },
+      {
+        "active": 2636,
+        "condition": "language_confidence > 0.553726315",
+        "contribution_to_word_count": -0.0573124628421028,
+        "degree": 1,
+        "different_k_if_omitted": 101,
+        "groups": 2183,
+        "signed_mean": -0.020007370156506818,
+        "when_active": -0.02445513909114756
+      },
+      {
+        "active": 943,
+        "condition": "sum_df_fraction > 2.94071356e-06 AND language_confidence > 2.18254995",
+        "contribution_to_word_count": 0.09716295431639545,
+        "degree": 2,
+        "different_k_if_omitted": 220,
+        "groups": 829,
+        "signed_mean": 0.031924970703958507,
+        "when_active": 0.10907980446251782
+      },
+      {
+        "active": 2618,
+        "condition": "mean_chars > 2.54999995 AND language_confidence > 0.553726315",
+        "contribution_to_word_count": 0.05600801040651124,
+        "degree": 2,
+        "different_k_if_omitted": 187,
+        "groups": 2167,
+        "signed_mean": 0.019545317414588967,
+        "when_active": 0.02405462670351629
+      },
+      {
+        "active": 2905,
+        "condition": "total_idf > 6.66255951 AND language_confidence > 0.0525470302",
+        "contribution_to_word_count": -0.05967071987368945,
+        "degree": 2,
+        "different_k_if_omitted": 104,
+        "groups": 2375,
+        "signed_mean": -0.021123987476610758,
+        "when_active": -0.023429083528275337
+      },
+      {
+        "active": 2375,
+        "condition": "sum_df_fraction > 0.00139040919 AND language_confidence > 0.0525470302",
+        "contribution_to_word_count": -0.06369592845621473,
+        "degree": 2,
+        "different_k_if_omitted": 117,
+        "groups": 1981,
+        "signed_mean": -0.019593035886997796,
+        "when_active": -0.02658053121175027
+      },
+      {
+        "active": 2119,
+        "condition": "total_idf > 6.66255951 AND sum_df_fraction > 0.00139040919 AND language_confidence > 0.0525470302",
+        "contribution_to_word_count": 0.060521961949711045,
+        "degree": 3,
+        "different_k_if_omitted": 230,
+        "groups": 1786,
+        "signed_mean": 0.01755592571819818,
+        "when_active": 0.026694286297326352
+      },
+      {
+        "active": 900,
+        "condition": "total_idf > 14.2674541 AND sum_df_fraction > 2.94071356e-06 AND language_confidence > 0.299353153",
+        "contribution_to_word_count": 0.05443509778173707,
+        "degree": 3,
+        "different_k_if_omitted": 203,
+        "groups": 809,
+        "signed_mean": 0.012303261678443837,
+        "when_active": 0.04404567680882894
+      },
+      {
+        "active": 766,
+        "condition": "total_idf > 15.2045107 AND sum_df_fraction > 2.94071356e-06 AND language_confidence > 0.299353153",
+        "contribution_to_word_count": -0.04884737408549063,
+        "degree": 3,
+        "different_k_if_omitted": 128,
+        "groups": 700,
+        "signed_mean": -0.010542994801207614,
+        "when_active": -0.04434664392883934
+      },
+      {
+        "active": 806,
+        "condition": "total_idf > 14.8701181 AND sum_df_fraction > 2.94071356e-06 AND language_confidence > 0.299353153",
+        "contribution_to_word_count": -0.04644558717448747,
+        "degree": 3,
+        "different_k_if_omitted": 124,
+        "groups": 732,
+        "signed_mean": -0.010164307157924763,
+        "when_active": -0.04063200702584812
+      }
+    ],
+    "degree": {
+      "1": 206,
+      "2": 863,
+      "3": 888,
+      "4": 375,
+      "5": 54
+    },
+    "equation8_validation": {
+      "absent": 0.0,
+      "common": 0.005281613088536118,
+      "language_confidence": -0.001091650687371294,
+      "max_idf": -0.007774776084835875,
+      "mean_chars": 0.03254628392606568,
+      "mean_idf": -0.0020823966623398763,
+      "min_idf": 0.02821821842854074,
+      "rare": 0.0006794264998388181,
+      "stop_fraction": -0.004398954395025671,
+      "sum_df_fraction": 0.056739013893041736,
+      "tokens": -0.00011826662572948961,
+      "total_idf": -0.018910544188943754,
+      "words": -0.0025726751512587737
+    },
+    "inactive": 290
+  }
+}

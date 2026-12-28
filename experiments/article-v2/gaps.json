@@ -1,0 +1,197 @@
+{
+  "order": [
+    "veto",
+    "two",
+    "guards",
+    "guards",
+    "two",
+    "veto"
+  ],
+  "binary_sha256": {
+    "veto": "cbb87d5c50a0ef6727e993803b67173d00aabae42e350d9ad1981c8c0f2e5fa8",
+    "two": "b94429cf7b6d4dd8ddb0d973292d8fa335bcf5d3b9000127f9cf4dbf441ed9e2",
+    "guards": "387773cbfd5acbd9b867e8a965288fc4c3a29a7d168a3e55eb2f50a74f9d591c"
+  },
+  "runs": [
+    {
+      "rounds": 2,
+      "name": "gaps-veto-0",
+      "wall_s": 57.5973058869713,
+      "cpu_s": 55.930687999999996,
+      "max_rss_kib": 2064224
+    },
+    {
+      "rounds": 2,
+      "name": "gaps-two-1",
+      "wall_s": 41.85479294200195,
+      "cpu_s": 41.841896,
+      "max_rss_kib": 2064904
+    },
+    {
+      "rounds": 2,
+      "name": "gaps-guards-2",
+      "wall_s": 39.53957512899069,
+      "cpu_s": 39.528715999999996,
+      "max_rss_kib": 2065036
+    },
+    {
+      "rounds": 2,
+      "name": "gaps-guards-3",
+      "wall_s": 39.8536352289957,
+      "cpu_s": 39.83914,
+      "max_rss_kib": 2064764
+    },
+    {
+      "rounds": 2,
+      "name": "gaps-two-4",
+      "wall_s": 43.97333178902045,
+      "cpu_s": 43.959407999999996,
+      "max_rss_kib": 2064712
+    },
+    {
+      "rounds": 2,
+      "name": "gaps-veto-5",
+      "wall_s": 51.85918467404554,
+      "cpu_s": 51.847586,
+      "max_rss_kib": 2064564
+    }
+  ],
+  "panel": "67fed277b08c85431a1ecc66b15a0ce229e39c85e793afffe64e6ec8344b9f8c",
+  "result_hash": "ec202e33eb39abec7017defebaf89c4e883d95ac27fe5f1dcb1ef92fdaba24be",
+  "pilot_position_decoder": {
+    "queries": 96,
+    "warm_repeats": [
+      10,
+      10
+    ],
+    "identical": true,
+    "p50_ms": {
+      "before": 1.31997,
+      "after": 1.094928,
+      "delta": -0.2250420000000002,
+      "diff_ci95": [
+        -0.3070235000000001,
+        -0.1685519999999998
+      ]
+    },
+    "p95_ms": {
+      "before": 2.760566,
+      "after": 2.253117,
+      "delta": -0.5074489999999998,
+      "diff_ci95": [
+        -0.6965029999999999,
+        -0.3485655000000003
+      ]
+    }
+  },
+  "pilot_filter_guard": {
+    "queries": 96,
+    "warm_repeats": [
+      10,
+      10
+    ],
+    "identical": true,
+    "p50_ms": {
+      "before": 1.1765165,
+      "after": 1.1805655,
+      "delta": 0.004048999999999969,
+      "diff_ci95": [
+        -0.10593800000000009,
+        0.06563350000000012
+      ]
+    },
+    "p95_ms": {
+      "before": 2.489955,
+      "after": 2.4294625,
+      "delta": -0.06049250000000006,
+      "diff_ci95": [
+        -0.48024049999999985,
+        0.20122250000000008
+      ]
+    }
+  },
+  "short": {
+    "queries": 96,
+    "warm_repeats": [
+      2,
+      2
+    ],
+    "identical": true,
+    "p50_ms": {
+      "before": 220.594871,
+      "after": 189.4399475,
+      "delta": -31.154923500000024,
+      "diff_ci95": [
+        -74.23820200000003,
+        -12.115474500000005
+      ]
+    },
+    "p95_ms": {
+      "before": 484.8121175,
+      "after": 387.32568349999997,
+      "delta": -97.48643400000003,
+      "diff_ci95": [
+        -141.19617899999992,
+        -60.45016650000002
+      ]
+    },
+    "faster": 90,
+    "median_ratio": 0.8035088924892115
+  },
+  "guards": {
+    "queries": 96,
+    "warm_repeats": [
+      2,
+      2
+    ],
+    "identical": true,
+    "p50_ms": {
+      "before": 189.4399475,
+      "after": 169.50338800000003,
+      "delta": -19.93655949999996,
+      "diff_ci95": [
+        -39.972904,
+        -0.5680235000000096
+      ]
+    },
+    "p95_ms": {
+      "before": 387.32568349999997,
+      "after": 389.562859,
+      "delta": 2.237175500000035,
+      "diff_ci95": [
+        -26.395825000000002,
+        48.72571949999997
+      ]
+    },
+    "faster": 82,
+    "median_ratio": 0.9353326870500028
+  },
+  "total": {
+    "queries": 96,
+    "warm_repeats": [
+      2,
+      2
+    ],
+    "identical": true,
+    "p50_ms": {
+      "before": 220.594871,
+      "after": 169.50338800000003,
+      "delta": -51.09148299999998,
+      "diff_ci95": [
+        -94.93551950000003,
+        -33.15619000000004
+      ]
+    },
+    "p95_ms": {
+      "before": 484.8121175,
+      "after": 389.562859,
+      "delta": -95.2492585,
+      "diff_ci95": [
+        -154.91086349999995,
+        -57.20695049999995
+      ]
+    },
+    "faster": 92,
+    "median_ratio": 0.7462790516298083
+  }
+}

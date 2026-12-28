@@ -1,0 +1,196 @@
+{
+  "validation": {
+    "queries": 500,
+    "models": {
+      "wave1_pair": {
+        "missing_slots": 801,
+        "U_slots": 78,
+        "numeric_slot_coverage": 0.8242,
+        "numeric_queries": 100,
+        "numeric_query_mean": 0.7810839815162823
+      },
+      "wave1_regression": {
+        "missing_slots": 685,
+        "U_slots": 77,
+        "numeric_slot_coverage": 0.8476,
+        "numeric_queries": 121,
+        "numeric_query_mean": 0.7647770809899277
+      },
+      "wave2_pair": {
+        "missing_slots": 758,
+        "U_slots": 78,
+        "numeric_slot_coverage": 0.8328,
+        "numeric_queries": 99,
+        "numeric_query_mean": 0.7956431157580314
+      },
+      "wave2_regression": {
+        "missing_slots": 838,
+        "U_slots": 74,
+        "numeric_slot_coverage": 0.8176,
+        "numeric_queries": 98,
+        "numeric_query_mean": 0.78304573728951
+      },
+      "old_l2": {
+        "missing_slots": 0,
+        "U_slots": 88,
+        "numeric_slot_coverage": 0.9824,
+        "numeric_queries": 443,
+        "numeric_query_mean": 0.7105735982804583
+      }
+    },
+    "comparisons": {
+      "wave2_pair_vs_wave1_pair": {
+        "matched_queries": 72,
+        "matched_means": [
+          0.7958307894380199,
+          0.7980354846983262
+        ],
+        "sharp_delta_bounds": [
+          -0.02692239506644183,
+          0.02643640286897196
+        ]
+      },
+      "wave2_regression_vs_wave1_pair": {
+        "matched_queries": 63,
+        "matched_means": [
+          0.7914474549254379,
+          0.7921907445137515
+        ],
+        "sharp_delta_bounds": [
+          -0.038878020760188044,
+          0.034702506036119976
+        ]
+      },
+      "wave2_regression_vs_wave1_regression": {
+        "matched_queries": 72,
+        "matched_means": [
+          0.7853292791113626,
+          0.7884833972795918
+        ],
+        "sharp_delta_bounds": [
+          -0.02058518281969867,
+          0.030358774520780556
+        ]
+      },
+      "wave2_pair_vs_old_l2": {
+        "matched_queries": 98,
+        "matched_means": [
+          0.7624856027013039,
+          0.7949496589038111
+        ],
+        "sharp_delta_bounds": [
+          0.013372839519302697,
+          0.08174684967917101
+        ]
+      },
+      "wave2_regression_vs_old_l2": {
+        "matched_queries": 96,
+        "matched_means": [
+          0.7562645957968459,
+          0.7874445081383139
+        ],
+        "sharp_delta_bounds": [
+          0.010354840366893402,
+          0.07951329929200983
+        ]
+      }
+    }
+  },
+  "test": {
+    "queries": 500,
+    "models": {
+      "wave1_pair": {
+        "missing_slots": 838,
+        "U_slots": 94,
+        "numeric_slot_coverage": 0.8136,
+        "numeric_queries": 99,
+        "numeric_query_mean": 0.790003604231005
+      },
+      "wave1_regression": {
+        "missing_slots": 714,
+        "U_slots": 80,
+        "numeric_slot_coverage": 0.8412,
+        "numeric_queries": 125,
+        "numeric_query_mean": 0.7678004089397777
+      },
+      "wave2_pair": {
+        "missing_slots": 810,
+        "U_slots": 91,
+        "numeric_slot_coverage": 0.8198,
+        "numeric_queries": 111,
+        "numeric_query_mean": 0.7847802413902598
+      },
+      "wave2_regression": {
+        "missing_slots": 876,
+        "U_slots": 83,
+        "numeric_slot_coverage": 0.8082,
+        "numeric_queries": 85,
+        "numeric_query_mean": 0.7791203447950827
+      },
+      "old_l2": {
+        "missing_slots": 0,
+        "U_slots": 86,
+        "numeric_slot_coverage": 0.9828,
+        "numeric_queries": 454,
+        "numeric_query_mean": 0.7112242189640012
+      }
+    },
+    "comparisons": {
+      "wave2_pair_vs_wave1_pair": {
+        "matched_queries": 77,
+        "matched_means": [
+          0.7901545478602642,
+          0.7902347275978169
+        ],
+        "sharp_delta_bounds": [
+          -0.032834212941428624,
+          0.02966847720056825
+        ]
+      },
+      "wave2_regression_vs_wave1_pair": {
+        "matched_queries": 61,
+        "matched_means": [
+          0.7941061323444637,
+          0.7941981605845498
+        ],
+        "sharp_delta_bounds": [
+          -0.04147798441632052,
+          0.03436219105887979
+        ]
+      },
+      "wave2_regression_vs_wave1_regression": {
+        "matched_queries": 69,
+        "matched_means": [
+          0.7829269945092981,
+          0.7901706465223848
+        ],
+        "sharp_delta_bounds": [
+          -0.022603044452912637,
+          0.03722483980475653
+        ]
+      },
+      "wave2_pair_vs_old_l2": {
+        "matched_queries": 110,
+        "matched_means": [
+          0.7597411814252673,
+          0.7845705637847273
+        ],
+        "sharp_delta_bounds": [
+          0.011092407280042025,
+          0.08416746082630479
+        ]
+      },
+      "wave2_regression_vs_old_l2": {
+        "matched_queries": 84,
+        "matched_means": [
+          0.7598416734981778,
+          0.7787067184409443
+        ],
+        "sharp_delta_bounds": [
+          0.0071512632686438595,
+          0.0831333570477966
+        ]
+      }
+    }
+  }
+}

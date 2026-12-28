@@ -1,0 +1,172 @@
+{
+  "diagnostic": {
+    "kind": "title",
+    "rounds": [
+      {
+        "n": 24,
+        "hits": 240,
+        "forward_checked": 240,
+        "forward_reads": 240,
+        "backfilled": 0,
+        "total_ms": [
+          256.89483,
+          519.112922
+        ],
+        "lookup_ms": [
+          28.656244,
+          113.90165400000001
+        ],
+        "scoring_ms": [
+          48.039447000000024,
+          278.392877
+        ],
+        "forward_ms": [
+          165.640145,
+          205.575609
+        ]
+      },
+      {
+        "n": 24,
+        "hits": 240,
+        "forward_checked": 240,
+        "forward_reads": 240,
+        "backfilled": 0,
+        "total_ms": [
+          17.716845,
+          105.204959
+        ],
+        "lookup_ms": [
+          0.223667,
+          4.829147
+        ],
+        "scoring_ms": [
+          15.781649,
+          98.26083399999999
+        ],
+        "forward_ms": [
+          1.777264,
+          7.282439
+        ]
+      },
+      {
+        "n": 24,
+        "hits": 240,
+        "forward_checked": 240,
+        "forward_reads": 240,
+        "backfilled": 0,
+        "total_ms": [
+          17.271665,
+          102.935604
+        ],
+        "lookup_ms": [
+          0.240008,
+          3.019603
+        ],
+        "scoring_ms": [
+          15.366577999999999,
+          96.66631
+        ],
+        "forward_ms": [
+          1.745512,
+          1.950906
+        ]
+      }
+    ],
+    "hashes": "876d95d3a35c99efb9a832c246ac79996cc808a4a7241cc15d30bcbaf0e6e74b"
+  },
+  "measurement_order": [
+    "mask",
+    "directory",
+    "directory",
+    "mask"
+  ],
+  "paired": {
+    "forward_ms": {
+      "queries": 24,
+      "warm_repeats": [
+        4,
+        4
+      ],
+      "identical": true,
+      "metric": "forward_ms",
+      "p50_ms": {
+        "before": 1.80481,
+        "after": 0.019728,
+        "delta": -1.785082,
+        "diff_ci95": [
+          -1.8735289999999998,
+          -1.7260179999999998
+        ]
+      },
+      "p95_ms": {
+        "before": 2.5761385000000003,
+        "after": 0.064488,
+        "delta": -2.5116505000000005,
+        "diff_ci95": [
+          -2.6239434999999998,
+          -1.926524
+        ]
+      }
+    },
+    "total_ms": {
+      "queries": 24,
+      "warm_repeats": [
+        4,
+        4
+      ],
+      "identical": true,
+      "p50_ms": {
+        "before": 16.1440665,
+        "after": 14.1980425,
+        "delta": -1.9460240000000013,
+        "diff_ci95": [
+          -9.346183499999999,
+          -1.8937819999999945
+        ]
+      },
+      "p95_ms": {
+        "before": 116.63236549999999,
+        "after": 97.6150585,
+        "delta": -19.017306999999988,
+        "diff_ci95": [
+          -63.26619699999999,
+          -2.1143550000000033
+        ]
+      }
+    }
+  },
+  "binary_sha256": {
+    "mask": "c1125e499b042d52ba330f09103cd0f6ef6e66871c7be5c47799a2da2c989377",
+    "directory": "a44d3ce6ed5d06089558a041dc356b4a0bea0b7dd64b57a0d57b0408bd2e83f5"
+  },
+  "per_round": {
+    "forward-a-0": {
+      "queries": 24,
+      "hits": 240,
+      "forward_checked": 240,
+      "reads": 240,
+      "hit_hash": "876d95d3a35c99efb9a832c246ac79996cc808a4a7241cc15d30bcbaf0e6e74b"
+    },
+    "forward-a-3": {
+      "queries": 24,
+      "hits": 240,
+      "forward_checked": 240,
+      "reads": 240,
+      "hit_hash": "876d95d3a35c99efb9a832c246ac79996cc808a4a7241cc15d30bcbaf0e6e74b"
+    },
+    "forward-b-1": {
+      "queries": 24,
+      "hits": 240,
+      "forward_checked": 240,
+      "reads": 0,
+      "hit_hash": "876d95d3a35c99efb9a832c246ac79996cc808a4a7241cc15d30bcbaf0e6e74b"
+    },
+    "forward-b-2": {
+      "queries": 24,
+      "hits": 240,
+      "forward_checked": 240,
+      "reads": 0,
+      "hit_hash": "876d95d3a35c99efb9a832c246ac79996cc808a4a7241cc15d30bcbaf0e6e74b"
+    }
+  }
+}

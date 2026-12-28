@@ -1,0 +1,132 @@
+[
+  {
+    "name": "full-d2-i32",
+    "depth": 2,
+    "iterations": 32,
+    "seconds": 0.2028178870677948,
+    "threshold": 0.04744563989734728,
+    "retained": 0.872104835432751,
+    "grade2plus_recall": 0.9804721655494025,
+    "grade4_recall": 0.991701244813278
+  },
+  {
+    "name": "full-d3-i32",
+    "depth": 3,
+    "iterations": 32,
+    "seconds": 0.2426341089885682,
+    "threshold": 0.044858329407012135,
+    "retained": 0.866822429906542,
+    "grade2plus_recall": 0.9801807053337219,
+    "grade4_recall": 0.9927385892116183
+  },
+  {
+    "name": "full-d3-i64",
+    "depth": 3,
+    "iterations": 64,
+    "seconds": 0.2658828579587862,
+    "threshold": 0.04058936257454829,
+    "retained": 0.8649939049167005,
+    "grade2plus_recall": 0.980763625765083,
+    "grade4_recall": 0.991701244813278
+  },
+  {
+    "name": "full-d4-i64",
+    "depth": 4,
+    "iterations": 64,
+    "seconds": 0.2976629389449954,
+    "threshold": 0.037672469476798434,
+    "retained": 0.8663145062982528,
+    "grade2plus_recall": 0.9819294666278053,
+    "grade4_recall": 0.991701244813278
+  },
+  {
+    "name": "mono-d2-i32",
+    "depth": 2,
+    "iterations": 32,
+    "seconds": 0.18085306196007878,
+    "threshold": 0.04805049923091419,
+    "retained": 0.9074563185696871,
+    "grade2plus_recall": 0.9889245118041388,
+    "grade4_recall": 0.995850622406639
+  },
+  {
+    "name": "mono-d3-i64",
+    "depth": 3,
+    "iterations": 64,
+    "seconds": 0.2974233739078045,
+    "threshold": 0.03855399426196586,
+    "retained": 0.8741365298659082,
+    "grade2plus_recall": 0.9804721655494025,
+    "grade4_recall": 0.9927385892116183
+  },
+  {
+    "name": "mono-d4-i64",
+    "depth": 4,
+    "iterations": 64,
+    "seconds": 0.30847203091252595,
+    "threshold": 0.035455540333791044,
+    "retained": 0.8769809020723284,
+    "grade2plus_recall": 0.9804721655494025,
+    "grade4_recall": 0.9937759336099585
+  },
+  {
+    "name": "count-d2-i32",
+    "depth": 2,
+    "iterations": 32,
+    "seconds": 0.13770683202892542,
+    "threshold": 0.047496451255798114,
+    "retained": 0.9317350670459162,
+    "grade2plus_recall": 0.987467210725736,
+    "grade4_recall": 0.991701244813278
+  },
+  {
+    "name": "count-d3-i64",
+    "depth": 3,
+    "iterations": 64,
+    "seconds": 0.28973166400101036,
+    "threshold": 0.0394244152542286,
+    "retained": 0.8796221048354328,
+    "grade2plus_recall": 0.9816380064121247,
+    "grade4_recall": 0.9937759336099585
+  },
+  {
+    "name": "count-d4-i64",
+    "depth": 4,
+    "iterations": 64,
+    "seconds": 0.5221171980956569,
+    "threshold": 0.042534728323656554,
+    "retained": 0.8642828118650955,
+    "grade2plus_recall": 0.9804721655494025,
+    "grade4_recall": 0.9948132780082988
+  },
+  {
+    "name": "mono-count-d2-i32",
+    "depth": 2,
+    "iterations": 32,
+    "seconds": 0.2750731280539185,
+    "threshold": 0.048538206585808236,
+    "retained": 0.918630637952052,
+    "grade2plus_recall": 0.9836782279218886,
+    "grade4_recall": 0.9927385892116183
+  },
+  {
+    "name": "mono-count-d3-i64",
+    "depth": 3,
+    "iterations": 64,
+    "seconds": 0.3470688220113516,
+    "threshold": 0.04077984519318621,
+    "retained": 0.8800284437220642,
+    "grade2plus_recall": 0.9801807053337219,
+    "grade4_recall": 0.9948132780082988
+  },
+  {
+    "name": "mono-count-d4-i64",
+    "depth": 4,
+    "iterations": 64,
+    "seconds": 0.34024547110311687,
+    "threshold": 0.03836420141111041,
+    "retained": 0.886834620073141,
+    "grade2plus_recall": 0.9804721655494025,
+    "grade4_recall": 0.995850622406639
+  }
+]

@@ -1,0 +1,77 @@
+{
+  "documents": 319,
+  "examples": [
+    {
+      "coordinates": {
+        "body": {
+          "first": [
+            19,
+            45,
+            48
+          ],
+          "tf": 486
+        },
+        "title": {
+          "first": [
+            1
+          ],
+          "tf": 1
+        }
+      },
+      "edited_on": "2026-10-05",
+      "page": {
+        "id": 9915,
+        "lengths": [
+          2,
+          17341
+        ],
+        "source_page_id": 20408,
+        "title": "Marie Curie",
+        "wiki": "enwiki"
+      },
+      "term": "CURIE"
+    },
+    {
+      "coordinates": {
+        "body": {
+          "first": [
+            6,
+            8,
+            12
+          ],
+          "tf": 308
+        },
+        "title": {
+          "first": [
+            1
+          ],
+          "tf": 1
+        }
+      },
+      "edited_on": "2026-09-22",
+      "page": {
+        "id": 8136469,
+        "lengths": [
+          2,
+          12232
+        ],
+        "source_page_id": 4493780,
+        "title": "Marie Curie",
+        "wiki": "frwiki"
+      },
+      "term": "CURIE"
+    }
+  ],
+  "validation": {
+    "en": {
+      "links_verified": 64,
+      "marker_survived_cleanup": 38,
+      "passages_verified": 32
+    },
+    "fr": {
+      "links_verified": 64,
+      "marker_survived_cleanup": 47,
+      "passages_verified": 32
+    }
+  }
+}

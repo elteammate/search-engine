@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wikipedia search lab</title>
+<style>
+  :root { font-family: system-ui, sans-serif; color: #203142; background: #f5f7fa; }
+  body { max-width: 850px; margin: 8vh auto; padding: 0 24px; }
+  h1 { letter-spacing: -.04em; font-size: 2.6rem; margin-bottom: .3em; }
+  form { display: flex; gap: 10px; margin: 30px 0 20px; }
+  input { flex: 1; min-width: 0; padding: 14px; border: 1px solid #a8b6c5; border-radius: 8px; font: inherit; }
+  button { background: #215bb5; color: white; border: 0; border-radius: 8px; padding: 12px 20px; font: inherit; cursor: pointer; }
+  article { padding: 20px; margin: 14px 0; background: white; border: 1px solid #dce3ea; border-radius: 8px; }
+  h2 { margin: 0 0 8px; font-size: 1.2rem; }
+  a { color: #215bb5; } p { line-height: 1.6; overflow-wrap: anywhere; }
+  #status, small { color: #536679; }
+</style>
+<h1>Wikipedia search lab</h1>
+<p>Explore Simple English Wikipedia with your local search engine.</p>
+<form id="search"><input id="query" aria-label="Search Wikipedia" placeholder="Try astronomy, music, or computer" autofocus><button>Search</button></form>
+<p id="status" role="status">Loading index information…</p>
+<main id="results"></main>
+<small>Results contain original wiki markup. Article text is subject to <a href="https://simple.wikipedia.org/wiki/Wikipedia:Copyrights">Wikipedia’s reuse terms</a>.</small>
+<script>
+const form = document.querySelector('#search');
+const input = document.querySelector('#query');
+const status = document.querySelector('#status');
+const results = document.querySelector('#results');
+let controller;
+async function search(query) {
+  controller?.abort();
+  controller = new AbortController();
+  status.textContent = 'Searching…';
+  results.replaceChildren();
+  try {
+    const response = await fetch('/api/search?' + new URLSearchParams({q: query}), {signal: controller.signal});
+    if (!response.ok) throw new Error('Search failed: HTTP ' + response.status);
+    const data = await response.json();
+    status.textContent = `${data.indexed.toLocaleString()} articles indexed` + (query ? ` · ${data.results.length} results shown` : ' · Enter a query to begin');
+    for (const hit of data.results) {
+      const article = document.createElement('article');
+      const heading = document.createElement('h2');
+      const link = document.createElement('a');
+      const url = new URL(hit.url, location.origin);
+      if (['http:', 'https:'].includes(url.protocol)) link.href = url.href;
+      link.textContent = hit.title;
+      heading.append(link);
+      const snippet = document.createElement('p');
+      snippet.textContent = hit.snippet;
+      const raw = document.createElement('a');
+      raw.href = '/api/documents/' + encodeURIComponent(hit.id) + '/raw';
+      raw.target = '_blank';
+      raw.rel = 'noopener';
+      raw.textContent = 'Open raw document';
+      article.append(heading, snippet, raw);
+      results.append(article);
+    }
+  } catch (error) {
+    if (error.name !== 'AbortError') status.textContent = error.message;
+  }
+}
+form.addEventListener('submit', event => { event.preventDefault(); search(input.value.trim()); });
+search('');
+</script>
+</html>

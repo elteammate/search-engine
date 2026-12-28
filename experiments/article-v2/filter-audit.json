@@ -1,0 +1,85 @@
+[
+  {
+    "added_from_below_k": 0,
+    "case": {
+      "filters": {
+        "field": "body",
+        "phrase": "Marie Curie"
+      },
+      "query": "Marie Curie"
+    },
+    "checked": 50,
+    "eligible_in_prefix": 94,
+    "reads": 50,
+    "unfiltered_prefix": 100,
+    "verified_eligible": 50,
+    "verified_order_prefix": 50
+  },
+  {
+    "added_from_below_k": 15,
+    "case": {
+      "filters": {
+        "exclude_phrase": "Gustave Eiffel",
+        "phrase": "tour Eiffel"
+      },
+      "query": "tour Eiffel"
+    },
+    "checked": 94,
+    "eligible_in_prefix": 44,
+    "reads": 87,
+    "unfiltered_prefix": 100,
+    "verified_eligible": 50,
+    "verified_order_prefix": 44
+  },
+  {
+    "added_from_below_k": 29,
+    "case": {
+      "filters": {
+        "exclude_phrase": "South Africa",
+        "field": "body"
+      },
+      "query": "Nelson Mandela"
+    },
+    "checked": 149,
+    "eligible_in_prefix": 36,
+    "reads": 149,
+    "unfiltered_prefix": 100,
+    "verified_eligible": 50,
+    "verified_order_prefix": 36
+  },
+  {
+    "added_from_below_k": 0,
+    "case": {
+      "filters": {
+        "edited_from": "2024-01-01",
+        "edited_to": "2026-10-01",
+        "field": "title",
+        "phrase": "mécanique quantique",
+        "wiki": "frwiki"
+      },
+      "query": "mécanique quantique"
+    },
+    "checked": 14,
+    "eligible_in_prefix": 14,
+    "reads": 0,
+    "unfiltered_prefix": 100,
+    "verified_eligible": 14,
+    "verified_order_prefix": 14
+  },
+  {
+    "added_from_below_k": 17,
+    "case": {
+      "filters": {
+        "edited_from": "2025-01-01",
+        "wiki": "enwiki"
+      },
+      "query": "Apollo 11"
+    },
+    "checked": 0,
+    "eligible_in_prefix": 71,
+    "reads": 0,
+    "unfiltered_prefix": 100,
+    "verified_eligible": 50,
+    "verified_order_prefix": 50
+  }
+]
