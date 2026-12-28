@@ -355,35 +355,34 @@ struct Candidate {
 }
 // Split long visible paragraphs into contiguous sentence-sized passage windows.
 // Each window still points at the complete containing raw source paragraph.
-fn windows(text: &str) -> Vec<&str> {
-    if text.chars().count() <= 400 {
-        return vec![text];
-    }
+fn windows(mut text: &str) -> Vec<&str> {
     let mut result = Vec::new();
-    let mut start = 0;
-    let mut last_break = 0;
-    let mut n = 0;
-    for (i, c) in text.char_indices() {
-        n += 1;
-        if matches!(c, '.' | '!' | '?') && text[i + c.len_utf8()..].starts_with(' ') {
-            last_break = i + c.len_utf8();
+    // The 401st scalar begins immediately after the maximum 400-character
+    // prefix. Only choose break points inside that prefix, never at a
+    // punctuation mark whose UTF-8 end lies beyond the boundary.
+    while let Some((boundary, _)) = text.char_indices().nth(400) {
+        let prefix = &text[..boundary];
+        let sentence_end = prefix.char_indices().rev().find_map(|(i, c)| {
+            let end = i + c.len_utf8();
+            (end > 100 && matches!(c, '.' | '!' | '?') && text[end..].starts_with(' '))
+                .then_some(end)
+        });
+        let cut = sentence_end
+            .or_else(|| prefix.rfind(' ').filter(|&i| i > 0))
+            .unwrap_or(boundary);
+        let window = text[..cut].trim();
+
+        if !window.is_empty() {
+            result.push(window);
         }
-        if n > 400 {
-            let cut = if last_break > start + 100 {
-                last_break
-            } else {
-                text[start..i].rfind(' ').map(|k| start + k).unwrap_or(i)
-            };
-            if cut > start {
-                result.push(text[start..cut].trim());
-            }
-            start = cut;
-            n = text[start..i].chars().count();
-        }
+
+        text = text[cut..].trim_start();
     }
-    if start < text.len() {
-        result.push(text[start..].trim());
+
+    if !text.trim().is_empty() {
+        result.push(text.trim());
     }
+
     result
 }
 
@@ -614,5 +613,59 @@ mod tests {
                 assert!((a - b.as_f64().unwrap()).abs() < 1e-9);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod window_boundary_tests {
+    use super::windows;
+
+    #[test]
+    fn punctuation_at_the_401st_scalar_and_unicode_are_safe() {
+        let text = format!("{}! {}", "a".repeat(400), "é".repeat(420));
+        let pieces = windows(&text);
+        assert!(!pieces.is_empty());
+        assert!(
+            pieces
+                .iter()
+                .all(|s| !s.is_empty() && s.chars().count() <= 400)
+        );
+        assert_eq!(
+            pieces
+                .concat()
+                .chars()
+                .filter(|c| !c.is_whitespace())
+                .collect::<String>(),
+            text.chars()
+                .filter(|c| !c.is_whitespace())
+                .collect::<String>()
+        );
+    }
+
+    #[test]
+    fn split_preserves_visible_characters_at_sentence_boundaries() {
+        let text = format!(
+            "{} {}? {} {}",
+            "mot ".repeat(70),
+            "é".repeat(130),
+            "a".repeat(400),
+            "b".repeat(50)
+        );
+        let pieces = windows(&text);
+        assert!(
+            pieces
+                .iter()
+                .all(|s| !s.is_empty() && s.chars().count() <= 400)
+        );
+        assert_eq!(
+            pieces
+                .concat()
+                .chars()
+                .filter(|c| !c.is_whitespace())
+                .collect::<String>(),
+            text.chars()
+                .filter(|c| !c.is_whitespace())
+                .collect::<String>()
+        );
     }
 }
