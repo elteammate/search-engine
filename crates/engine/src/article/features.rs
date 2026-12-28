@@ -8,60 +8,70 @@ use crate::{Term, tokenizer};
 use serde::Serialize;
 use std::{collections::HashSet, io, time::Instant};
 
+// Ordered model schema: keep this in sync with the numeric input vector.
 pub const ARTICLE_FEATURES: [&str; 37] = [
-    "l1_score",
-    "l1_relative",
-    "l1_reciprocal_rank",
-    "l1_gap",
-    "query_words",
-    "query_idf",
-    "query_max_idf",
-    "coverage_words",
-    "coverage_fraction",
-    "coverage_idf_fraction",
-    "coverage_rarest",
-    "title_bm25",
-    "title_length",
-    "title_hits",
-    "title_idf_fraction",
-    "title_density",
-    "title_exact",
-    "title_in_query",
-    "title_has_query",
-    "title_trigram",
-    "title_parenthesis",
-    "body_bm25",
-    "body_length",
-    "body_hits",
-    "body_idf_fraction",
-    "body_tf",
-    "body_density",
-    "early_title",
-    "early_body",
-    "early_title_adjacent",
-    "early_body_adjacent",
-    "early_lead",
-    "early_first_weighted",
-    "language_mean",
-    "language_match",
-    "language_vote",
-    "language_stop",
+    // L1 rank and score within the fixed candidate pool.
+    "l1_score",           // Raw lexical ranking score.
+    "l1_relative",        // Score divided by the best L1 score.
+    "l1_reciprocal_rank", // 1 / (1-based L1 rank).
+    "l1_gap",             // Best score minus this candidate score.
+    // Query-level statistics (constant across the pool).
+    "query_words",   // Number of distinct normalized query words.
+    "query_idf",     // Sum of IDF over distinct query words.
+    "query_max_idf", // Largest query-word IDF.
+    // Document-wide coverage of distinct query words.
+    "coverage_words",        // Number present in either field.
+    "coverage_fraction",     // Matched words / distinct query words.
+    "coverage_idf_fraction", // Matched IDF / total query IDF.
+    "coverage_rarest",       // 1 if a maximum-IDF query word matches.
+    // Title matching (tokenized title; original string for parentheses).
+    "title_bm25",         // Title-only BM25, using title length normalization.
+    "title_length",       // Title length in words.
+    "title_hits",         // Distinct query words present in title.
+    "title_idf_fraction", // Title-matched IDF / total query IDF.
+    "title_density",      // Distinct title matches / title length.
+    "title_exact",        // 1 if title equals the query token sequence.
+    "title_in_query",     // 1 if title is a contiguous query subsequence.
+    "title_has_query",    // 1 if query is a contiguous title subsequence.
+    "title_trigram",      // Dice similarity of title/query character trigrams.
+    "title_parenthesis",  // 1 if original title contains an opening parenthesis.
+    // Body matching.
+    "body_bm25",         // Body-only BM25, using body length normalization.
+    "body_length",       // Body length in words.
+    "body_hits",         // Distinct query words with stored body positions.
+    "body_idf_fraction", // Body-matched IDF / total query IDF.
+    "body_tf",           // Sum of query-word term frequencies in body.
+    "body_density",      // Body term frequencies / body length.
+    // Positional evidence from the stored word offsets.
+    "early_title", // Mean reciprocal smallest forward gap of query pairs in title.
+    "early_body",  // Same ordered-gap feature in body.
+    "early_title_adjacent", // Fraction of query pairs adjacent in title order.
+    "early_body_adjacent", // Fraction adjacent in body order.
+    "early_lead",  // Fraction of distinct query words first seen before body offset 128.
+    "early_first_weighted", // IDF-weighted first-body-position score, log-decayed.
+    // EN/FR affinity (positive values favor the candidate edition).
+    "language_mean",  // Mean query-word log prevalence ratio, signed by edition.
+    "language_match", // Mean ratio over matched query words, signed by edition.
+    "language_vote",  // Fractional vote from prevalence ratios outside ±0.4.
+    "language_stop",  // Signed sum of English/French function-word votes.
 ];
 
+// Ordered model schema: keep this in sync with the numeric input vector.
 pub const QUORUM_FEATURES: [&str; 13] = [
-    "words",
-    "tokens",
-    "mean_chars",
-    "total_idf",
-    "max_idf",
-    "min_idf",
-    "mean_idf",
-    "common",
-    "rare",
-    "absent",
-    "sum_df_fraction",
-    "language_confidence",
-    "stop_fraction",
+    // Query shape and word rarity; no candidate-specific inputs.
+    "words",               // Number of distinct normalized query words.
+    "tokens",              // Sequence length including repeated words.
+    "mean_chars",          // Mean character length of distinct words.
+    "total_idf",           // Sum of distinct query-word IDFs.
+    "max_idf",             // Maximum query-word IDF.
+    "min_idf",             // Minimum query-word IDF.
+    "mean_idf",            // Mean query-word IDF.
+    "common",              // Fraction appearing in >10% of indexed documents.
+    "rare",                // Fraction appearing in <0.1% of documents.
+    "absent",              // Fraction with no posting list.
+    "sum_df_fraction",     // Sum of per-word document frequencies / corpus size.
+    "language_confidence", // Absolute mean EN/FR log prevalence ratio.
+    "stop_fraction",       // Fraction recognized by the language function-word heuristic.
 ];
 
 #[derive(Debug, Serialize)]
@@ -129,6 +139,7 @@ impl Context {
         let mut stop = 0.;
         let mut sum_idf = 0.;
         let mut max_idf = 0.0_f64;
+
         for word in &q.words {
             let df = f64::from(word.df());
             let df_en = if let Source::Blocks(list) = &word.source {
@@ -139,6 +150,7 @@ impl Context {
             } else {
                 let mut cursor = word.full()?.cursor();
                 let mut english = 0.;
+
                 while cursor.next()? {
                     let page = index
                         .pages
@@ -150,6 +162,7 @@ impl Context {
                 }
                 english
             };
+
             // Estimate evidence from per-wiki prevalence, shrinking very
             // rare words towards equal prevalence in the two collections.
             let prior = 12. / (en + fr);
@@ -165,6 +178,7 @@ impl Context {
             sum_idf += word.idf;
             max_idf = max_idf.max(word.idf);
         }
+
         let n = q.words.len() as f64;
         let mean = ratios.iter().sum::<f64>() / n;
         let vote = ratios
@@ -207,6 +221,7 @@ impl Context {
         let mut min = f64::INFINITY;
         let mut chars = 0.;
         let mut function = 0.;
+
         for w in &q.words {
             let freq = f64::from(w.df()) / f64::from(documents);
             total += freq;
@@ -217,6 +232,7 @@ impl Context {
             chars += w.text.chars().count() as f64;
             function += language_vote(&w.text).abs();
         }
+
         let features: [f64; QUORUM_FEATURES.len()] = [
             n,
             q.sequence.len() as f64,
@@ -257,6 +273,7 @@ impl Context {
         let mut lead = 0.;
         let mut first = 0.;
         let mut evidence = 0.;
+
         for (i, (c, w)) in coords.iter().zip(&q.words).enumerate() {
             if c.title.tf + c.body.tf == 0 {
                 continue;
@@ -264,11 +281,13 @@ impl Context {
             idf += w.idf;
             best = best.max(w.idf);
             evidence += self.ratios[i];
+
             if c.title.tf != 0 {
                 field_hits[0] += 1.;
                 field_idf[0] += w.idf;
                 bm[0] += w.idf * bm25(c.title.tf, t, at, 1.2, 0.35);
             }
+
             if let Some(&p) = c.body.positions().first() {
                 field_hits[1] += 1.;
                 field_idf[1] += w.idf;
@@ -278,8 +297,10 @@ impl Context {
                 first += w.idf / (1. + (1. + f64::from(p)).ln());
             }
         }
+
         let mut proximity = [0., 0.];
         let mut adjacent = [0., 0.];
+
         for pair in q.sequence.windows(2) {
             let (l, r) = (coords[pair[0]], coords[pair[1]]);
             for (i, gap) in [early(l.title, r.title), early(l.body, r.body)]
@@ -290,7 +311,9 @@ impl Context {
                 adjacent[i] += f64::from(gap == 1.);
             }
         }
+
         let pairs = (q.sequence.len() - 1).max(1) as f64;
+
         // Full title information comes from the forward page directory.
         let title: Vec<_> = tokenizer::tokenize(&page.title).collect();
         let grams = trigrams(title.iter());
@@ -370,6 +393,7 @@ impl ArticleIndex {
                 .collect();
             sorted.sort_unstable();
             let mut coords = vec![vec![Coordinates::default(); q.words.len()]; rows.len()];
+
             for (i, w) in q.words.iter().enumerate() {
                 let mut c = w.full()?.cursor();
                 for &(row, rank) in &sorted {
@@ -380,7 +404,9 @@ impl ArticleIndex {
             }
             coords
         };
+
         let mut out = Vec::with_capacity(rows.len());
+
         for (rank, s) in rows.iter().enumerate() {
             let p = &self.pages[s.row as usize - 1];
             let fs = context.features(q, p, &coords[rank], rows, rank);
@@ -392,12 +418,14 @@ impl ArticleIndex {
                 features: fs,
             });
         }
+
         Ok(out)
     }
 
     pub fn candidate_pool(&self, req: &SearchRequest, probe: &[u32]) -> io::Result<CandidatePool> {
         let start = Instant::now();
         let (q, filter) = self.prepare(req, false)?;
+
         if filter.exact()
             || req.minimum_match != 1
             || req.quorum != super::Quorum::Fixed
@@ -408,6 +436,7 @@ impl ArticleIndex {
                 "pool export requires OR, no phrase predicates and at most 256 audit IDs",
             ));
         }
+
         let mut stats = Stats {
             minimum_match: 1,
             postings: q.words.iter().map(|w| u64::from(w.df())).sum(),
@@ -415,6 +444,7 @@ impl ArticleIndex {
             lookup_ms: start.elapsed().as_secs_f64() * 1000.,
             ..Default::default()
         };
+
         let t = Instant::now();
         let mut pool = super::search::Pool::new(req.limit, false, true);
         let rows = self.collect(&q, &filter, req, &mut pool, &mut stats, None)?;
@@ -425,6 +455,7 @@ impl ArticleIndex {
         let query_features = context.gate(&q, self.info.documents);
         stats.features_ms = t.elapsed().as_secs_f64() * 1000.;
         stats.total_ms = start.elapsed().as_secs_f64() * 1000.;
+
         // Evaluation-only probe diagnostics. Freeze the pool first. No scorer,
         // selector or feature function above has access to these IDs.
         let mut probe_counts = vec![];
@@ -443,6 +474,7 @@ impl ArticleIndex {
             }
             probe_counts.push(count);
         }
+
         let terms = q.words.into_iter().map(|w| w.text).collect();
         Ok(CandidatePool {
             candidates,

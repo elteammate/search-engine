@@ -36,6 +36,7 @@ pub fn fuse(
     if !(1..=1000).contains(&limit) {
         return Err("fusion limit must be 1..1000");
     }
+
     let mut consumed = [0; 2];
     let mut ranks = HashMap::new();
     'merge: for i in 0..lexical.len().max(dense.len()) {
@@ -44,12 +45,14 @@ pub fn fuse(
                 continue;
             };
             consumed[channel] += 1;
+
             if ranks.entry(id).or_insert([None; 2])[channel]
                 .replace(i + 1)
                 .is_some()
             {
                 return Err("duplicate in one fusion source");
             }
+
             if ranks.len() == limit
                 || (budget == FusionBudget::Raw && consumed[0] + consumed[1] == limit)
             {
@@ -57,6 +60,7 @@ pub fn fuse(
             }
         }
     }
+
     let mut hits: Vec<_> = ranks
         .into_iter()
         .map(|(id, ranks)| FusedHit {

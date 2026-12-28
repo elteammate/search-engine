@@ -19,6 +19,7 @@ pub struct AuxConfig {
     pub timeout: Duration,
     pub max_work: u64,
 }
+
 #[derive(Clone, Default, Serialize)]
 pub struct AuxiliaryInfo {
     pub enabled: bool,
@@ -30,18 +31,22 @@ pub struct AuxiliaryInfo {
     pub retained_bytes: usize,
     pub prepare_ms: f64,
 }
+
 fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message.into())
 }
+
 impl Corpus {
     pub(super) async fn prepare_auxiliary(&mut self, config: &AuxConfig) -> io::Result<()> {
         if config.terms.is_empty() {
             return Ok(());
         }
+
         // Keep the previous bound on explicit selections, including duplicates.
         if config.terms.len() > 127 {
             return Err(invalid("at most 127 auxiliary terms per corpus"));
         }
+
         let started = Instant::now();
         eprintln!(
             "Preparing auxiliary lists for {} documents: {:?}; payload cap {} MiB",
@@ -51,9 +56,11 @@ impl Corpus {
         );
         let live = self.documents.live_ids(config.max_bytes)?;
         let mut terms = config.terms.clone();
+
         for (_, term) in &mut terms {
             *term = tokenizer::query_term(term).map_err(invalid)?;
         }
+
         let mut local = Default::default();
         let mut catalog = self.catalog(&mut local, terms.iter().map(|(f, t)| (f.as_str(), t)))?;
         let report = catalog
@@ -77,6 +84,7 @@ impl Corpus {
                 "auxiliary lists were requested but none qualified: check selected terms, SEARCH_AUX_MIN_DF and SEARCH_AUX_MEMORY_MIB",
             ));
         }
+
         let prepared = catalog.prepared_complements().unwrap();
         let mut names: Vec<_> = prepared
             .terms()

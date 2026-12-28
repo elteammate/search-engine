@@ -36,6 +36,7 @@ impl<Storage: AsRef<[DocId]>> PostingBlockIter for UncompressedSliceIter<Storage
     fn next_n(&mut self, out: &mut [Option<Self::D>]) -> usize {
         let docs = &self.ids.as_ref()[self.offset..];
         let n = docs.len().min(out.len());
+
         for (slot, doc) in out[..n].iter_mut().zip(&docs[..n]) {
             *slot = Some(*doc);
         }
@@ -100,6 +101,7 @@ const fn d(value: u64) -> crate::core::DocId {
     assert!(value <= u32::MAX as u64);
     crate::core::DocId::new(value as u32).unwrap()
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;

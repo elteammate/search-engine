@@ -34,6 +34,7 @@ impl Input<'_> {
         if self.offset == self.run.run_bytes {
             return Ok(None);
         }
+
         let len = u32_in(&mut self.reader)? as usize;
         if len == 0 || len > MAX_TEXT {
             return Err(invalid("bad run key length"));
@@ -49,6 +50,7 @@ impl Input<'_> {
         let count = u32_in(&mut self.reader)?;
         let last = u32_in(&mut self.reader)?;
         let n = u32_in(&mut self.reader)?;
+
         if count == 0
             || count > self.run.count
             || last < self.run.first_row
@@ -63,6 +65,7 @@ impl Input<'_> {
         self.offset += 16 + key.len() as u64 + u64::from(n);
         let mut data = &fragment[..];
         let first = crate::varint::take(&mut data)?;
+
         if first < self.run.first_row
             || first > last
             || first <= dst.last
@@ -93,11 +96,13 @@ impl List {
         if self.df < SKIP_AT {
             self.skips.clear();
         }
+
         let size =
             u32::try_from(self.bytes.len() + 12 * self.skips.len()).map_err(io::Error::other)?;
         for n in [size, self.df, self.skips.len() as u32] {
             out.write_all(&n.to_le_bytes())?;
         }
+
         for block in self.skips.drain(..) {
             for n in block {
                 out.write_all(&n.to_le_bytes())?;
@@ -130,10 +135,12 @@ fn segment(
     let mut last = Term::default();
     let mut scratch = Vec::new();
     let mut list = List::default();
+
     while bytes < SEGMENT_BYTES && terms < SEGMENT_TERMS {
         let Some(Reverse((term, mut index))) = keys.pop() else {
             break;
         };
+
         if terms == 0 {
             first = term.to_string();
         }
@@ -141,15 +148,18 @@ fn segment(
         loop {
             let current = &mut inputs[index];
             current.append(&term, &mut scratch, &mut list)?;
+
             if let Some(next) = current.next_key(&mut scratch)? {
                 if next <= term {
                     return Err(invalid("unsorted run"));
                 }
                 keys.push(Reverse((next, index)));
             }
+
             if !matches!(keys.peek(),Some(Reverse((t,_))) if t==&term) {
                 break;
             }
+
             let Reverse((_, i)) = keys.pop().unwrap();
             index = i;
         }
@@ -158,10 +168,12 @@ fn segment(
         terms += 1;
         last = term;
     }
+
     let data_bytes = finish(post)?;
     if data_bytes != bytes {
         return Err(invalid("incorrect posting extent"));
     }
+
     let fst_bytes = finish(fst.into_inner().map_err(io::Error::other)?)?;
     Ok(Segment {
         number,
@@ -182,12 +194,15 @@ pub(super) fn merge(
 ) -> io::Result<(Vec<Segment>, bool)> {
     let mut segments = Vec::new();
     let mut cursors = vec![8; runs.len()];
+
     loop {
         let number = segments.len() as u32;
         let path = name(root, "segments", number, "json");
+
         if !path.try_exists()? {
             break;
         }
+
         let saved: Checkpoint = read_json(&path)?;
         if saved.segment.number != number
             || saved.cursors.len() != runs.len()
@@ -220,6 +235,7 @@ pub(super) fn merge(
     let mut keys = Keys::new();
     let mut buf = Vec::new();
     let buffer_bytes = (1024 * MIB as usize / runs.len()).min(4 * MIB as usize);
+
     for (i, (run, offset)) in runs.iter().zip(cursors).enumerate() {
         let mut file = sized(&name(root, "runs", run.number, "bin"), run.run_bytes)?;
         file.seek(SeekFrom::Start(offset))?;
@@ -228,11 +244,13 @@ pub(super) fn merge(
             run,
             offset,
         };
+
         if let Some(t) = input.next_key(&mut buf)? {
             keys.push(Reverse((t, i)));
         }
         inputs.push(input);
     }
+
     let previous = segments.len();
     while !keys.is_empty() {
         if segments.len() - previous >= limit.unwrap_or(usize::MAX) {
@@ -259,5 +277,6 @@ pub(super) fn merge(
         publish(&name(root, "segments", number, "json"), &saved)?;
         segments.push(saved.segment);
     }
+
     Ok((segments, true))
 }

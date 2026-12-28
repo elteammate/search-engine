@@ -42,10 +42,12 @@ impl Manifest {
         if self.runs.len() != self.plan.runs as usize {
             return Err(invalid("incomplete page directory"));
         }
+
         let mut docs = 0u64;
         let mut bytes = 0u64;
         let mut postings = 0u64;
         let mut last_id = 0;
+
         for (i, r) in self.runs.iter().enumerate() {
             if r.number as usize != i
                 || u64::from(r.first_row) != docs + 1
@@ -63,11 +65,14 @@ impl Manifest {
             last_id = r.last_id;
             sized(&name(root, "pages", r.number, "bin"), r.pages_bytes)?;
         }
+
         if docs != u64::from(self.plan.documents) || bytes != self.plan.input_bytes {
             return Err(invalid("page coverage disagrees with build plan"));
         }
+
         let mut merged = 0u64;
         let mut previous = "";
+
         for (i, s) in self.segments.iter().enumerate() {
             if s.number as usize != i
                 || s.terms == 0
@@ -82,9 +87,11 @@ impl Manifest {
             let mut f = sized(&name(root, "segments", s.number, "bin"), s.data_bytes)?;
             magic(&mut f, POST)?;
         }
+
         if postings != merged {
             return Err(invalid("incomplete merged postings"));
         }
+
         Ok(())
     }
 }
@@ -112,6 +119,7 @@ fn read_pages(root: &Path, m: &Manifest) -> io::Result<Vec<Page>> {
     let mut pages: Vec<Page> = Vec::with_capacity(m.plan.documents as usize);
     let mut ids = Vec::with_capacity(m.plan.documents as usize);
     let mut buf = Vec::new();
+
     for r in &m.runs {
         let mut input = BufReader::with_capacity(
             MIB as usize,
@@ -121,6 +129,7 @@ fn read_pages(root: &Path, m: &Manifest) -> io::Result<Vec<Page>> {
         let mut tokens = [0u64; 2];
         let mut langs = [0u32; 2];
         let mut undated = 0;
+
         for i in 0..r.count {
             let id = u32_in(&mut input)?;
             let mut raw = [0; 9];
@@ -131,9 +140,11 @@ fn read_pages(root: &Path, m: &Manifest) -> io::Result<Vec<Page>> {
                 1 => Wiki::Fr,
                 _ => return Err(invalid("unknown wiki")),
             };
+
             let day = u32_in(&mut input)?;
             let lengths = [u32_in(&mut input)?, u32_in(&mut input)?];
             let len = u32_in(&mut input)? as usize;
+
             if source_page_id == 0
                 || len > MAX_TEXT
                 || day > 99991231
@@ -160,6 +171,7 @@ fn read_pages(root: &Path, m: &Manifest) -> io::Result<Vec<Page>> {
             langs[wiki as usize] += 1;
             undated += u32::from(day == 0);
         }
+
         if input.read(&mut [0; 1])? != 0
             || tokens != r.tokens
             || langs != r.languages
@@ -172,6 +184,7 @@ fn read_pages(root: &Path, m: &Manifest) -> io::Result<Vec<Page>> {
     if ids.windows(2).any(|a| a[0] == a[1]) {
         return Err(invalid("duplicate (wiki, page ID) in article snapshot"));
     }
+
     Ok(pages)
 }
 
@@ -225,17 +238,21 @@ impl ArticleIndex {
             page_bytes: m.runs.iter().map(|r| r.pages_bytes).sum(),
             input_bytes: m.plan.input_bytes,
         };
+
         let mut parts = Vec::new();
+
         for s in m.segments {
             let bytes = fs::read(name(root, "segments", s.number, "fst"))?;
             let lexicon = fst::Map::new(bytes).map_err(io::Error::other)?;
             lexicon.as_fst().verify().map_err(io::Error::other)?;
+
             if lexicon.len() != s.terms as usize
                 || lexicon.get(&s.first) != Some(8)
                 || lexicon.get(&s.last).is_none()
             {
                 return Err(invalid("term directory does not match manifest"));
             }
+
             let file = File::open(name(root, "segments", s.number, "bin"))?;
             parts.push(Part {
                 meta: s,
@@ -243,6 +260,7 @@ impl ArticleIndex {
                 lexicon,
             });
         }
+
         let docs = Documents::open(&m.plan.source.path, m.plan.source.count as usize)?;
         let english_first = pages.windows(2).all(|w| w[0].wiki <= w[1].wiki);
         Ok(Self {
@@ -258,9 +276,11 @@ impl ArticleIndex {
     pub fn info(&self) -> &Info {
         &self.info
     }
+
     pub fn pages(&self) -> &[Page] {
         &self.pages
     }
+
     pub fn page(&self, id: u32) -> io::Result<&Page> {
         let i = self
             .pages
@@ -282,6 +302,7 @@ impl ArticleIndex {
         {
             return Err(invalid("page differs from bound forward record"));
         }
+
         Ok(doc)
     }
 
@@ -292,6 +313,7 @@ impl ArticleIndex {
         {
             return PostingList::at(part, offset, self.info.documents);
         }
+
         Ok(PostingList::default())
     }
 
@@ -317,12 +339,15 @@ impl ArticleIndex {
         let samples = samples.min(self.pages.len());
         let mut terms = HashMap::new();
         let mut checked = 0;
+
         for i in 0..samples {
             let page = &self.pages[(2 * i + 1) * self.pages.len() / (2 * samples)];
             let doc = self.document(page.id)?;
+
             if coordinate::analyze(&doc, &mut terms) != page.lengths {
                 return Err(invalid("source field lengths differ"));
             }
+
             let mut sorted: Vec<_> = terms.iter().collect();
             sorted.sort_unstable_by(|a, b| {
                 b.1.title
@@ -338,6 +363,7 @@ impl ArticleIndex {
                 checked += 1;
             }
         }
+
         Ok(checked)
     }
 
@@ -346,6 +372,7 @@ impl ArticleIndex {
     pub fn verify_all(&self) -> io::Result<()> {
         let mut totals = vec![[0u32; 2]; self.pages.len()];
         let mut list = PostingList::default();
+
         for part in &self.parts {
             let mut input = BufReader::with_capacity(4 * MIB as usize, part.file.try_clone()?);
             use std::io::Seek;
@@ -354,6 +381,7 @@ impl ArticleIndex {
             let mut offset = 8;
             let mut postings = 0u64;
             let mut keys = part.lexicon.stream();
+
             while let Some((_, at)) = keys.next() {
                 if at != offset {
                     return Err(invalid("incorrect posting offset"));
@@ -361,12 +389,14 @@ impl ArticleIndex {
                 offset += list.read(&mut input, self.info.documents)?;
                 postings += u64::from(list.df);
                 let mut cur = list.cursor();
+
                 while cur.next()? {
                     cur.check_skip()?;
                     let i = cur.row as usize - 1;
                     let Some(p) = self.pages.get(i) else {
                         return Err(invalid("posting outside page range"));
                     };
+
                     for (j, field) in [cur.hit.title, cur.hit.body].into_iter().enumerate() {
                         if field.tf > p.lengths[j] - totals[i][j]
                             || field.positions().last().is_some_and(|&x| x >= p.lengths[j])
@@ -377,10 +407,12 @@ impl ArticleIndex {
                     }
                 }
             }
+
             if postings != part.meta.postings || offset != part.meta.data_bytes {
                 return Err(invalid("posting segment totals disagree"));
             }
         }
+
         if totals
             .iter()
             .zip(&self.pages)
@@ -388,6 +420,7 @@ impl ArticleIndex {
         {
             return Err(invalid("field frequencies do not sum to field length"));
         }
+
         Ok(())
     }
 }

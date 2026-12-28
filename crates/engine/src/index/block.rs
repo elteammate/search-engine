@@ -30,6 +30,7 @@ pub trait PostingBlock {
     fn last(&self) -> Self::D {
         let mut iter = self.iter();
         iter.skip(self.len() - 1);
+
         // The block cannot be empty by contract.
         iter.next().unwrap()
     }
@@ -173,6 +174,7 @@ pub trait PostingBlockIter {
                     continue;
                 }
             };
+
             return AdvanceResult { skipped, result };
         }
         AdvanceResult {
@@ -194,6 +196,7 @@ const fn d(value: u64) -> crate::core::DocId {
     assert!(value <= u32::MAX as u64);
     crate::core::DocId::new(value as u32).unwrap()
 }
+
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;

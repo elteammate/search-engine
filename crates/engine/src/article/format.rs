@@ -34,6 +34,7 @@ impl Source {
             analyzer: String,
             documents: u32,
         }
+
         let original: Original = read_json(&path.join("manifest.json"))?;
         if original.version != 5
             || original.analyzer != tokenizer::ANALYZER_ID
@@ -43,6 +44,7 @@ impl Source {
                 "expected a nonempty v5 corpus using the current analyzer",
             ));
         }
+
         let mut files = [(0, 0); 3];
         for (i, name) in ["manifest.json", "documents.idx", "documents.zst"]
             .into_iter()
@@ -59,6 +61,7 @@ impl Source {
                     .map_err(io::Error::other)?,
             );
         }
+
         Ok(Self {
             path: path.canonicalize()?,
             count: original.documents,
@@ -71,6 +74,7 @@ impl Source {
         if &Self::inspect(&self.path)? != self {
             return Err(invalid("original document store has changed"));
         }
+
         Ok(())
     }
 }
@@ -174,15 +178,18 @@ pub(super) fn sized(path: &Path, size: u64) -> io::Result<File> {
     if file.metadata()?.len() != size {
         return Err(invalid(format!("size mismatch: {}", path.display())));
     }
+
     Ok(file)
 }
 
 pub(super) fn magic(r: &mut impl Read, expected: &[u8; 8]) -> io::Result<()> {
     let mut b = [0; 8];
     r.read_exact(&mut b)?;
+
     if &b != expected {
         return Err(invalid("incorrect article file type or version"));
     }
+
     Ok(())
 }
 

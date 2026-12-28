@@ -29,6 +29,7 @@ impl Ensemble {
         if !f.metadata()?.is_file() || f.metadata()?.len() > 4 << 20 {
             return Err(io::Error::other("expected a tree model up to 4 MiB"));
         }
+
         let model: Self = serde_json::from_reader(f.take(4 << 20))?;
         if model.schema != schema
             || !(1..=512).contains(&model.trees.len())
@@ -49,6 +50,7 @@ impl Ensemble {
                 "wrong feature order or malformed tree model",
             ));
         }
+
         Ok(model)
     }
 
@@ -79,10 +81,12 @@ impl Ensemble {
                 if lo[field] > cut {
                     true_bits |= 1 << i;
                 }
+
                 if hi[field] <= cut {
                     false_bits |= 1 << i;
                 }
             }
+
             let (mut a, mut b) = (f64::INFINITY, f64::NEG_INFINITY);
             for (i, &leaf) in tree.leaves.iter().enumerate() {
                 if i & true_bits == true_bits && i & false_bits == 0 {
@@ -94,8 +98,10 @@ impl Ensemble {
             upper += b;
             magnitude += a.abs().max(b.abs()) * self.scale.abs();
         }
+
         let a = self.bias + self.scale * lower;
         let b = self.bias + self.scale * upper;
+
         // Outward rounding guard (much wider than the accumulation error of
         // <=512 finite terms) also covers differences at a threshold tie.
         let pad = 1e-10 * (1. + magnitude);

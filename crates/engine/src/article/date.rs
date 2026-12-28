@@ -5,15 +5,18 @@ use std::io;
 pub(super) fn parse(date: &str) -> io::Result<u32> {
     let invalid_date = || invalid("expected a calendar date in YYYY-MM-DD");
     let b = date.as_bytes();
+
     if b.len() != 10 || b[4] != b'-' || b[7] != b'-' || !date.is_ascii() {
         return Err(invalid_date());
     }
+
     let digits = |s: &str| {
         if !s.bytes().all(|b| b.is_ascii_digit()) {
             return Err(invalid_date());
         }
         s.parse::<u32>().map_err(|_| invalid_date())
     };
+
     let y = digits(&date[..4])?;
     let m = digits(&date[5..7])?;
     let d = digits(&date[8..])?;
@@ -24,9 +27,11 @@ pub(super) fn parse(date: &str) -> io::Result<u32> {
         1..=12 => 31,
         _ => return Err(invalid_date()),
     };
+
     if y == 0 || d == 0 || d > days {
         return Err(invalid_date());
     }
+
     Ok(y * 10000 + m * 100 + d)
 }
 
@@ -34,6 +39,7 @@ pub(super) fn from_revision(timestamp: Option<&str>) -> io::Result<u32> {
     let Some(s) = timestamp else {
         return Ok(0);
     };
+
     // MediaWiki dump revisions have UTC times to whole seconds.
     let b = s.as_bytes();
     if b.len() != 20
@@ -67,6 +73,7 @@ mod tests {
             20240229
         );
         assert_eq!(format(parse("2000-02-29").unwrap()).unwrap(), "2000-02-29");
+
         for d in [
             "0000-01-01",
             "1900-02-29",
@@ -80,6 +87,7 @@ mod tests {
         ] {
             assert!(parse(d).is_err(), "{d}");
         }
+
         for d in [
             "2024-01-01",
             "2024-02-31T01:00:00Z",

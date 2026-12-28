@@ -13,6 +13,7 @@ use crate::{
 };
 use monoio::fs::File;
 use std::{io, rc::Rc, sync::Arc};
+
 pub struct CompressedSource {
     file: Rc<File>,
     offset: u64,
@@ -22,6 +23,7 @@ pub struct CompressedSource {
     docs_per_block: usize,
     maxima: Option<Arc<STree>>,
 }
+
 impl CompressedSource {
     /// The loader validates physical ranges before binding sources.
     pub(crate) fn new(
@@ -43,7 +45,9 @@ impl CompressedSource {
         }
     }
 }
+
 pub struct OwnedBlock(Rc<Block>);
+
 impl PostingBlockHandle for OwnedBlock {
     type D = DocId;
     type Iterator = BlockIter<Rc<Block>>;
@@ -51,11 +55,13 @@ impl PostingBlockHandle for OwnedBlock {
         BlockIter::new(self.0)
     }
 }
+
 pub struct Iter<'a> {
     source: &'a CompressedSource,
     position: u64,
     window: PageWindow,
 }
+
 impl PostingSource for CompressedSource {
     type D = DocId;
     type Iterator<'a> = Iter<'a>;
@@ -66,30 +72,37 @@ impl PostingSource for CompressedSource {
             window: PageWindow::default(),
         }
     }
+
     fn num_docs(&self) -> u64 {
         self.docs
     }
+
     fn num_blocks(&self) -> u64 {
         self.blocks
     }
 }
+
 impl<'a> PostingSourceSkipSpans<'a> for CompressedSource {
     fn num_skip_spans(&self) -> u64 {
         self.blocks
     }
 }
+
 impl<'a> PostingIter<'a> for Iter<'a> {
     type Block = OwnedBlock;
     fn block_position(&self) -> u64 {
         self.position
     }
+
     fn set_batch_hint(&mut self, documents: usize) {
         self.window.demand = documents;
     }
+
     async fn next_block(&mut self) -> io::Result<Option<OwnedBlock>> {
         if self.position == self.source.blocks {
             return Ok(None);
         }
+
         let page = if self.source.short {
             let (result, bytes) = self
                 .source
@@ -114,6 +127,7 @@ impl<'a> PostingIter<'a> for Iter<'a> {
         self.position += 1;
         Ok(Some(OwnedBlock(Rc::new(page))))
     }
+
     async fn advance(&mut self, target: DocId) -> io::Result<Option<OwnedBlock>> {
         if let Some(index) = &self.source.maxima {
             index.skip_before(self, target);
@@ -121,14 +135,17 @@ impl<'a> PostingIter<'a> for Iter<'a> {
         self.next_block().await
     }
 }
+
 impl<'a> PostingIterSkipSpans<'a> for Iter<'a> {
     fn span_position(&self) -> u64 {
         self.position
     }
+
     fn skip_spans(&mut self, n: u64) {
         let skipped = n.min(self.source.blocks - self.position);
         self.position += skipped;
     }
+
     async fn advance_in_span(&mut self, _target: DocId) -> io::Result<Option<OwnedBlock>> {
         self.next_block().await
     }

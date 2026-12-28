@@ -28,6 +28,7 @@ pub struct BuildOptions {
     /// Limit the number of *new* merge segments, for scheduled pauses.
     pub stop_segments: Option<usize>,
 }
+
 impl Default for BuildOptions {
     fn default() -> Self {
         Self {
@@ -71,12 +72,15 @@ fn plan(
 ) -> io::Result<(Plan, Vec<u32>, Vec<Batch>)> {
     let n = source.count as u64;
     let width = opts.sample_per_decile as u64;
+
     if width > n / 10 {
         return Err(invalid("pilot window exceeds a tenth of the input"));
     }
+
     let mut ids = Vec::with_capacity(if width == 0 { n } else { width * 10 } as usize);
     let mut batches: Vec<Batch> = Vec::new();
     let mut input_bytes = 0;
+
     for (ordinal, (id, len)) in docs.disk_records()?.enumerate() {
         if width > 0 {
             let k = ((ordinal as u64 + 1) * 10 - 1) / n;
@@ -87,6 +91,7 @@ fn plan(
                 continue;
             }
         }
+
         if batches
             .last()
             .is_none_or(|b| b.bytes + len as u64 > opts.run_mib * MIB)
@@ -98,20 +103,24 @@ fn plan(
                 bytes: 0,
             });
         }
+
         let b = batches.last_mut().unwrap();
         b.count += 1;
         b.bytes += len as u64;
         ids.push(id);
         input_bytes += len as u64;
     }
+
     if width > 0 && ids.len() as u64 != width * 10 {
         return Err(invalid("invalid pilot sampling interval"));
     }
+
     if batches.len() > 2048 {
         return Err(invalid(
             "too many sorted runs for the bounded merge: increase --run-mib",
         ));
     }
+
     let plan = Plan {
         version: VERSION,
         position_cap: POSITION_CAP,
@@ -122,6 +131,7 @@ fn plan(
         input_bytes,
         runs: batches.len() as u32,
     };
+
     Ok((plan, ids, batches))
 }
 
@@ -137,6 +147,7 @@ fn footprint(root: &Path) -> io::Result<u64> {
     for e in fs::read_dir(root)? {
         let e = e?;
         let kind = e.file_type()?;
+
         if kind.is_symlink() {
             return Err(invalid("links are not allowed in the build directory"));
         }
@@ -146,6 +157,7 @@ fn footprint(root: &Path) -> io::Result<u64> {
             e.metadata()?.len()
         };
     }
+
     Ok(n)
 }
 
@@ -168,6 +180,7 @@ impl Space {
                 "sidecar disk budget reached; previous checkpoints are safe",
             ));
         }
+
         let out = Command::new("df")
             .args(["-B1", "--output=avail", "--"])
             .arg(&self.root)
@@ -182,6 +195,7 @@ impl Space {
                 "insufficient free space; previous checkpoints are safe",
             ));
         }
+
         Ok(())
     }
 
@@ -217,6 +231,7 @@ fn spill(root: &Path, b: &Batch, docs: Vec<Document>) -> io::Result<Run> {
         pages_bytes: 0,
         run_bytes: 0,
     };
+
     for (offset, doc) in docs.into_iter().enumerate() {
         let row = b.first_row + offset as u32;
         let lengths = coordinate::analyze(&doc, &mut local);
@@ -231,6 +246,7 @@ fn spill(root: &Path, b: &Batch, docs: Vec<Document>) -> io::Result<Run> {
         pages.write_all(&page_id.to_le_bytes())?;
         pages.write_all(&[wiki as u8])?;
         pages.write_all(&day.to_le_bytes())?;
+
         for (i, n) in lengths.into_iter().enumerate() {
             pages.write_all(&n.to_le_bytes())?;
             run.tokens[i] += u64::from(n);
@@ -239,6 +255,7 @@ fn spill(root: &Path, b: &Batch, docs: Vec<Document>) -> io::Result<Run> {
         run.languages[wiki as usize] += 1;
         run.undated += u32::from(day == 0);
         run.postings += local.len() as u64;
+
         for (term, hit) in local.drain() {
             let list = vocab.entry(term).or_default();
             crate::varint::put(&mut list.bytes, row - list.last);
@@ -253,9 +270,11 @@ fn spill(root: &Path, b: &Batch, docs: Vec<Document>) -> io::Result<Run> {
     let mut terms: Vec<_> = vocab.into_iter().collect();
     terms.sort_unstable_by(|a, b| a.0.cmp(&b.0));
     run.terms = terms.len() as u32;
+
     for (term, list) in terms {
         bytes_out(&mut out, &term)?;
         let len: u32 = list.bytes.len().try_into().map_err(io::Error::other)?;
+
         for word in [list.count, list.last, len] {
             out.write_all(&word.to_le_bytes())?;
         }
@@ -272,6 +291,7 @@ fn check_run(root: &Path, b: &Batch, ids: &[u32]) -> io::Result<Option<Run>> {
     if !path.try_exists()? {
         return Ok(None);
     }
+
     let r: Run = read_json(&path)?;
     if r.number != b.number
         || r.first_row != b.first_row
@@ -282,10 +302,12 @@ fn check_run(root: &Path, b: &Batch, ids: &[u32]) -> io::Result<Option<Run>> {
     {
         return Err(invalid("run checkpoint differs from input range"));
     }
+
     for (kind, len, header) in [("runs", r.run_bytes, RUN), ("pages", r.pages_bytes, PAGES)] {
         let mut f = sized(&name(root, kind, r.number, "bin"), len)?;
         magic(&mut f, header)?;
     }
+
     Ok(Some(r))
 }
 
@@ -299,6 +321,7 @@ fn construct(
 ) -> io::Result<Vec<Run>> {
     let mut complete = Vec::new();
     let mut todo = VecDeque::new();
+
     for b in batches {
         if let Some(r) = check_run(root, b, ids)? {
             complete.push(r);
@@ -327,11 +350,13 @@ fn construct(
                 space.require((opts.run_mib * 24 + 128) * opts.workers as u64 * MIB)?;
                 let first = (b.first_row - 1) as usize;
                 let mut records = Vec::with_capacity(b.count as usize);
+
                 for &id in &ids[first..first + b.count as usize] {
                     records.push(docs.get(DocId::new(id).unwrap())?.into_owned());
                 }
                 (b, records)
             };
+
             let run = spill(root, batch, records)?;
             space.account(run.run_bytes + run.pages_bytes + 4096);
             eprintln!(
@@ -366,6 +391,7 @@ fn construct(
             h.join()
                 .map_err(|_| io::Error::other("article worker panicked"))??;
         }
+
         Ok(())
     })?;
     let mut runs = results.into_inner().unwrap();
@@ -412,9 +438,11 @@ fn prepare(source: &Source, root: &Path) -> io::Result<(PathBuf, BuildGuard)> {
     if path.starts_with(&source.path) || source.path.starts_with(&path) {
         return Err(invalid("snapshot must be separate from the original index"));
     }
+
     if !path.try_exists()? {
         fs::create_dir(&path)?;
     }
+
     let planned = path.join("plan.json").try_exists()?;
     if !planned
         && fs::read_dir(&path)?.any(|e| e.map_or(true, |entry| entry.file_name() != "build.lock"))
@@ -423,6 +451,7 @@ fn prepare(source: &Source, root: &Path) -> io::Result<(PathBuf, BuildGuard)> {
             "refusing to build in a nonempty directory without a plan",
         ));
     }
+
     let lock_path = path.join("build.lock");
     let lock = if planned || lock_path.try_exists()? {
         File::open(lock_path)?
@@ -445,10 +474,12 @@ pub fn build(index: &Path, root: &Path, opts: &BuildOptions) -> io::Result<Build
             "use 1..4 workers, 1..256 MiB runs and 1..4096 GiB disk limits",
         ));
     }
+
     let source = Source::inspect(index)?;
     let (root, _lock) = prepare(&source, root)?;
     let space = Space::new(&root, opts)?;
     let manifest = root.join("manifest.json");
+
     if manifest.try_exists()? {
         let m: Manifest = read_json(&manifest)?;
         if m.plan.source != source
@@ -464,6 +495,7 @@ pub fn build(index: &Path, root: &Path, opts: &BuildOptions) -> io::Result<Build
     let docs = Documents::open(&source.path, source.count as usize)?;
     let (plan, ids, batches) = plan(source, &docs, opts)?;
     let path = root.join("plan.json");
+
     if path.try_exists()? {
         if read_json::<Plan>(&path)? != plan {
             return Err(invalid(
@@ -473,6 +505,7 @@ pub fn build(index: &Path, root: &Path, opts: &BuildOptions) -> io::Result<Build
     } else {
         publish(&path, &plan)?;
     }
+
     for sub in ["runs", "pages", "segments"] {
         fs::create_dir_all(root.join(sub))?;
     }
@@ -484,13 +517,16 @@ pub fn build(index: &Path, root: &Path, opts: &BuildOptions) -> io::Result<Build
     drop(docs);
     drop(ids);
     plan.source.check()?;
+
     if opts.runs_only || runs.len() != batches.len() {
         return Ok(report(start, &plan, &runs, &[], false));
     }
+
     let (segments, finished) = merge::merge(&root, &runs, &space, opts.stop_segments)?;
     if !finished {
         return Ok(report(start, &plan, &runs, &segments, false));
     }
+
     let m = Manifest {
         plan,
         runs,

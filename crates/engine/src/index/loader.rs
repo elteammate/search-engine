@@ -34,6 +34,7 @@ pub struct SharedShard {
     terms: fst::Map<Vec<u8>>,
     entries: Box<[SharedPosting]>,
 }
+
 struct SharedPosting {
     offset: u64,
     docs: u64,
@@ -41,22 +42,27 @@ struct SharedPosting {
     codec: u32,
     maxima: Option<Arc<STree>>,
 }
+
 /// A local Monoio handle with a reference to the shared immutable directory.
 /// Sources constructed from it have independent cursors and iterator buffers.
 pub struct BoundShard {
     shared: Arc<SharedShard>,
     file: Rc<File>,
 }
+
 impl SharedShard {
     pub fn len(&self) -> usize {
         self.entries.len()
     }
+
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }
+
     pub fn contains_key(&self, key: &str) -> bool {
         self.terms.contains_key(key)
     }
+
     /// Call on the worker's Monoio runtime. This duplicates an already-open
     /// descriptor, not the directory or skip arrays; positional reads are independent.
     pub fn bind(self: &Arc<Self>) -> io::Result<BoundShard> {
@@ -66,12 +72,14 @@ impl SharedShard {
         })
     }
 }
+
 impl BoundShard {
     /// Bind a posting for a plan without cloning its skip array.
     pub fn get(&self, key: &str) -> io::Result<Option<Box<PostingList<'static>>>> {
         let Some(slot) = self.shared.terms.get(key) else {
             return Ok(None);
         };
+
         let entry = &self.shared.entries[slot as usize];
         let source: Box<PostingList> = if entry.codec == RAW_U32_CODEC {
             let raw = SeqDocIdsSource::new(self.file.clone(), entry.offset, entry.docs)?;
@@ -86,6 +94,7 @@ impl BoundShard {
                 entry.maxima.clone(),
             ))
         };
+
         Ok(Some(source))
     }
 }
@@ -98,6 +107,7 @@ pub async fn open_into(
     let shared = open_shared(path).await?;
     let bound = shared.bind()?;
     let mut stream = shared.terms.stream();
+
     while let Some((bytes, _)) = stream.next() {
         let key = std::str::from_utf8(bytes).map_err(|_| invalid("invalid UTF-8 key"))?;
         if index.contains_key(key) {
@@ -105,6 +115,7 @@ pub async fn open_into(
         }
         index.insert(Term::new(key), bound.get(key)?.unwrap());
     }
+
     Ok(())
 }
 
@@ -134,6 +145,7 @@ pub async fn open_shared(path: impl AsRef<Path>) -> io::Result<Arc<SharedShard>>
     {
         return Err(invalid("invalid directory bounds"));
     }
+
     let (result, directory) = file.read_exact_at(vec![0u8; length as usize], offset).await;
     result?;
     let (result, maxima_bytes) = file
@@ -145,15 +157,18 @@ pub async fn open_shared(path: impl AsRef<Path>) -> io::Result<Arc<SharedShard>>
     let mut maxima_pos = 0usize;
     let mut pos = 0usize;
     let mut data_end = BLOCK_SIZE as u64;
+
     for _ in 0..count {
         let entry = directory
             .get(pos..pos + ENTRY_SIZE)
             .ok_or_else(|| invalid("truncated directory entry"))?;
         let entry = DirectoryEntry::decode(entry)?;
         let key_len = entry.key_len as usize;
+
         if key_len > MAX_KEY {
             return Err(invalid("key length exceeds limit"));
         }
+
         let start = entry.offset;
         let docs = entry.docs;
         let blocks = entry.blocks;
@@ -166,6 +181,7 @@ pub async fn open_shared(path: impl AsRef<Path>) -> io::Result<Arc<SharedShard>>
                 / BLOCK_SIZE as u64
                 * BLOCK_SIZE as u64
         };
+
         let end = start
             .checked_add(entry.bytes)
             .ok_or_else(|| invalid("posting offset overflow"))?;
@@ -190,6 +206,7 @@ pub async fn open_shared(path: impl AsRef<Path>) -> io::Result<Arc<SharedShard>>
             }
             _ => false,
         };
+
         if !valid || start != expected_start || end > maxima_offset {
             return Err(invalid("invalid posting range or counts"));
         }
@@ -205,6 +222,7 @@ pub async fn open_shared(path: impl AsRef<Path>) -> io::Result<Arc<SharedShard>>
         if entry.maxima_offset != maxima_pos as u64 {
             return Err(invalid("noncontiguous maxima range"));
         }
+
         let maxima = if blocks > 1 {
             let size = usize::try_from(blocks)
                 .ok()
@@ -236,18 +254,22 @@ pub async fn open_shared(path: impl AsRef<Path>) -> io::Result<Arc<SharedShard>>
             maxima,
         });
     }
+
     if pos != directory.len() || data_end != maxima_offset || maxima_pos != maxima_bytes.len() {
         return Err(invalid("unaccounted directory or data bytes"));
     }
+
     // Borrow keys from the input directory while building; retain no per-key strings.
     // Writers may append in arbitrary order, so sort only these temporary references.
     keys.sort_unstable_by(|a, b| a.0.cmp(b.0));
     let mut terms = fst::MapBuilder::memory();
+
     for (key, slot) in keys {
         terms
             .insert(key, slot)
             .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     }
+
     Ok(Arc::new(SharedShard {
         file: retained_file,
         terms: terms.into_map(),

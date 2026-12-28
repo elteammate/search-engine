@@ -20,6 +20,7 @@ use std::{
 };
 
 pub(super) const MAX_WORDS: usize = 24;
+
 pub(super) fn bad(s: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, s.into())
 }
@@ -28,12 +29,14 @@ pub(super) fn analyze_text(text: &str) -> io::Result<Vec<Term>> {
     if text.len() > 2048 {
         return Err(bad("query and each phrase are limited to 2048 bytes"));
     }
+
     let tokens: Vec<_> = tokenizer::tokenize(text).collect();
     if !(1..=MAX_WORDS).contains(&tokens.len()) {
         return Err(bad(format!(
             "expected 1 to {MAX_WORDS} analyzed words in each query or phrase"
         )));
     }
+
     Ok(tokens)
 }
 
@@ -90,9 +93,11 @@ pub struct SearchRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gate_clauses: Option<usize>,
 }
+
 fn default_limit() -> usize {
     10
 }
+
 fn default_min() -> usize {
     1
 }
@@ -156,6 +161,7 @@ impl Word {
             Source::Blocks(list) => list.df,
         }
     }
+
     pub fn full(&self) -> io::Result<&Arc<PostingList>> {
         match &self.source {
             Source::Full(list) => Ok(list),
@@ -176,6 +182,7 @@ impl Query {
         let n = f64::from(index.info.documents);
         let mut unique: Vec<Word> = Vec::new();
         let mut sequence = Vec::new();
+
         for term in words {
             if let Some(i) = unique.iter().position(|w| w.text == term) {
                 sequence.push(i);
@@ -196,6 +203,7 @@ impl Query {
                 unique.push(word);
             }
         }
+
         Ok(Self {
             words: unique,
             sequence,
@@ -228,6 +236,7 @@ pub(super) fn bm25(tf: u32, len: u32, avg: f64, k: f64, b: f64) -> f64 {
     if tf == 0 {
         return 0.;
     }
+
     let tf = f64::from(tf);
     tf * (k + 1.) / (tf + k * (1. - b + b * f64::from(len) / avg))
 }
@@ -242,6 +251,7 @@ pub(super) fn early(a: Field, b: Field) -> f64 {
             }
         }
     }
+
     if gap == u32::MAX {
         0.
     } else {
@@ -255,6 +265,7 @@ fn contribution(q: &Query, p: &Page, c: Coordinates, ranking: Ranking) -> f64 {
     let [at, ab] = q.avg;
     let v = q.tuning;
     let (title, body) = (c.title.tf, c.body.tf);
+
     match ranking {
         Ranking::Bm25 => bm25(title + body, t + b, at + ab, v.k, v.body),
         _ => 2. * bm25(title, t, at, v.k, v.title) + bm25(body, b, ab, v.k, v.body),
@@ -273,16 +284,19 @@ impl Ord for Scored {
         self.value.total_cmp(&b.value).then(b.row.cmp(&self.row))
     }
 }
+
 impl PartialOrd for Scored {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
     }
 }
+
 impl PartialEq for Scored {
     fn eq(&self, b: &Self) -> bool {
         self.cmp(b) == Ordering::Equal
     }
 }
+
 impl Eq for Scored {}
 
 pub(super) struct Pool {
@@ -307,6 +321,7 @@ impl Pool {
             all.push(s);
             return;
         }
+
         let old = if self.best.len() < self.limit {
             self.best.push(Reverse(s));
             None
@@ -318,6 +333,7 @@ impl Pool {
         } else {
             return;
         };
+
         if let Some(saved) = &mut self.retained {
             let mut row = old.and_then(|key| saved.remove(&key)).unwrap_or_default();
             row.clear();
@@ -349,10 +365,12 @@ impl Pool {
                 .map(|s| s.0)
                 .collect());
         };
+
         // The predicate is not monotonic in score. Keep every possible row
         // until the forward index confirms enough eligible results.
         let mut heap = BinaryHeap::from(all);
         let mut result = Vec::with_capacity(self.limit);
+
         while let Some(s) = heap.pop() {
             stats.forward_checked += 1;
             if filter.accepts(
@@ -366,6 +384,7 @@ impl Pool {
                 }
             }
         }
+
         Ok(result)
     }
 }
@@ -380,9 +399,11 @@ impl BodyBounds {
     fn new(q: &Query, pairs: &[(u32, usize, usize, f64)]) -> (Self, [f64; MAX_WORDS]) {
         let mut weights = [0.; MAX_WORDS];
         let mut pair_caps = [0.; MAX_WORDS];
+
         for (i, word) in q.words.iter().enumerate() {
             weights[i] = (q.tuning.k + 1.) * word.idf;
         }
+
         for &(_, i, j, weight) in pairs {
             let rarer = if q.words[i].idf > q.words[j].idf {
                 i
@@ -392,6 +413,7 @@ impl BodyBounds {
             weights[rarer] += 0.5 * weight;
             pair_caps[rarer] += 0.5 * weight;
         }
+
         let mut table = [[0.; 256]; MAX_WORDS / 8];
         for (block, values) in table.iter_mut().enumerate() {
             let count = q.words.len().saturating_sub(block * 8).min(8);
@@ -406,6 +428,7 @@ impl BodyBounds {
     #[inline]
     fn upper(&self, mask: u32) -> f64 {
         let [a, b, c, _] = mask.to_le_bytes();
+
         // Allow for different addition order. Keep ties for exact scoring.
         (self.0[0][a as usize] + self.0[1][b as usize] + self.0[2][c as usize]) * (1. + 1e-10)
     }
@@ -446,6 +469,7 @@ impl<'a> Scorer<'a> {
         } else {
             Vec::new()
         };
+
         let (bounds, pair_caps) = BodyBounds::new(q, &pairs);
         Self {
             q,
@@ -466,6 +490,7 @@ impl<'a> Scorer<'a> {
             if body & need == need {
                 value += 0.5 * weight;
             }
+
             if title & need == need {
                 value += weight;
             }
@@ -490,9 +515,11 @@ impl<'a> Scorer<'a> {
         let q = self.q;
         let matched = mask.count_ones();
         stats.scored += 1;
+
         if !stats.match_counts.is_empty() {
             stats.match_counts[matched as usize] += 1;
         }
+
         // With pending forward predicates the best heap stays
         // empty. A rejected article cannot establish a cutoff.
         if !in_title
@@ -502,19 +529,23 @@ impl<'a> Scorer<'a> {
             stats.pruned += 1;
             return;
         }
+
         // Most full-list admissions lose above. Do the coordinate
         // address calculation and bounds check only for survivors.
         let n = q.words.len();
         let hits = &batch[slot * n..(slot + 1) * n];
         let mut value = 0.;
         let mut remaining = mask;
+
         while remaining != 0 {
             let i = remaining.trailing_zeros() as usize;
             remaining &= remaining - 1;
             value += q.words[i].idf * contribution(q, p, hits[i], self.ranking);
         }
+
         let mut title = 0.;
         let mut body = 0.;
+
         for &(need, i, j, weight) in &self.pairs {
             if mask & need == need {
                 let (l, r) = (hits[i], hits[j]);
@@ -553,6 +584,7 @@ impl ArticleIndex {
             self.collect_impl::<false>(q, filter, request, results, stats, None)
         }
     }
+
     fn collect_impl<const BOOLEAN: bool>(
         &self,
         q: &Query,
@@ -565,6 +597,7 @@ impl ArticleIndex {
         if filter.contradictory() {
             return Ok(Vec::new());
         }
+
         let veto = filter
             .excluded_word()
             .and_then(|t| q.words.iter().position(|w| &w.text == t));
@@ -598,20 +631,24 @@ impl ArticleIndex {
         let mut coords = vec![Coordinates::default(); n * ROWS];
         let mut title_hits = [false; ROWS];
         let mut masks = [0u32; ROWS];
+
         loop {
             let start = *heads.iter().min().unwrap();
             if start == u64::MAX {
                 break;
             }
+
             let end = start + ROWS as u64;
             let mut touched = [0u64; ROWS / 64];
             let mut member = [[0u64; MAX_WORDS]; ROWS / 64];
             let mut title_member = [[0u64; MAX_WORDS]; ROWS / 64];
+
             for (i, c) in cursors.iter_mut().enumerate() {
                 let mut row = heads[i];
                 while row < end {
                     let offset = (row - start) as usize;
                     touched[offset / 64] |= 1 << (offset % 64);
+
                     if BOOLEAN {
                         member[offset / 64][i] |= 1 << (offset % 64);
                         if c.hit.title.tf != 0 {
@@ -629,6 +666,7 @@ impl ArticleIndex {
                 }
                 heads[i] = row;
             }
+
             for (group, mut touched) in touched.into_iter().enumerate() {
                 let eligible = if BOOLEAN {
                     gate.as_deref_mut().unwrap().lane(
@@ -639,6 +677,7 @@ impl ArticleIndex {
                 } else {
                     touched
                 };
+
                 while touched != 0 {
                     let offset = group * 64 + touched.trailing_zeros() as usize;
                     touched &= touched - 1;
@@ -676,6 +715,7 @@ impl ArticleIndex {
                 }
             }
         }
+
         let before = Instant::now();
         let rows = results.finish(self, filter, stats)?;
         stats.forward_ms = before.elapsed().as_secs_f64() * 1000.;
@@ -708,14 +748,17 @@ impl ArticleIndex {
         if !(1..=100).contains(&request.limit) {
             return Err(bad("limit must be between 1 and 100"));
         }
+
         let filter = request.filters.prepare()?;
         let tokens = analyze_text(&request.query)?;
         let q = Query::new(self, tokens, blocked && !filter.exact())?;
+
         if !(1..=q.words.len()).contains(&request.minimum_match) {
             return Err(bad(
                 "minimum_match must be between one and the distinct query word count",
             ));
         }
+
         Ok((q, filter))
     }
 
@@ -767,8 +810,10 @@ impl ArticleIndex {
             {
                 Tuning { k, title, body }
             }
+
             Some(_) => return Err(bad("expected k1 in [0,16] and b in [0,1]")),
         };
+
         let result = self.run(request, model, tuning, Some(&mut audit), None)?;
         Ok((result, audit))
     }
@@ -795,15 +840,19 @@ impl ArticleIndex {
         } else {
             req.limit
         };
+
         let (mut q, filter) = self.prepare(&req, self.blocks.is_some())?;
         q.tuning = tuning;
         let now = || start.elapsed().as_secs_f64() * 1000.;
+
         if let Some(t) = trace.as_deref_mut() {
             t.stage("Analyze query & lookup postings", now());
         }
+
         if req.quorum != Quorum::Fixed && req.minimum_match != 1 {
             return Err(bad("use either minimum_match or a quorum policy"));
         }
+
         let mode = match req.quorum {
             Quorum::Boolean => Some(Mode::Upper),
             Quorum::BooleanStrict => Some(Mode::Strict),
@@ -813,11 +862,13 @@ impl ArticleIndex {
             Quorum::BooleanNativeHybrid => Some(Mode::NativeHybrid),
             _ => None,
         };
+
         if mode.is_none() && (req.gate_threshold.is_some() || req.gate_clauses.is_some()) {
             return Err(bad(
                 "gate_threshold and gate_clauses require a Boolean policy",
             ));
         }
+
         let mut gate = mode
             .map(|mode| {
                 required()?
@@ -830,6 +881,7 @@ impl ArticleIndex {
         {
             t.stage("Compile Boolean score gate", now());
         }
+
         let context = (req.quorum == Quorum::Adaptive || request.ranking == Ranking::Learned)
             .then(|| Context::new(self, &q))
             .transpose()?;
@@ -851,18 +903,21 @@ impl ArticleIndex {
                 let input = context.as_ref().unwrap().gate(&q, self.info.documents);
                 let evaluation = required()?.evaluate_gate(&input, q.words.len())?;
                 let minimum = evaluation.minimum;
+
                 if let Some(t) = trace.as_deref_mut() {
                     t.quorum.adaptive(input, evaluation);
                 }
                 minimum
             }
         };
+
         let mut stats = Stats {
             minimum_match: req.minimum_match,
             postings: q.words.iter().map(|w| u64::from(w.df())).sum(),
             lookup_ms: start.elapsed().as_secs_f64() * 1000.,
             ..Default::default()
         };
+
         if let Some(t) = trace.as_deref_mut() {
             t.stage("Decide quorum", now());
             t.quorum.minimum = req.minimum_match;
@@ -871,6 +926,7 @@ impl ArticleIndex {
             t.query(&q);
             t.stage("Inspect query", now());
         }
+
         let scoring = Instant::now();
         let mut pool = Pool::new(budget, filter.exact(), request.ranking == Ranking::Learned);
         let mut work = BlockWork::default();
@@ -893,6 +949,7 @@ impl ArticleIndex {
         };
         stats.boolean = gate.map(|g| g.inspection);
         stats.scoring_ms = scoring.elapsed().as_secs_f64() * 1000. - stats.forward_ms;
+
         if let Some(t) = trace.as_deref_mut() {
             t.collect_stages(now(), stats.forward_ms);
             t.retained = rows.len();
@@ -912,6 +969,7 @@ impl ArticleIndex {
                 .collect();
             t.stage("Inspect L1 pool", now());
         }
+
         if let Some(audit) = audit {
             audit.blocks = work;
             audit.df = q.words.iter().map(Word::df).collect();
@@ -935,13 +993,16 @@ impl ArticleIndex {
                 t.blocks = Some(work);
             }
         }
+
         if request.ranking == Ranking::Learned {
             let start = Instant::now();
             let matrix = self.features(&q, context.as_ref().unwrap(), &rows, pool)?;
             stats.features_ms = start.elapsed().as_secs_f64() * 1000.;
+
             if let Some(t) = trace.as_deref_mut() {
                 t.stage("L2 feature extraction", now());
             }
+
             let start = Instant::now();
             let mut margins = trace
                 .as_ref()
@@ -949,6 +1010,7 @@ impl ArticleIndex {
             for (i, (s, candidate)) in rows.iter_mut().zip(&matrix).enumerate() {
                 let (score, margin) = required()?.score_and_margin(&candidate.features)?;
                 s.value = score;
+
                 if let Some(ref mut margins) = margins {
                     if i < CANDIDATE_CAP {
                         margins.push((score, margin));
@@ -957,6 +1019,7 @@ impl ArticleIndex {
             }
             rows.sort_unstable_by(|a, b| b.cmp(a));
             stats.rerank_ms = start.elapsed().as_secs_f64() * 1000.;
+
             if let Some(t) = trace.as_deref_mut() {
                 t.stage("L2 scoring & sort", now());
                 t.l2_weights = Some(required()?.weights());
@@ -979,12 +1042,15 @@ impl ArticleIndex {
             }
             rows.truncate(request.limit);
         }
+
         let hits = rows.into_iter().map(|s| self.hit(s)).collect();
         let terms = q.words.into_iter().map(|w| w.text).collect();
         stats.total_ms = now();
+
         if let Some(t) = trace {
             t.stage("Materialize results", stats.total_ms);
         }
+
         Ok(SearchResult { hits, terms, stats })
     }
 }

@@ -15,11 +15,13 @@ pub struct NativeLiteral {
     pub threshold: f32,
     pub greater: bool,
 }
+
 #[derive(Clone, Debug, Serialize)]
 pub struct NativeClause {
     pub tests: Vec<NativeLiteral>,
     pub certified: bool,
 }
+
 #[derive(Clone)]
 struct BoxCube {
     lo: [f32; F],
@@ -31,6 +33,7 @@ struct BoxCube {
     lower: f64,
     upper: f64,
 }
+
 impl BoxCube {
     fn new(lo: [f32; F], hi: [f32; F], model: &Ensemble) -> Self {
         let (lower, upper) = model.margin_bounds(&lo, &hi);
@@ -43,6 +46,7 @@ impl BoxCube {
             upper,
         }
     }
+
     fn restrict(
         &self,
         feature: usize,
@@ -59,12 +63,14 @@ impl BoxCube {
             c.hi[feature] = c.hi[feature].min(cut);
             c.le[feature] = Some(c.le[feature].map_or(cut, |v| v.min(cut)));
         }
+
         if !c.propagate(cover) {
             return None;
         }
         (c.lower, c.upper) = model.margin_bounds(&c.lo, &c.hi);
         Some(c)
     }
+
     fn propagate(&mut self, cover: &Cover) -> bool {
         // Counts are integers and count fraction is a deterministic monotone
         // function of count. Restrict both via the feasible integer set.
@@ -72,9 +78,11 @@ impl BoxCube {
         let n = cover.n as u32;
         let mut k_lo = n + 1;
         let mut k_hi = 0;
+
         for k in 0..=n {
             let count = k as f32;
             let fraction = (k as f64 / n as f64) as f32;
+
             if self.lo[3] <= count
                 && count <= self.hi[3]
                 && self.lo[4] <= fraction
@@ -85,6 +93,7 @@ impl BoxCube {
                 k_hi = k_hi.max(k);
             }
         }
+
         if k_lo > k_hi {
             return false;
         }
@@ -98,20 +107,24 @@ impl BoxCube {
         self.hi[8] = self.hi[8].min(self.hi[5]);
         self.lo[6] = self.lo[6].ceil();
         self.hi[6] = self.hi[6].floor();
+
         // A zero title count means no title IDF; a positive title count
         // must have at least one indexed term. Quantities remain outward
         // rounded because both fractions are cast from f64 in Cover.
         if self.hi[7] == 0. {
             self.hi[8] = self.hi[8].min(0.);
         }
+
         if self.lo[8] > 0. {
             self.lo[7] = self.lo[7].max(1.);
         }
+
         if self.hi[5] == 0. {
             self.hi[3] = self.hi[3].min(0.);
         }
         self.lo.iter().zip(self.hi).all(|(a, b)| *a <= b)
     }
+
     fn clauses(&self, threshold: f64) -> NativeClause {
         let mut tests = vec![];
         for i in 0..F {
@@ -122,6 +135,7 @@ impl BoxCube {
                     greater: true,
                 });
             }
+
             if let Some(v) = self.le[i] {
                 tests.push(NativeLiteral {
                     feature: BOOLEAN_FEATURES[i],
@@ -135,6 +149,7 @@ impl BoxCube {
             certified: self.lower >= threshold,
         }
     }
+
     fn possible_split(&self, feature: usize, cut: f32) -> bool {
         self.lo[feature] <= cut && cut < self.hi[feature]
     }
@@ -158,28 +173,34 @@ fn count_formula(
     {
         return None;
     }
+
     let n = cover.order.len();
     if n == 0 {
         return Some((vec![], 0));
     }
+
     let rare = cover
         .order
         .iter()
         .filter(|&&i| cover.idf[i] == cover.max)
         .count();
     let common = n - rare;
+
     // (rarest, minimum any, maximum any, minimum title, maximum title).
     // A title maximum equal to the matched count is redundant.
     let mut by_rare = vec![vec![], vec![]];
     let mut evaluated = 0;
+
     for r in 0..=1usize {
         let mut ranges: Vec<(usize, usize, usize, Option<usize>)> = vec![];
         for c in 1..=n {
             if (r == 0 && c > common) || (r == 1 && rare == 0) {
                 continue;
             }
+
             let mut runs = vec![];
             let mut start = None;
+
             for t in 0..=c {
                 let mut f = cover.features(0, 0);
                 f[3] = c as f32;
@@ -188,6 +209,7 @@ fn count_formula(
                 f[7] = t as f32;
                 let yes = model.margin(&f) >= threshold;
                 evaluated += 1;
+
                 if yes {
                     if start.is_none() {
                         start = Some(t);
@@ -196,9 +218,11 @@ fn count_formula(
                     runs.push((a, Some(t - 1)));
                 }
             }
+
             if let Some(a) = start.take() {
                 runs.push((a, None));
             }
+
             for (tlo, thi) in runs {
                 // Merge if the same title interval was admitted at c-1.
                 if let Some(j) = ranges
@@ -213,6 +237,7 @@ fn count_formula(
         }
         by_rare[r] = ranges;
     }
+
     let mut merged = vec![];
     for x in std::mem::take(&mut by_rare[0]) {
         if let Some(j) = by_rare[1].iter().position(|&y| y == x) {
@@ -222,12 +247,15 @@ fn count_formula(
             merged.push((x, if rare == 0 { None } else { Some(false) }));
         }
     }
+
     for &x in &by_rare[1] {
         merged.push((x, if common == 0 { None } else { Some(true) }));
     }
+
     if merged.len() > limit {
         return None;
     }
+
     let mut clauses = vec![];
     for ((clo, chi, tlo, thi), r) in merged {
         let mut tests = vec![];
@@ -238,18 +266,23 @@ fn count_formula(
                 greater,
             })
         };
+
         if clo > 1 {
             add(3, (clo - 1) as f32, true);
         }
+
         if chi < n {
             add(3, chi as f32, false);
         }
+
         if tlo > 0 {
             add(7, (tlo - 1) as f32, true);
         }
+
         if let Some(thi) = thi {
             add(7, thi as f32, false);
         }
+
         if let Some(r) = r {
             add(6, 0.5, r);
         }
@@ -258,6 +291,7 @@ fn count_formula(
             certified: true,
         });
     }
+
     Some((clauses, evaluated))
 }
 
@@ -270,23 +304,28 @@ fn build(
     if let Some(exact) = count_formula(model, cover, threshold, limit) {
         return exact;
     }
+
     let (lo, hi) = cover.global_bounds();
     let mut root = BoxCube::new(lo, hi, model);
     let predicates = model.split_predicates();
     let mut active = vec![];
+
     if root.propagate(cover) {
         (root.lower, root.upper) = model.margin_bounds(&root.lo, &root.hi);
         if root.upper >= threshold {
             active.push(root);
         }
     }
+
     let mut nodes = 1;
+
     // Frontier-space bound plus independent work bound. A branch that can be
     // safely removed can still be explored at the clause cap.
     for _ in 0..limit * 4 {
         if nodes >= 32768 {
             break;
         }
+
         let mut order: Vec<_> = (0..active.len())
             .filter(|&i| active[i].lower < threshold)
             .collect();
@@ -298,16 +337,20 @@ fn build(
             depth(a).cmp(&depth(b)).then(a.cmp(&b))
         });
         let mut choice = None;
+
         for i in order {
             let c = &active[i];
             let mut best: Option<(Vec<BoxCube>, f64)> = None;
+
             for &(feature, cut) in &predicates {
                 if nodes >= 32768 {
                     break;
                 }
+
                 if !c.possible_split(feature, cut) {
                     continue;
                 }
+
                 let mut kids = vec![];
                 for greater in [false, true] {
                     nodes += 1;
@@ -317,9 +360,11 @@ fn build(
                         kids.push(x);
                     }
                 }
+
                 if active.len() - 1 + kids.len() > limit {
                     continue;
                 }
+
                 let score = kids
                     .iter()
                     .map(|x| {
@@ -336,11 +381,13 @@ fn build(
                     best = Some((kids, score));
                 }
             }
+
             if let Some((kids, _)) = best {
                 choice = Some((i, kids));
                 break;
             }
         }
+
         let Some((i, kids)) = choice else {
             break;
         };
@@ -359,6 +406,7 @@ enum Atom {
     Rarest,
     Always(bool),
 }
+
 fn atom(cover: &Cover, test: &NativeLiteral) -> Atom {
     let count = |fraction: bool| {
         // Map the exact f32 comparison to an integer threshold.
@@ -373,6 +421,7 @@ fn atom(cover: &Cover, test: &NativeLiteral) -> Atom {
             })
             .unwrap_or(cover.n + 1)
     };
+
     match BOOLEAN_FEATURES
         .iter()
         .position(|&f| f == test.feature)
@@ -406,26 +455,32 @@ fn weighted_dnf(cover: &Cover, cut: f32, max_clauses: usize) -> Option<Vec<u32>>
     for (i, &j) in cover.order.iter().enumerate().rev() {
         suffix[i] = suffix[i + 1] | (1 << j);
     }
+
     let mut stack = vec![(0, 0u32)];
     let mut out = vec![];
     let mut nodes = 0;
     let eval = |mask| cover.weight_fraction(mask) > cut;
+
     while let Some((i, mask)) = stack.pop() {
         nodes += 1;
         if nodes > 2048 {
             return None;
         }
+
         if eval(mask) {
             let mut x = mask;
             let mut minimal = true;
+
             while x != 0 {
                 let b = 1u32 << x.trailing_zeros();
                 x &= x - 1;
+
                 if eval(mask & !b) {
                     minimal = false;
                     break;
                 }
             }
+
             if minimal {
                 out.push(mask);
                 if out.len() > max_clauses || out.iter().map(|x| x.count_ones()).sum::<u32>() > 128
@@ -435,6 +490,7 @@ fn weighted_dnf(cover: &Cover, cut: f32, max_clauses: usize) -> Option<Vec<u32>>
             }
             continue;
         }
+
         if i == cover.order.len() || !eval(mask | suffix[i]) {
             continue;
         }
@@ -449,6 +505,7 @@ struct FormulaClause {
     terms: Vec<(usize, bool)>,
     certified: bool,
 }
+
 pub(super) struct NativeFormula {
     pub(super) clauses: Vec<NativeClause>,
     pub(super) unresolved: usize,
@@ -473,9 +530,11 @@ impl NativeFormula {
     pub(super) fn atom_count(&self) -> usize {
         self.atoms.len()
     }
+
     pub(super) fn weighted_boolean_count(&self) -> usize {
         self.weighted.iter().filter(|x| x.is_some()).count()
     }
+
     pub(super) fn weighted_clause_count(&self) -> usize {
         self.weighted
             .iter()
@@ -483,6 +542,7 @@ impl NativeFormula {
             .map(Vec::len)
             .sum()
     }
+
     pub(super) fn weighted_scalar_count(&self) -> usize {
         self.atoms
             .iter()
@@ -500,11 +560,14 @@ impl NativeFormula {
     ) -> Self {
         let (mut clauses, nodes) = build(model, cover, threshold, limit);
         let unresolved = clauses.iter().filter(|c| !c.certified).count();
+
         if strict {
             clauses.retain(|c| c.certified);
         }
+
         let mut atoms = vec![];
         let mut program = vec![];
+
         for c in &clauses {
             let mut terms = vec![];
             for t in &c.tests {
@@ -522,6 +585,7 @@ impl NativeFormula {
                 certified: c.certified,
             });
         }
+
         let any_k = atoms
             .iter()
             .filter_map(|a| match a {
@@ -551,6 +615,7 @@ impl NativeFormula {
                 if budget == 0 {
                     return None;
                 }
+
                 let terms = weighted_dnf(cover, cut, budget.min(32))?;
                 budget -= terms.len();
                 Some(terms)
@@ -561,6 +626,7 @@ impl NativeFormula {
             (Atom::AnyIdf(_) | Atom::TitleIdf(_), Some(_)) => 1,
             _ => 0,
         };
+
         for c in &mut program {
             c.terms.sort_by_key(|&(i, _)| cost(i));
         }
@@ -597,14 +663,17 @@ impl NativeFormula {
         if valid == 0 || self.program.is_empty() {
             return (0, 0);
         }
+
         if let Some(c) = self.program.iter().find(|c| c.terms.is_empty()) {
             return (valid, if c.certified { valid } else { 0 });
         }
+
         // Existing L0 bitsets directly support k-of-n predicates with a
         // bit-sliced count DP. Compute them once for all native atoms.
         fn counts(sets: &[u64], k: usize, valid: u64) -> [u64; MAX_WORDS + 1] {
             let mut at = [0; MAX_WORDS + 1];
             at[0] = valid;
+
             for (i, &set) in sets.iter().enumerate() {
                 for t in (1..=k.min(i + 1)).rev() {
                     at[t] |= at[t - 1] & set;
@@ -612,12 +681,14 @@ impl NativeFormula {
             }
             at
         }
+
         // Lazily compute exact fractions only for surviving rows that actually
         // require a weighted atom too complex to express as a bounded DNF.
         struct Weights {
             done: u64,
             values: [f32; 64],
         }
+
         impl Weights {
             fn new() -> Self {
                 Self {
@@ -637,6 +708,7 @@ impl NativeFormula {
                             sums[j] += cover.idf[i];
                         }
                     }
+
                     let mut r = need;
                     while r != 0 {
                         let j = r.trailing_zeros() as usize;
@@ -645,11 +717,14 @@ impl NativeFormula {
                     }
                     self.done |= need;
                 }
+
                 let mut output = 0;
                 let mut r = valid;
+
                 while r != 0 {
                     let j = r.trailing_zeros() as usize;
                     r &= r - 1;
+
                     if self.values[j] > cut {
                         output |= 1u64 << j;
                     }
@@ -657,11 +732,13 @@ impl NativeFormula {
                 output
             }
         }
+
         fn dnf(terms: &[u32], sets: &[u64], valid: u64) -> u64 {
             let mut selected = 0;
             for &term in terms {
                 let mut t = term;
                 let mut keep = valid & !selected;
+
                 while t != 0 && keep != 0 {
                     let i = t.trailing_zeros() as usize;
                     t &= t - 1;
@@ -674,6 +751,7 @@ impl NativeFormula {
             }
             selected
         }
+
         let any = counts(hits, self.any_k, valid);
         let title = counts(titles, self.title_k, valid);
         let rare = hits
@@ -683,6 +761,7 @@ impl NativeFormula {
             .fold(0, |a, (_, v)| a | v);
         self.checked.fill(0);
         self.values.fill(0);
+
         for (i, a) in self.atoms.iter().enumerate() {
             let cheap = match *a {
                 Atom::AnyCount(k) => Some(any.get(k).copied().unwrap_or(0)),
@@ -691,15 +770,18 @@ impl NativeFormula {
                 Atom::Always(b) => Some(if b { valid } else { 0 }),
                 _ => None,
             };
+
             if let Some(v) = cheap {
                 self.checked[i] = valid;
                 self.values[i] = v & valid;
             }
         }
+
         let mut any_w = Weights::new();
         let mut title_w = Weights::new();
         let mut selected = 0;
         let mut certified = 0;
+
         for c in &self.program {
             let mut keep = valid & !selected;
             for &(i, greater) in &c.terms {
@@ -710,6 +792,7 @@ impl NativeFormula {
                         Atom::TitleIdf(c) => (titles, &mut title_w, c),
                         _ => unreachable!("cheap atoms are precomputed"),
                     };
+
                     let mask = if let Some(terms) = &self.weighted[i] {
                         dnf(terms, sets, need)
                     } else {
@@ -723,6 +806,7 @@ impl NativeFormula {
                 } else {
                     !self.values[i]
                 };
+
                 if keep == 0 {
                     break;
                 }
@@ -731,6 +815,7 @@ impl NativeFormula {
             if c.certified {
                 certified |= keep;
             }
+
             if selected == valid {
                 break;
             }
@@ -753,6 +838,7 @@ mod tests {
             max: 7.,
             order: vec![1, 2, 3, 5, 4, 0],
         };
+
         for cut in [
             -0.01,
             0.,
@@ -772,6 +858,7 @@ mod tests {
             }
         }
     }
+
     #[test]
     fn count_formula_matches_signed_nonmonotone_score_for_every_state() {
         let model: Ensemble = serde_json::from_value(serde_json::json!({
@@ -795,27 +882,33 @@ mod tests {
                 max: idf[..n].iter().copied().fold(0., f64::max),
                 order: (0..available).collect(),
             };
+
             for cut in [-1., 0., 0.25, 0.5, 0.8, 1., 2.] {
                 let mut f = NativeFormula::compile(&model, &cover, cut, 128, false);
                 assert_eq!(f.unresolved, 0);
+
                 for code in 0..3usize.pow(available as u32) {
                     let mut d = code;
                     let mut a = 0u32;
                     let mut t = 0u32;
                     let mut aa = [0u64; MAX_WORDS];
                     let mut tt = [0u64; MAX_WORDS];
+
                     for i in 0..available {
                         let state = d % 3;
                         d /= 3;
+
                         if state != 0 {
                             a |= 1 << i;
                             aa[i] = 1;
                         }
+
                         if state == 2 {
                             t |= 1 << i;
                             tt[i] = 1;
                         }
                     }
+
                     let expected = u64::from(a != 0 && model.margin(&cover.features(a, t)) >= cut);
                     let (ad, cert) = f.lane(&cover, &aa[..n], &tt[..n], u64::from(a != 0));
                     assert_eq!(

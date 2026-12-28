@@ -32,6 +32,7 @@ impl PageWindow {
             let len = count * BLOCK_SIZE;
             let mut bytes = std::mem::take(&mut self.bytes);
             bytes.resize(len, 0);
+
             // Cancellation or errors must invalidate the previous window.
             self.blocks = 0;
             #[cfg(test)]

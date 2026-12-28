@@ -122,6 +122,7 @@ where
         if self.exhausted {
             return Poll::Ready(Ok(false));
         }
+
         if self.loading.is_none() {
             let mut source = self
                 .source_iter
@@ -136,6 +137,7 @@ where
                 (source, block)
             }));
         }
+
         let (source, block) = std::task::ready!(self.loading.as_mut().unwrap().as_mut().poll(cx));
         self.loading = None;
         self.source_position = source.block_position();
@@ -146,9 +148,11 @@ where
                 self.failure = Some((error.kind(), error.to_string()));
                 self.operation = None;
                 self.advance_stats = None;
+
                 return Poll::Ready(Err(error));
             }
         };
+
         match block {
             Some(block) => {
                 self.block_iter = Some(block.into_iter());
@@ -186,10 +190,12 @@ where
         }
         this.begin(Operation::Advance(target));
         this.advance_stats.get_or_insert_with(Default::default);
+
         loop {
             if let Some(block_iter) = this.block_iter.as_mut() {
                 let stats = this.advance_stats.as_mut().unwrap();
                 stats.last_block_result = block_iter.advance(target);
+
                 if !matches!(stats.last_block_result.result, AdvanceDoc::End) {
                     this.operation = None;
                     return Poll::Ready(Ok(this.advance_stats.take().unwrap()));
@@ -233,6 +239,7 @@ impl<'a, S: PostingIter<'a> + 'a> Cursor for SourceCursor<'a, S> {
             }
         }
     }
+
     fn poll_advance_batch(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -243,11 +250,14 @@ impl<'a, S: PostingIter<'a> + 'a> Cursor for SourceCursor<'a, S> {
         if size == 0 {
             return Poll::Ready(Ok(0));
         }
+
         let this = self.get_mut();
         if let Some((kind, message)) = &this.failure {
             return Poll::Ready(Err(io::Error::new(*kind, message.clone())));
         }
+
         let mut written = 0;
+
         // A scalar seek may have suspended before its caller switched to the
         // equivalent batch operation. Finish its existing statistics/state first.
         if this.advance_stats.is_some() {
@@ -255,6 +265,7 @@ impl<'a, S: PostingIter<'a> + 'a> Cursor for SourceCursor<'a, S> {
             out[0] = Some(result);
             written = 1;
         }
+
         while written < size {
             this.begin(Operation::Advance(targets[written]));
             if let Some(block) = this.block_iter.as_mut() {
@@ -292,16 +303,19 @@ impl<'a, S: PostingIter<'a> + 'a> Cursor for SourceCursor<'a, S> {
         if out.is_empty() {
             return Poll::Ready(Ok(0));
         }
+
         let this = self.get_mut();
         if let Some((kind, message)) = &this.failure {
             return Poll::Ready(Err(io::Error::new(*kind, message.clone())));
         }
         this.begin(Operation::Next);
         let mut written = 0;
+
         loop {
             if let Some(block) = this.block_iter.as_mut() {
                 let n = block.next_n(&mut out[written..]);
                 written += n;
+
                 if written == out.len() {
                     this.operation = None;
                     return Poll::Ready(Ok(written));
@@ -385,6 +399,7 @@ const fn d(value: u64) -> crate::core::DocId {
     assert!(value <= u32::MAX as u64);
     crate::core::DocId::new(value as u32).unwrap()
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -661,6 +676,7 @@ mod tests {
             let Some(&docs) = self.blocks.get(self.position) else {
                 return Ok(None);
             };
+
             let block = std::sync::Arc::<[DocId]>::from(docs);
             self.loaded
                 .lock()
@@ -718,6 +734,7 @@ mod tests {
             };
             ready(source.next_block()).unwrap()
         };
+
         let mut cursor = PostingBlockHandle::into_iter(handle);
         assert_eq!(cursor.next(), Some(d(1)));
         assert!(loaded.lock().unwrap()[0].upgrade().is_some());
@@ -748,6 +765,7 @@ mod pending_tests {
         fn release(&self) {
             self.permitted.store(true, Ordering::SeqCst);
             let waker = self.waker.lock().unwrap().take();
+
             if let Some(waker) = waker {
                 waker.wake();
             }
@@ -771,6 +789,7 @@ mod pending_tests {
         fn block_position(&self) -> u64 {
             self.position as u64
         }
+
         async fn next_block(&mut self) -> io::Result<Option<Self::Block>> {
             self.gate.started.fetch_add(1, Ordering::SeqCst);
             poll_fn(|cx| {
@@ -788,6 +807,7 @@ mod pending_tests {
             self.position += 1;
             Ok(Some(block))
         }
+
         async fn advance(&mut self, _: DocId) -> io::Result<Option<Self::Block>> {
             // Deliberately conservative: SourceCursor must retry lower blocks.
             self.next_block().await
@@ -819,6 +839,7 @@ mod pending_tests {
         assert!(Pin::new(&mut cursor).poll_peek(cx).is_pending());
         assert_eq!(gate.started.load(Ordering::SeqCst), 1);
         gate.release();
+
         for _ in 0..2 {
             assert!(matches!(Pin::new(&mut cursor).poll_peek(cx),
                 Poll::Ready(Ok(Some(id))) if id == d(1)));
@@ -954,6 +975,7 @@ mod pending_tests {
             gate: gate.clone(),
         });
         let cx = &mut Context::from_waker(Waker::noop());
+
         for position in 0..3 {
             // Recreate/drop the wrapper on every poll, as cancellation might do.
             {
@@ -964,6 +986,7 @@ mod pending_tests {
             assert_eq!(gate.started.load(Ordering::SeqCst), position as usize + 1);
             gate.release();
         }
+
         let Poll::Ready(Ok(stats)) = Pin::new(&mut iter).poll_advance_details(cx, d(9)) else {
             panic!("last block is ready")
         };

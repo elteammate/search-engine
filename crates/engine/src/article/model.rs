@@ -39,6 +39,7 @@ impl ArticleModel {
         {
             return Err(invalid("invalid article model configuration"));
         }
+
         let ranker = Ensemble::open(dir.join("ranker.json"), &ARTICLE_FEATURES)?;
         let quorum = Ensemble::open(dir.join("quorum.json"), &QUORUM_FEATURES)?;
         Ok(Self {
@@ -52,6 +53,7 @@ impl ArticleModel {
     pub fn has_boolean_gate(&self) -> bool {
         self.boolean.is_some()
     }
+
     pub fn boolean_gate_defaults(&self) -> Option<(f64, usize)> {
         self.boolean.as_ref().map(|m| m.defaults())
     }
@@ -70,6 +72,7 @@ impl ArticleModel {
         if features.len() != ARTICLE_FEATURES.len() || !features.iter().all(|x| x.is_finite()) {
             return Err(invalid("invalid article feature vector"));
         }
+
         Ok(self.ranker.margin(features))
     }
 
@@ -77,6 +80,7 @@ impl ArticleModel {
         if features.len() != QUORUM_FEATURES.len() || !features.iter().all(|x| x.is_finite()) {
             return Err(invalid("invalid quorum feature vector"));
         }
+
         Ok(self.quorum.margin(features))
     }
 

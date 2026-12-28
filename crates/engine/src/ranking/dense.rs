@@ -25,6 +25,7 @@ impl RankIndex {
             }
         };
         mix(tokenizer::ANALYZER_ID.as_bytes());
+
         for row in &self.docs {
             mix(&row.doc.id.to_le_bytes());
             mix(row.doc.title.as_bytes());
@@ -86,6 +87,7 @@ fn floats(reader: &mut impl Read, dims: usize) -> io::Result<Vec<f32>> {
         }
         data.push(v);
     }
+
     Ok(data)
 }
 
@@ -99,9 +101,11 @@ impl DenseIndex {
         {
             return Err(invalid("dense model and snapshot do not match"));
         }
+
         let dims = u32::from_le_bytes(bytes(&mut input)?) as usize;
         let rows = u32::from_le_bytes(bytes(&mut input)?) as usize;
         let columns = u32::from_le_bytes(bytes(&mut input)?) as usize;
+
         if !(1..=512).contains(&dims)
             || rows != index.docs.len()
             || columns == 0
@@ -110,17 +114,20 @@ impl DenseIndex {
         {
             return Err(invalid("invalid dense dimensions"));
         }
+
         let mut terms = HashMap::new();
         for _ in 0..columns {
             let len = u32::from_le_bytes(bytes(&mut input)?) as usize;
             if len > 1 << 20 {
                 return Err(invalid("oversized dense term"));
             }
+
             let mut word = vec![0; len];
             input.read_exact(&mut word)?;
             let key = Term::new(std::str::from_utf8(&word).map_err(|_| invalid("invalid term"))?);
             let idf = f32::from_le_bytes(bytes(&mut input)?);
             let vector = floats(&mut input, dims)?;
+
             if !(1.0..=32.).contains(&idf)
                 || !index.terms.contains_key(&key)
                 || terms.insert(key, (idf, vector)).is_some()
@@ -128,30 +135,38 @@ impl DenseIndex {
                 return Err(invalid("invalid dense vocabulary"));
             }
         }
+
         let mut ids = Vec::with_capacity(rows);
         let mut docs = Vec::with_capacity(rows.div_ceil(LANES) * dims);
+
         for doc in index.documents() {
             let row = floats(&mut input, dims)?;
             let norm = row.iter().map(|v| v * v).sum::<f32>();
+
             if row.iter().all(|&x| x == 0.) {
                 continue;
             }
+
             if (norm - 1.).abs() > 0.001 {
                 return Err(invalid("unnormalized dense row"));
             }
+
             let lane = ids.len() % LANES;
             if lane == 0 {
                 docs.resize(docs.len() + dims, [0.; LANES]);
             }
+
             let start = docs.len() - dims;
             for (tile, value) in docs[start..].iter_mut().zip(row) {
                 tile[lane] = value;
             }
             ids.push(doc.id);
         }
+
         if input.read(&mut [0])? != 0 {
             return Err(invalid("trailing dense data"));
         }
+
         Ok(Self {
             dims,
             ids,
@@ -168,6 +183,7 @@ impl DenseIndex {
         if text.len() > 4096 {
             return Err("query exceeds 4096 bytes");
         }
+
         // Sorted accumulation makes scores reproducible even near ties.
         let mut counts = std::collections::BTreeMap::<Term, u32>::new();
         for (i, word) in tokenizer::tokenize(text).enumerate() {
@@ -176,6 +192,7 @@ impl DenseIndex {
             }
             *counts.entry(word).or_default() += 1;
         }
+
         let mut query = vec![0.; self.dims];
         for (word, n) in counts {
             if let Some((idf, vector)) = self.terms.get(&word) {
@@ -185,13 +202,16 @@ impl DenseIndex {
                 }
             }
         }
+
         let norm = query.iter().map(|v| v * v).sum::<f32>().sqrt();
         if norm == 0. {
             return Ok(None);
         }
+
         for v in &mut query {
             *v /= norm;
         }
+
         Ok(Some(query))
     }
 
@@ -199,10 +219,13 @@ impl DenseIndex {
         if !(1..=1000).contains(&limit) {
             return Err("dense limit must be 1..1000");
         }
+
         let Some(query) = self.encode(text)? else {
             return Ok(Vec::new());
         };
+
         let mut hits = Vec::with_capacity(self.ids.len());
+
         for (ids, block) in self
             .ids
             .chunks(LANES)
@@ -214,6 +237,7 @@ impl DenseIndex {
                     *score += value * weight;
                 }
             }
+
             for (&id, cosine) in ids.iter().zip(dot) {
                 hits.push(DenseHit { id, cosine });
             }

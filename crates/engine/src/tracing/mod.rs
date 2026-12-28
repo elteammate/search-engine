@@ -169,6 +169,7 @@ impl Tracer for NoopTracer {
     fn enabled(&self) -> bool {
         false
     }
+
     #[inline]
     fn fork(&self) -> Self {
         Self

@@ -14,6 +14,7 @@ use std::{
 
 const TTL: Duration = Duration::from_secs(30 * 60);
 const MAX_RUNS: usize = 3;
+
 // Accounting includes serialized data and a conservative multiplier for the
 // recording and derived intervals. This is a retention budget, not an RSS cap.
 const BUDGET: usize = 512 * 1024 * 1024;
@@ -24,6 +25,7 @@ fn observations(out: &Value, mut visit: impl FnMut(u64, &str)) -> u64 {
     if out["completion"]["status"] != "ready" {
         return 0;
     }
+
     let result = &out["completion"]["value"];
     let values = match out["operation"].as_str() {
         Some("next" | "advance") => std::slice::from_ref(result),
@@ -36,7 +38,9 @@ fn observations(out: &Value, mut visit: impl FnMut(u64, &str)) -> u64 {
         }
         _ => return 0,
     };
+
     let seek = matches!(out["operation"].as_str(), Some("advance" | "advance_batch"));
+
     for value in values {
         if seek {
             if let (Some(id), Some(kind @ ("found" | "not_found"))) =
@@ -68,16 +72,19 @@ pub struct Sessions {
     runs: VecDeque<(String, Instant, usize, Arc<Session>)>,
     next: u64,
 }
+
 impl Sessions {
     pub fn insert(&mut self, session: Session) -> Result<Value, String> {
         self.expire();
         let bytes = session.weight();
+
         if bytes > BUDGET {
             return Err(
                 "Run exceeds the server retention budget; reduce the result cap or tracing level"
                     .into(),
             );
         }
+
         while self.runs.len() >= MAX_RUNS
             || self.runs.iter().map(|r| r.2).sum::<usize>() + bytes > BUDGET
         {
@@ -97,9 +104,11 @@ impl Sessions {
             .push_back((id, Instant::now(), bytes, Arc::new(session)));
         Ok(summary)
     }
+
     fn expire(&mut self) {
         self.runs.retain(|r| r.1.elapsed() < TTL);
     }
+
     pub fn get(&mut self, id: &str) -> Option<Arc<Session>> {
         self.expire();
         self.runs.iter().find(|r| r.0 == id).map(|r| r.3.clone())
@@ -123,6 +132,7 @@ pub struct PageRequest {
     pub pixels: Option<usize>,
     pub mode: Option<String>,
 }
+
 impl PageRequest {
     fn size(&self, default: usize, max: usize) -> Result<usize, String> {
         let size = self.size.unwrap_or(default);
@@ -131,14 +141,17 @@ impl PageRequest {
                 "Page size must be 1–{max}; filter must be at most 256 bytes"
             ));
         }
+
         Ok(size)
     }
 }
+
 fn bounds(total: usize, requested: usize, size: usize) -> (usize, usize, usize) {
     let page = requested.min(total.saturating_sub(1) / size);
     let start = page * size;
     (page, start, (start + size).min(total))
 }
+
 fn paged(items: &[Value], req: &PageRequest, default: usize, max: usize) -> Result<Value, String> {
     let size = req.size(default, max)?;
     let (page, start, end) = bounds(items.len(), req.page, size);
@@ -177,6 +190,7 @@ pub struct Session {
     stats: HashMap<usize, Counts>,
     events: Vec<usize>,
 }
+
 impl Session {
     pub fn new(run: RunResponse) -> Result<Self, String> {
         let mut session = Self {
@@ -187,22 +201,27 @@ impl Session {
             stats: HashMap::new(),
             events: vec![],
         };
+
         let mut opened = HashMap::new();
         let mut polls = HashMap::new();
         let records = &session.run.recording.records;
+
         for (index, record) in records.iter().enumerate() {
             // RecordingTracer keeps a contiguous prefix even when truncated.
             let sequence = record.sequence;
             if sequence != index as u64 {
                 return Err("Discontinuous trace sequence".into());
             }
+
             let time = record.timestamp_ns;
             let thread = record.thread_name.as_ref().unwrap_or(&record.thread_id);
+
             if let RecordKind::Open { name, .. } = &record.kind
                 && matches!(name.as_str(), "language" | "plan" | "execute")
             {
                 opened.insert(record.context, (record, name));
             }
+
             if matches!(record.kind, RecordKind::Close)
                 && let Some((start, name)) = opened.remove(&record.context)
             {
@@ -212,12 +231,14 @@ impl Session {
                     "thread":thread,"threadId":record.thread_id,"stage":true,
                     "sequence":sequence,"request_sequence":start.sequence}));
             }
+
             let RecordKind::Structured { value: e } = &record.kind else {
                 continue;
             };
             session.events.push(index);
             let cursor = e["cursor"].as_u64().unwrap_or(0);
             let poll = e["poll"].as_u64().unwrap_or(0);
+
             match e["event"].as_str() {
                 Some("cursor_created") => {
                     let physical = e["physical"].as_u64().unwrap_or(0) as usize;
@@ -228,14 +249,18 @@ impl Session {
                         counts: Counts { instances: 1, ..Default::default() },
                     });
                 }
+
                 Some("cursor_poll") => {
                     polls.insert((cursor, poll), record);
                 }
+
                 Some("cursor_returned") => {
                     let Some(start) = polls.remove(&(cursor, poll)) else {
                         continue;
                     };
+
                     let pending = e["outcome"]["completion"]["status"] == "pending";
+
                     // Count each completed poll once per instance and per physical node.
                     let parent = if let Some(c) = session.cursors.get_mut(&cursor) {
                         for counts in [&mut c.counts, session.stats.get_mut(&c.physical).unwrap()] {
@@ -247,6 +272,7 @@ impl Session {
                     } else {
                         None
                     };
+
                     // Match the parent's concrete invocation on this thread.
                     let parent_request = polls.iter().find_map(|(&(id, _), r)| {
                         (Some(id) == parent && r.thread_id == record.thread_id).then_some(r.sequence)
@@ -259,6 +285,7 @@ impl Session {
                         "parent_request": parent_request, "pending": pending
                     }));
                 }
+
                 Some("wake") => session.intervals.push(json!({
                     "start": time, "end": time, "cursor": cursor, "thread": thread,
                     "threadId": record.thread_id, "label": "wake", "sequence": sequence, "wake": true
@@ -266,6 +293,7 @@ impl Session {
                 _ => {}
             }
         }
+
         if session.events.is_empty() {
             session.events = (0..records.len()).collect();
         }
@@ -277,15 +305,19 @@ impl Session {
         });
         Ok(session)
     }
+
     fn weight(&self) -> usize {
         self.run.trace_json.len().saturating_mul(8)
             + self.run.query.results.capacity() * std::mem::size_of::<u64>()
     }
+
     fn execution_plan(&self) -> Value {
         let Some(plan) = &self.run.query.plan else {
             return Value::Null;
         };
+
         let original = serde_json::to_value(plan).unwrap();
+
         // Match executor instantiation order, including repeated DAG children.
         // Profile has no cursor events: this is the inferred instance layout.
         fn expand(
@@ -300,6 +332,7 @@ impl Session {
             nodes[id]["cursor"] = json!(id);
             nodes[id]["recorded"] = json!(stats.contains_key(&(id as u64)));
             nodes[id]["stats"] = json!(stats.get(&(id as u64)));
+
             for input in ["lhs", "rhs", "input"] {
                 if let Some(child) = nodes[id]["operation"][input].as_u64() {
                     let instance = expand(original, child as usize, nodes, stats);
@@ -308,10 +341,12 @@ impl Session {
             }
             id
         }
+
         let mut nodes = Vec::new();
         let root = expand(&original, plan.root, &mut nodes, &self.cursors);
         json!({"root":root,"nodes":nodes})
     }
+
     pub fn summary(&self, id: &str) -> Value {
         let query = &self.run.query;
         let recording = &self.run.recording;
@@ -345,15 +380,18 @@ impl Session {
             "expires_in_seconds": TTL.as_secs(),
         })
     }
+
     pub fn record(&self, sequence: u64) -> Option<&Record> {
         self.run
             .recording
             .records
             .get(usize::try_from(sequence).ok()?)
     }
+
     pub fn export(&self) -> &str {
         &self.run.trace_json
     }
+
     /// Hydrate only the selected result page, outside the query worker. Title
     /// filtering is an explicit UI operation and may inspect all result rows.
     pub fn results_page(&self, documents: &Documents, req: &PageRequest) -> Result<Value, String> {
@@ -380,6 +418,7 @@ impl Session {
                 .map_err(|e| e.to_string())?;
             &filtered
         };
+
         let (page, start, end) = bounds(ids.len(), req.page, size);
         let rows = ids[start..end]
             .iter()
@@ -396,6 +435,7 @@ impl Session {
             .map_err(|e| e.to_string())?;
         Ok(json!({"items":rows,"total":ids.len(),"page":page,"size":size}))
     }
+
     pub fn page(&self, view: &str, req: &PageRequest) -> Result<Value, String> {
         match view {
             "events" => {
@@ -434,6 +474,7 @@ impl Session {
             _ => Err("Unknown page view".into()),
         }
     }
+
     // A full-run layout and bounded, pixel-binned viewport. Payloads remain in
     // the recording; aggregate cells are explicitly marked, never sampled away.
     fn timeline(&self, req: &PageRequest) -> Result<Value, String> {
@@ -441,11 +482,13 @@ impl Session {
         if !(32..=2048).contains(&pixels) || req.start.zip(req.end).is_some_and(|(a, b)| a >= b) {
             return Err("Invalid timeline viewport".into());
         }
+
         let by_thread = match req.mode.as_deref().unwrap_or("cursor") {
             "thread" => true,
             "cursor" => false,
             _ => return Err("Invalid track mode".into()),
         };
+
         let intervals: Vec<_> = self
             .intervals
             .iter()
@@ -486,10 +529,12 @@ impl Session {
                 },
             );
             let mut depth = 0;
+
             if by_thread && !stage {
                 depth = 1;
                 let mut id = cursor;
                 let mut seen = std::collections::HashSet::new();
+
                 while seen.insert(id) {
                     let Some(parent) = self.cursors.get(&id).and_then(|c| c.parent) else {
                         break;
@@ -498,6 +543,7 @@ impl Session {
                     id = parent;
                 }
             }
+
             let name = if by_thread {
                 format!("{thread} · {thread_id}")
             } else if stage {
@@ -507,6 +553,7 @@ impl Session {
             };
             (key, name, depth)
         };
+
         // Compute ordering from the whole run, not the visible time window.
         let mut tracks = BTreeMap::new();
         for item in &intervals {
@@ -514,6 +561,7 @@ impl Session {
             let entry = tracks.entry(key).or_insert((name, depth));
             entry.1 = entry.1.max(depth);
         }
+
         let track_ids: BTreeMap<_, _> = tracks
             .keys()
             .cloned()
@@ -526,9 +574,11 @@ impl Session {
             .collect();
         let mut cells: BTreeMap<_, Value> = BTreeMap::new();
         let mut visible = 0;
+
         for item in &intervals {
             let a = item["start"].as_u64().unwrap_or(0);
             let b = item["end"].as_u64().unwrap_or(a);
+
             if b < start || a > end {
                 continue;
             }
@@ -544,6 +594,7 @@ impl Session {
             } else {
                 0
             };
+
             let entry = cells
                 .entry((
                     track,
@@ -564,19 +615,23 @@ impl Session {
             entry["count"] = json!(count);
             entry["start"] = json!(entry["start"].as_u64().unwrap().min(a));
             entry["end"] = json!(entry["end"].as_u64().unwrap().max(b));
+
             if count > 1 {
                 entry.as_object_mut().unwrap().remove("sequence");
                 entry.as_object_mut().unwrap().remove("request_sequence");
+
                 if entry["cursor"] != item["cursor"] {
                     entry.as_object_mut().unwrap().remove("cursor");
                 }
                 entry["label"] = json!(format!("{count} intervals — zoom in"));
             }
         }
+
         let items: Vec<_> = cells.into_values().collect();
         let mut flows = Vec::new();
         let mut flow_count = 0;
         let zoomed = (max - min) / (end - start) >= 4;
+
         if zoomed && self.run.recording.level == RecordingLevel::Full {
             let exact: HashMap<_, _> = items
                 .iter()
@@ -587,18 +642,24 @@ impl Session {
                 if child["count"] != 1 {
                     continue;
                 }
+
                 let Some(parent) = child["parent_request"].as_u64().and_then(|s| exact.get(&s))
                 else {
                     continue;
                 };
+
                 let time = child["end"].as_u64().unwrap_or(0);
+
                 if time < start || time > end {
                     continue;
                 }
+
                 let Some(record) = child["sequence"].as_u64().and_then(|s| self.record(s)) else {
                     continue;
                 };
+
                 let (count, docs) = flow_docs(&event(record)["outcome"]);
+
                 if count == 0 {
                     continue;
                 }
@@ -611,11 +672,13 @@ impl Session {
                 }
             }
         }
+
         // Never sample an apparently complete flow diagram. Reveal it once it fits.
         let flow_dense = flow_count > flows.len();
         if flow_dense {
             flows.clear();
         }
+
         Ok(
             json!({"items":items,"tracks":tracks,"total":intervals.len(),"visible":visible,
             "min":min,"max":max,"start":start,"end":end,"flows":flows,"flow_dense":flow_dense}),
@@ -635,10 +698,12 @@ impl Session {
         let engine::query::trace::OperationSnapshot::Load { field, term } = &node.operation else {
             return Err("Select a Load node".into());
         };
+
         let through = req.through.unwrap_or(u64::MAX);
         let mut metadata = Value::Null;
         let mut docs = BTreeMap::<u64, (u64, u64)>::new();
         let mut omitted = 0u64;
+
         for r in self
             .run
             .recording
@@ -650,6 +715,7 @@ impl Session {
             if e["event"] == "resolved" && e["field"] == *field && e["term"] == term.as_str() {
                 metadata = e.clone();
             }
+
             let cursor = e["cursor"].as_u64().unwrap_or(u64::MAX);
             if e["event"] != "cursor_returned"
                 || self
@@ -664,6 +730,7 @@ impl Session {
                 docs.entry(id).or_insert((r.sequence, cursor));
             });
         }
+
         let observed = docs.len();
         let items:Vec<_>=docs.into_iter().filter(|(id,_)|id.to_string().contains(&req.q)).map(|(id,(sequence,cursor))|json!({"id":id.to_string(),"sequence":sequence,"cursor":cursor})).collect();
         let mut result = paged(&items, req, size, 200)?;
@@ -693,6 +760,7 @@ mod tests {
             r["context"] = json!(0);
             r["thread_id"] = json!("worker");
         }
+
         let recording: engine::tracing::Recording = serde_json::from_value(json!({
             "version":2,"level":"full","records":records,"dropped_records":0,
             "open_contexts":[],"serialization_failures":0,"failures":[]
@@ -710,6 +778,7 @@ mod tests {
             recording,
         }
     }
+
     #[test]
     fn docid_arrows_match_nested_invocations_and_are_zoom_gated() {
         let mut response = run();
@@ -742,6 +811,7 @@ mod tests {
             end: Some(80),
             ..Default::default()
         };
+
         let data = session.timeline(&req).unwrap();
         let flows = data["flows"].as_array().unwrap();
         assert_eq!(flows.len(), 1);
@@ -758,6 +828,7 @@ mod tests {
                 .is_empty()
         );
     }
+
     #[test]
     fn incomplete_trace_keeps_only_the_contiguous_prefix() {
         let mut response = run();
@@ -787,6 +858,7 @@ mod tests {
         assert_eq!(count, 2);
         assert_eq!(docs[1]["kind"], "not_found");
     }
+
     #[test]
     fn execution_tree_duplicates_shared_nodes_in_cursor_creation_order() {
         let mut response = run();
@@ -798,6 +870,7 @@ mod tests {
         ]})).unwrap());
         let mut session = Session::new(response).unwrap();
         session.cursors.clear();
+
         for (cursor, physical) in [3, 2, 0, 1, 0].into_iter().enumerate() {
             session.cursors.insert(
                 cursor as u64,
@@ -807,6 +880,7 @@ mod tests {
                 },
             );
         }
+
         let tree = session.execution_plan();
         assert_eq!(tree["nodes"].as_array().unwrap().len(), 5);
         assert_eq!(tree["root"], 0);
@@ -830,6 +904,7 @@ mod tests {
                 .all(|n| n["recorded"] == false)
         );
     }
+
     #[test]
     fn instance_filters_do_not_merge_sibling_cursor_observations() {
         let session = Session::new(run()).unwrap();
@@ -847,6 +922,7 @@ mod tests {
         };
         assert_eq!(session.page("storage", &present).unwrap()["observed"], 2);
     }
+
     fn documents(first: u32) -> Arc<Documents> {
         let mut index = engine::Index::default();
         for id in first..106 {
@@ -862,6 +938,7 @@ mod tests {
             .unwrap()
             .documents()
     }
+
     #[test]
     fn summary_is_small_and_pages_are_stable_filtered_and_bounded() {
         let session = Session::new(run()).unwrap();
@@ -923,6 +1000,7 @@ mod tests {
         );
         assert!(session.record(99).is_none());
     }
+
     #[test]
     fn result_pages_do_not_read_documents_outside_the_requested_page() {
         let session = Session::new(run()).unwrap();
@@ -944,6 +1022,7 @@ mod tests {
                 .is_err()
         );
     }
+
     #[test]
     fn projections_preserve_counts_and_hide_future_and_stale_slots() {
         let session = Session::new(run()).unwrap();
@@ -951,6 +1030,7 @@ mod tests {
             physical: Some(0),
             ..Default::default()
         };
+
         let data = session.page("storage", &request).unwrap();
         assert_eq!(data["observed"], 2);
         assert_eq!(data["unseen"], "1");
@@ -970,6 +1050,7 @@ mod tests {
         assert!(timeline["items"][0].get("outcome").is_none());
         assert_eq!(timeline["items"][0]["request_sequence"], 2);
     }
+
     #[test]
     fn timeline_aggregation_preserves_operation_colors() {
         let mut session = Session::new(run()).unwrap();
@@ -996,6 +1077,7 @@ mod tests {
         assert_eq!(seeks["count"], 1);
         assert_eq!(seeks["request_sequence"], 2);
     }
+
     #[test]
     fn timeline_covers_full_run_and_keeps_tracks_stable_across_viewports() {
         let mut session = Session::new(run()).unwrap();
@@ -1009,6 +1091,7 @@ mod tests {
             mode: Some("thread".into()),
             ..Default::default()
         };
+
         let full = session.timeline(&request).unwrap();
         assert_eq!(full["total"], 10000);
         assert_eq!(full["min"], 0);
@@ -1072,6 +1155,7 @@ mod tests {
                 .is_err()
         );
     }
+
     #[test]
     fn runs_are_evicted_and_expired_explicitly() {
         let mut store = Sessions::default();

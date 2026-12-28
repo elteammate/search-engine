@@ -22,25 +22,29 @@ impl MarginCache {
     }
 }
 
+// Ordered model schema: keep this in sync with the numeric input vector.
 pub const GATE_FEATURES: [&str; 11] = [
-    "distinct_words",
-    "matched_words",
-    "word_fraction",
-    "query_idf",
-    "matched_idf",
-    "idf_fraction",
-    "strongest_idf",
-    "rarest_present",
-    "title_words",
-    "body_words",
-    "title_idf",
+    // Query/document coverage for the passage-level L0 model.
+    "distinct_words", // Number of distinct query words.
+    "matched_words",  // Number of distinct matched query words.
+    "word_fraction",  // Matched / distinct query words.
+    "query_idf",      // Total query importance (IDF).
+    "matched_idf",    // Total importance of matched words.
+    "idf_fraction",   // Matched importance / total query importance.
+    "strongest_idf",  // Maximum matched word importance.
+    "rarest_present", // 1 if a highest-importance query word matches.
+    "title_words",    // Distinct matched words in title.
+    "body_words",     // Distinct matched words in body.
+    "title_idf",      // Sum of title-matched word importance.
 ];
 
 pub struct Quorum(Ensemble);
+
 impl Quorum {
     pub fn open(path: impl AsRef<Path>) -> io::Result<Self> {
         Ensemble::open(path, &GATE_FEATURES).map(Self)
     }
+
     pub fn margin(&self, features: &[f32; GATE_FEATURES.len()]) -> f64 {
         self.0.margin(features)
     }
@@ -50,16 +54,19 @@ impl Query<'_> {
     pub(super) fn coverage(&self, matches: &[Match]) -> [f32; GATE_FEATURES.len()] {
         let (mut sum, mut strongest, mut title_sum) = (0.0, 0.0_f64, 0.0);
         let (mut title, mut body) = (0, 0);
+
         for m in matches {
             let importance = self.words[m.word].importance;
             sum += importance;
             strongest = strongest.max(importance);
+
             if m.posting.tf[0] > 0 {
                 title += 1;
                 title_sum += importance;
             }
             body += usize::from(m.posting.tf[1] > 0);
         }
+
         let n = self.words.len() as f32;
         let count = matches.len() as f32;
         [
@@ -102,9 +109,11 @@ impl Query<'_> {
         if cuts.len() > 4096 || cuts.iter().any(|v| !v.is_finite()) || !cuts.is_sorted() {
             return Err("expected up to 4096 sorted, finite thresholds");
         }
+
         let mut counts = vec![0; self.words.len() + 1];
         let mut bins = vec![0; cuts.len() + 1];
         let mut margins = MarginCache::default();
+
         for matches in self.rows() {
             if matches.is_empty() {
                 continue;
@@ -113,9 +122,11 @@ impl Query<'_> {
             let margin = margins.predict(self, model, matches);
             bins[cuts.partition_point(|&cut| cut <= margin)] += 1;
         }
+
         for i in (1..cuts.len()).rev() {
             bins[i] += bins[i + 1];
         }
+
         Ok((counts, bins[1..].to_vec()))
     }
 }

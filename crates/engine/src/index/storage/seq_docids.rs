@@ -41,6 +41,7 @@ impl SeqDocIdsSource {
         {
             return Err(invalid("invalid sequential document-ID allocation"));
         }
+
         Ok(Self {
             file,
             offset,
@@ -76,13 +77,16 @@ impl PostingSource for SeqDocIdsSource {
             allocations: 0,
         }
     }
+
     fn num_docs(&self) -> u64 {
         self.docs
     }
+
     fn num_blocks(&self) -> u64 {
         self.blocks
     }
 }
+
 impl<'a> PostingSourceSkipSpans<'a> for SeqDocIdsSource {
     fn num_skip_spans(&self) -> u64 {
         // The reserved allocation of an empty list is not a logical span.
@@ -106,17 +110,20 @@ pub struct SeqDocIdsBlock {
     docs: Vec<DocId>,
     pool: Rc<RefCell<Vec<Vec<DocId>>>>,
 }
+
 impl AsRef<[DocId]> for SeqDocIdsBlock {
     fn as_ref(&self) -> &[DocId] {
         &self.docs
     }
 }
+
 impl std::ops::Deref for SeqDocIdsBlock {
     type Target = [DocId];
     fn deref(&self) -> &Self::Target {
         &self.docs
     }
 }
+
 impl Drop for SeqDocIdsBlock {
     fn drop(&mut self) {
         let mut pool = self.pool.borrow_mut();
@@ -125,6 +132,7 @@ impl Drop for SeqDocIdsBlock {
         }
     }
 }
+
 impl PostingBlockHandle for SeqDocIdsBlock {
     type D = DocId;
     type Iterator = UncompressedSliceIter<Self>;
@@ -138,13 +146,16 @@ impl<'a> PostingIter<'a> for SeqDocIdsIter<'a> {
     fn set_batch_hint(&mut self, documents: usize) {
         self.window.demand = documents;
     }
+
     fn block_position(&self) -> u64 {
         self.position
     }
+
     async fn next_block(&mut self) -> io::Result<Option<Self::Block>> {
         if self.position == self.source.blocks {
             return Ok(None);
         }
+
         let bytes = self
             .window
             .page(
@@ -164,11 +175,13 @@ impl<'a> PostingIter<'a> for SeqDocIdsIter<'a> {
                 self.allocations += 1;
             }
         }
+
         // A recycled full page already has the right length. Only expose
         // it once every slot has been overwritten and checked.
         let mut docs = pooled.unwrap_or_default();
         docs.resize(count, DocId::MIN);
         let words = &bytes.as_chunks::<4>().0[..count];
+
         for (doc, &word) in docs.iter_mut().zip(words) {
             *doc =
                 DocId::new(u32::from_le_bytes(word)).ok_or_else(|| invalid("zero posting ID"))?;
@@ -179,6 +192,7 @@ impl<'a> PostingIter<'a> for SeqDocIdsIter<'a> {
             pool: self.pool.clone(),
         }))
     }
+
     async fn next_n(&mut self, out: &mut [Option<Self::Block>]) -> io::Result<usize> {
         for i in 0..out.len() {
             self.set_batch_hint(out.len().saturating_sub(i).saturating_mul(DOCS_PER_BLOCK));
@@ -187,8 +201,10 @@ impl<'a> PostingIter<'a> for SeqDocIdsIter<'a> {
             };
             out[i] = Some(block);
         }
+
         Ok(out.len())
     }
+
     async fn advance(&mut self, target: DocId) -> io::Result<Option<Self::Block>> {
         if let Some(maxima) = &self.source.maxima {
             maxima.skip_before(self, target);
@@ -237,11 +253,13 @@ mod tests {
             Self(p)
         }
     }
+
     impl Drop for Temp {
         fn drop(&mut self) {
             let _ = std::fs::remove_file(&self.0);
         }
     }
+
     async fn fixture(path: &std::path::Path) -> SeqDocIdsSource {
         let mut writer = DiskIndexWriter::create(path).await.unwrap();
         writer
@@ -261,6 +279,7 @@ mod tests {
         )
         .unwrap()
     }
+
     #[test]
     fn corrupt_reused_page_returns_an_error_without_advancing() {
         use std::io::{Seek, SeekFrom, Write};
@@ -281,6 +300,7 @@ mod tests {
                 let mut iter = source.posting_iter();
                 iter.set_batch_hint(2 * DOCS_PER_BLOCK);
                 drop(iter.next_block().await.unwrap().unwrap());
+
                 for _ in 0..2 {
                     let error = iter.next_block().await.unwrap_err();
                     assert_eq!(error.kind(), io::ErrorKind::InvalidData);
@@ -299,6 +319,7 @@ mod tests {
             .block_on(async {
                 let source = fixture(&path.0).await;
                 let mut scalar = source.posting_iter();
+
                 for _ in 0..8 {
                     drop(scalar.next_block().await.unwrap().unwrap());
                 }
@@ -306,6 +327,7 @@ mod tests {
                 assert_eq!(scalar.allocations, 1);
                 let mut batched = source.posting_iter();
                 batched.set_batch_hint(8 * DOCS_PER_BLOCK);
+
                 for i in 0..8 {
                     let block = batched.next_block().await.unwrap().unwrap();
                     assert_eq!(block[0], d(i * DOCS_PER_BLOCK as u64 + 1));
@@ -344,6 +366,7 @@ mod tests {
                 assert_eq!(pool.borrow().len(), MAX_POOLED_BLOCKS);
             });
     }
+
     #[test]
     fn query_reads_trust_payload_ordering() {
         let path = Temp::new();
@@ -368,6 +391,7 @@ mod tests {
                 assert_eq!(iter.position, 2);
                 assert_eq!(iter.next_block().await.unwrap().unwrap()[0], d(2049));
                 assert_eq!(iter.window.reads, 1);
+
                 // A small limit does not consume the next block.
                 let mut limited = Limit::new(source.posting_iter().into_cursor(), 10);
                 let mut out = [None; 4096];

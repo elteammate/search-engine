@@ -30,6 +30,7 @@ pub struct Record {
     #[serde(flatten)]
     pub kind: RecordKind,
 }
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum RecordKind {
@@ -65,6 +66,7 @@ pub struct Recording {
     pub failures: Vec<String>,
     pub open_contexts: Vec<u64>,
 }
+
 impl Recording {
     /// Completeness of the recorded history, not query success. A cancelled or
     /// failed query can have a complete trace that explicitly records its end.
@@ -74,13 +76,16 @@ impl Recording {
             && self.failures.is_empty()
             && self.open_contexts.is_empty()
     }
+
     pub fn is_replayable(&self) -> bool {
         self.level == RecordingLevel::Full && self.is_complete()
     }
+
     pub fn write_json(&self, writer: impl io::Write) -> io::Result<()> {
         serde_json::to_writer_pretty(writer, self).map_err(io::Error::other)
     }
 }
+
 struct State {
     started: Instant,
     level: RecordingLevel,
@@ -94,10 +99,12 @@ struct State {
     serialization_failures: u64,
     failures: Vec<String>,
 }
+
 impl State {
     fn append(&mut self, context: u64, kind: RecordKind) -> bool {
         let sequence = self.sequence;
         self.sequence += 1;
+
         if self.records.len() >= self.limit {
             self.dropped += 1;
             return false;
@@ -112,6 +119,7 @@ impl State {
         });
         true
     }
+
     fn snapshot(&self) -> Recording {
         Recording {
             version: 2,
@@ -134,19 +142,23 @@ pub struct RecordingTracer {
     level: RecordingLevel,
     active: bool,
 }
+
 impl Default for RecordingTracer {
     fn default() -> Self {
         Self::new()
     }
 }
+
 impl RecordingTracer {
     pub fn new() -> Self {
         Self::with_record_limit(usize::MAX)
     }
+
     /// Once full, record loss is counted and the recording is incomplete.
     pub fn with_record_limit(limit: usize) -> Self {
         Self::with_options(RecordingLevel::Full, limit)
     }
+
     pub fn with_options(level: RecordingLevel, limit: usize) -> Self {
         let mut state = State {
             started: Instant::now(),
@@ -175,6 +187,7 @@ impl RecordingTracer {
             active: true,
         }
     }
+
     fn state(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|error| {
             let mut state = error.into_inner();
@@ -184,9 +197,11 @@ impl RecordingTracer {
             state
         })
     }
+
     pub fn snapshot(&self) -> Recording {
         self.state().snapshot()
     }
+
     /// Close this context and snapshot the sink. Drop executors and child
     /// contexts first; any surviving context makes this snapshot incomplete.
     pub fn finish(self) -> Recording {
@@ -195,6 +210,7 @@ impl RecordingTracer {
         let state = sink.lock().unwrap_or_else(|e| e.into_inner());
         state.snapshot()
     }
+
     fn child(&self, name: &str) -> Self {
         if !self.active
             || (self.level == RecordingLevel::Profile && matches!(name, "cursor" | "branch"))
@@ -206,6 +222,7 @@ impl RecordingTracer {
                 active: false,
             };
         }
+
         let mut state = self.state();
         let context = state.next_context;
         state.next_context += 1;
@@ -224,12 +241,14 @@ impl RecordingTracer {
             active: true,
         }
     }
+
     fn serialize<D: Serialize>(&self, value: D) -> Option<Value> {
         match serde_json::to_value(value) {
             Ok(value) => Some(value),
             Err(error) => {
                 let mut state = self.state();
                 state.serialization_failures += 1;
+
                 if state.failures.len() < 16 {
                     state.failures.push(error.to_string());
                 }
@@ -238,41 +257,51 @@ impl RecordingTracer {
         }
     }
 }
+
 impl Drop for RecordingTracer {
     fn drop(&mut self) {
         if !self.active {
             return;
         }
+
         let mut state = self.state();
         state.open.remove(&self.context);
         state.append(self.context, RecordKind::Close);
     }
 }
+
 impl Tracer for RecordingTracer {
     fn enabled(&self) -> bool {
         self.active && self.level != RecordingLevel::Profile
     }
+
     fn buffers_enabled(&self) -> bool {
         self.active && self.level == RecordingLevel::Full
     }
+
     fn fork(&self) -> Self {
         self.child("branch")
     }
+
     fn span(&self, name: &'static str) -> Self {
         self.child(name)
     }
+
     fn event<F: FnOnce() -> D, D: Debug>(&self, make: F) {
         if !self.enabled() {
             return;
         }
+
         let message = format!("{:?}", make());
         self.state()
             .append(self.context, RecordKind::Diagnostic { message });
     }
+
     fn record<F: FnOnce() -> D, D: Debug + Serialize>(&self, make: F) {
         if !self.enabled() {
             return;
         }
+
         if let Some(mut value) = self.serialize(make()) {
             if self.level == RecordingLevel::Trace {
                 omit_buffers(&mut value);
@@ -281,10 +310,12 @@ impl Tracer for RecordingTracer {
                 .append(self.context, RecordKind::Structured { value });
         }
     }
+
     fn set_span_attr<F: FnOnce() -> D, D: Debug>(&self, name: &'static str, make: F) {
         if !self.enabled() {
             return;
         }
+
         let value = format!("{:?}", make());
         self.state().append(
             self.context,
@@ -294,14 +325,17 @@ impl Tracer for RecordingTracer {
             },
         );
     }
+
     fn capture<F: FnOnce() -> D, D: Serialize>(&self, id: DataId<'_>, make: F) {
         if !self.active || self.level != RecordingLevel::Full {
             return;
         }
+
         let key = (id.namespace.to_owned(), id.key.to_owned());
         if self.state().captures.contains(&key) {
             return;
         }
+
         // Run user serialization outside the mutex. Concurrent duplicate calls
         // may both serialize, but only one successful capture is committed.
         if let Some(value) = self.serialize(make()) {
@@ -309,6 +343,7 @@ impl Tracer for RecordingTracer {
             if state.captures.contains(&key) {
                 return;
             }
+
             if state.append(
                 self.context,
                 RecordKind::Capture {
@@ -336,6 +371,7 @@ fn omit_buffers(value: &mut Value) {
                     fields.insert("payload_omitted".into(), true.into());
                 }
             }
+
             for value in fields.values_mut() {
                 omit_buffers(value);
             }
@@ -369,6 +405,7 @@ mod tests {
         assert!(recording.is_complete());
         assert!(!recording.is_replayable());
         assert_eq!(recording.records.len(), 4);
+
         for level in [RecordingLevel::Trace, RecordingLevel::Full] {
             let tracer = RecordingTracer::with_options(level, 100);
             tracer.record(|| serde_json::json!({"reply": {"after": [1, u64::MAX], "count": 1}, "before": "keep"}));
@@ -380,6 +417,7 @@ mod tests {
             };
             assert_eq!(value["before"], "keep");
             assert_eq!(value["reply"]["count"], 1);
+
             if level == RecordingLevel::Trace {
                 assert!(value["reply"].get("after").is_none());
                 assert_eq!(value["reply"]["buffer_len"], 2);
@@ -389,6 +427,7 @@ mod tests {
             }
         }
     }
+
     #[test]
     fn ordered_contexts_captures_and_json_roundtrip() {
         let root = RecordingTracer::new();
@@ -458,6 +497,7 @@ mod tests {
         assert!(read.is_complete());
         assert_eq!(read.records.len(), result.records.len());
     }
+
     #[test]
     fn incomplete_sessions_are_explicit() {
         let root = RecordingTracer::with_record_limit(1);
@@ -472,6 +512,7 @@ mod tests {
         assert_eq!(result.open_contexts.len(), 1);
         drop(child);
     }
+
     #[test]
     fn serialization_failures_and_noop_laziness() {
         #[derive(Debug)]
@@ -481,6 +522,7 @@ mod tests {
                 Err(serde::ser::Error::custom("cannot capture"))
             }
         }
+
         let root = RecordingTracer::new();
         root.record(|| Bad);
         root.capture(

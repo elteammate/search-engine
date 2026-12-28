@@ -9,6 +9,7 @@ use crate::{Term, core::DocId};
 use std::{collections::HashMap, pin::Pin};
 
 pub type PostingList<'a> = dyn DynPostingSource<D = DocId> + 'a;
+
 pub type InvertedIndex<'a> = HashMap<Term, Box<PostingList<'a>>>;
 
 /// RAM postings and prepared complements both borrow an immutable slice.
@@ -17,9 +18,11 @@ impl DynPostingSource for Box<[DocId]> {
     fn num_docs(&self) -> u64 {
         self.len() as u64
     }
+
     fn num_blocks(&self) -> u64 {
         u64::from(!self.is_empty())
     }
+
     fn cursor(&self) -> Pin<Box<dyn Cursor<D = DocId> + '_>> {
         Box::pin(BlockCursor::new(PostingBlockHandle::into_iter(
             self.as_ref(),
@@ -32,6 +35,7 @@ const fn d(value: u64) -> crate::core::DocId {
     assert!(value <= u32::MAX as u64);
     crate::core::DocId::new(value as u32).unwrap()
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -5,18 +5,22 @@ use std::{io, time::Duration};
 fn invalid(message: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message.into())
 }
+
 pub fn from_env() -> io::Result<AuxConfig> {
     parse(|name| std::env::var(name).ok())
 }
+
 fn parse(get: impl Fn(&str) -> Option<String>) -> io::Result<AuxConfig> {
     let Some(terms) = get("SEARCH_AUX_TERMS") else {
         return Ok(AuxConfig::default());
     };
+
     if terms.trim().is_empty() {
         return Err(invalid(
             "SEARCH_AUX_TERMS must name field:word entries, or be unset to disable auxiliaries",
         ));
     }
+
     let mut selected = Vec::new();
     for entry in terms.split(',') {
         let (field, word) = entry.trim().split_once(':').ok_or_else(|| {
@@ -32,9 +36,11 @@ fn parse(get: impl Fn(&str) -> Option<String>) -> io::Result<AuxConfig> {
     }
     selected.sort();
     selected.dedup();
+
     if selected.len() > 32 {
         return Err(invalid("at most 32 auxiliary terms may be selected"));
     }
+
     let integer = |name: &str, default: u64| -> io::Result<u64> {
         get(name)
             .map(|v| {
@@ -43,6 +49,7 @@ fn parse(get: impl Fn(&str) -> Option<String>) -> io::Result<AuxConfig> {
             })
             .unwrap_or(Ok(default))
     };
+
     let mib = integer("SEARCH_AUX_MEMORY_MIB", 128)?;
     let timeout = integer("SEARCH_AUX_TIMEOUT_SECS", 120)?;
     let max_work = integer("SEARCH_AUX_MAX_WORK", 100_000_000)?;
@@ -53,14 +60,17 @@ fn parse(get: impl Fn(&str) -> Option<String>) -> io::Result<AuxConfig> {
     if !(1..=1024).contains(&mib) {
         return Err(invalid("SEARCH_AUX_MEMORY_MIB must be between 1 and 1024"));
     }
+
     if !(1..=3600).contains(&timeout) || max_work == 0 {
         return Err(invalid(
             "auxiliary timeout must be 1..3600 seconds and max work must be positive",
         ));
     }
+
     if !min_df.is_finite() || !(0.0..=1.0).contains(&min_df) {
         return Err(invalid("SEARCH_AUX_MIN_DF must be in [0,1]"));
     }
+
     Ok(AuxConfig {
         terms: selected,
         max_bytes: mib as usize * 1024 * 1024,
@@ -69,6 +79,7 @@ fn parse(get: impl Fn(&str) -> Option<String>) -> io::Result<AuxConfig> {
         max_work,
     })
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -81,9 +92,11 @@ mod tests {
                 _ => None,
             })
         };
+
         let config = parse("content:THE,content:the,title:café", "128").unwrap();
         assert_eq!(config.terms.len(), 2);
         assert_eq!(config.max_bytes, 128 * 1024 * 1024);
+
         for (terms, memory) in [
             ("content:the", "0"),
             ("content:the", "2048"),

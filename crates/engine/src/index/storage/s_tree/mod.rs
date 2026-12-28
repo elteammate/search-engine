@@ -5,15 +5,18 @@ use crate::{core::DocId, index::source::PostingIterSkipSpans};
 use std::io;
 
 const FANOUT: usize = 16;
+
 #[repr(align(64))]
 #[derive(Clone)]
 struct Node([u32; FANOUT]);
+
 /// Immutable, shareable RAM skip index. Padding is never exposed as a key.
 pub struct STree {
     levels: Vec<Vec<Node>>,
     len: usize,
     last: u32,
 }
+
 impl STree {
     pub fn new(keys: &[DocId]) -> io::Result<Self> {
         if keys.windows(2).any(|w| w[0] >= w[1]) {
@@ -22,6 +25,7 @@ impl STree {
                 "unordered maxima",
             ));
         }
+
         let mut levels = Vec::new();
         if !keys.is_empty() {
             let leaves: Vec<Node> = keys
@@ -51,6 +55,7 @@ impl STree {
                 levels.push(parents);
             }
         }
+
         Ok(Self {
             levels,
             len: keys.len(),
@@ -68,9 +73,11 @@ impl STree {
     pub fn len(&self) -> usize {
         self.len
     }
+
     pub fn is_empty(&self) -> bool {
         self.len == 0
     }
+
     pub fn get(&self, i: usize) -> Option<DocId> {
         if i >= self.len {
             None
@@ -78,11 +85,13 @@ impl STree {
             DocId::new(self.levels[0][i / FANOUT].0[i % FANOUT])
         }
     }
+
     /// First ordinal with key >= target, or len. Handles the full unsigned range.
     pub fn lower_bound(&self, target: u32) -> usize {
         if target > self.last || self.len == 0 {
             return self.len;
         }
+
         #[cfg(target_arch = "x86_64")]
         if std::is_x86_feature_detected!("avx2") {
             // SAFETY: runtime feature detection; nodes own sixteen aligned u32s.
@@ -90,6 +99,7 @@ impl STree {
         }
         self.search(target, |node, x| node.0.iter().filter(|&&v| v < x).count())
     }
+
     fn search(&self, target: u32, rank: impl Fn(&Node, u32) -> usize) -> usize {
         let mut node = 0;
         for level in self.levels.iter().rev() {
@@ -97,6 +107,7 @@ impl STree {
         }
         node.min(self.len)
     }
+
     #[cfg(target_arch = "x86_64")]
     #[target_feature(enable = "avx2")]
     unsafe fn search_avx2(&self, target: u32) -> usize {
@@ -104,8 +115,10 @@ impl STree {
         let sign = _mm256_set1_epi32(i32::MIN);
         let x = _mm256_xor_si256(_mm256_set1_epi32(target as i32), sign);
         let mut node = 0;
+
         for level in self.levels.iter().rev() {
             let ptr = level[node].0.as_ptr();
+
             // SAFETY: Node is 64-byte aligned and holds exactly two 256-bit vectors.
             let (a, b) = unsafe {
                 (
@@ -113,6 +126,7 @@ impl STree {
                     _mm256_load_si256(ptr.add(8).cast()),
                 )
             };
+
             let a = _mm256_cmpgt_epi32(x, _mm256_xor_si256(a, sign));
             let b = _mm256_cmpgt_epi32(x, _mm256_xor_si256(b, sign));
             let mask = _mm256_movemask_ps(_mm256_castsi256_ps(a))
@@ -122,6 +136,7 @@ impl STree {
         node.min(self.len)
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -138,6 +153,7 @@ mod tests {
         keys.dedup();
         let tree = STree::new(&keys).unwrap();
         assert_eq!(std::mem::size_of::<Node>(), 64);
+
         for _ in 0..20000 {
             seed = seed.wrapping_mul(1664525).wrapping_add(1);
             assert_eq!(
@@ -146,6 +162,7 @@ mod tests {
             );
         }
     }
+
     #[test]
     fn lower_bounds_match_sorted_array() {
         for n in [0, 1, 7, 8, 9, 63, 64, 65, 511, 512, 513, 4096, 65537] {
@@ -153,11 +170,13 @@ mod tests {
             if n > 0 {
                 *keys.last_mut().unwrap() = DocId::new(u32::MAX).unwrap();
             }
+
             let tree = STree::new(&keys).unwrap();
             for x in (0..n as u32 * 3 + 3).chain([i32::MAX as u32, 1 << 31, u32::MAX - 1, u32::MAX])
             {
                 let expected = keys.partition_point(|d| d.get() < x);
                 assert_eq!(tree.lower_bound(x), expected, "n={n}, x={x}");
+
                 if n > 0 {
                     assert_eq!(
                         tree.search(x, |node, x| node.0.iter().filter(|&&v| v < x).count()),
@@ -165,6 +184,7 @@ mod tests {
                     );
                 }
             }
+
             for (i, &key) in keys.iter().enumerate() {
                 assert_eq!(tree.get(i), Some(key));
             }
@@ -177,6 +197,7 @@ const fn d(value: u64) -> crate::core::DocId {
     assert!(value <= u32::MAX as u64);
     crate::core::DocId::new(value as u32).unwrap()
 }
+
 #[cfg(test)]
 mod span_tests {
     use super::*;
@@ -272,6 +293,7 @@ mod span_tests {
             let Some(&end) = self.source.span_ends.get(self.span_position() as usize) else {
                 return Ok(None);
             };
+
             while self.position + 1 < end
                 && PostingBlock::last(&self.source.blocks[self.position]) < target
             {
@@ -357,6 +379,7 @@ mod span_tests {
             let found = ready(iter.advance(d(18))).unwrap();
             assert_eq!(*found, &const { [d(16), d(18)] });
             assert_eq!((iter.block_position(), iter.span_position()), (4, 2));
+
             // Even a target beyond this span must return its final block.
             assert_eq!(
                 *ready(iter.advance_in_span(d(100))).unwrap(),
@@ -392,6 +415,7 @@ mod span_tests {
             span_ends: vec![],
             maxima: STree::new(&[]).unwrap(),
         };
+
         let mut iter = source.posting_iter();
         assert!(ready(iter.advance(d(1))).is_none());
         assert!(ready(iter.next_block()).is_none());

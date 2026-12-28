@@ -40,12 +40,14 @@ impl<C: Cursor + Unpin> Cursor for Limit<C> {
         if this.remaining == 0 {
             return Poll::Ready(Ok(None));
         }
+
         let step = ready!(Pin::new(&mut this.cursor).poll_peek(cx))?;
         if step.is_none() {
             this.remaining = 0;
         }
         Poll::Ready(Ok(step))
     }
+
     fn poll_next_n(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -53,9 +55,11 @@ impl<C: Cursor + Unpin> Cursor for Limit<C> {
     ) -> Poll<io::Result<usize>> {
         let this = self.get_mut();
         let capacity = out.len().min(this.remaining);
+
         if capacity == 0 {
             return Poll::Ready(Ok(0));
         }
+
         let count = ready!(Pin::new(&mut this.cursor).poll_next_n(cx, &mut out[..capacity]))?;
         this.remaining = if count == 0 {
             0
@@ -70,6 +74,7 @@ impl<C: Cursor + Unpin> Cursor for Limit<C> {
         if this.remaining == 0 {
             return Poll::Ready(Ok(None));
         }
+
         let step = ready!(Pin::new(&mut this.cursor).poll_next(cx))?;
         if step.is_some() {
             this.remaining -= 1;
@@ -88,6 +93,7 @@ impl<C: Cursor + Unpin> Cursor for Limit<C> {
         if this.remaining == 0 {
             return Poll::Ready(Ok(AdvanceDoc::End));
         }
+
         let step = ready!(Pin::new(&mut this.cursor).poll_advance(cx, target))?;
         if matches!(step, AdvanceDoc::End) {
             this.remaining = 0;

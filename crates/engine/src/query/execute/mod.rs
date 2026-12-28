@@ -31,6 +31,7 @@ pub struct Executor<'index, T: Tracer = NoopTracer> {
     exhausted: bool,
     failed: bool,
 }
+
 impl<T: Tracer> Executor<'_, T> {
     /// Only the returned prefix is written. A short batch can leave a read
     /// pending; resume reading. On an error, discard the batch.
@@ -42,6 +43,7 @@ impl<T: Tracer> Executor<'_, T> {
             })
             .await;
         }
+
         let full = self.trace.buffers_enabled();
         let mut request = RequestGuard::new(&self.trace, self.next_request, || {
             BatchInput::new(out, full)
@@ -65,6 +67,7 @@ impl<T: Tracer> Executor<'_, T> {
         request.finish();
         result
     }
+
     pub async fn next(&mut self) -> io::Result<Option<DocId>> {
         if !self.trace.enabled() {
             return poll_fn(|cx| {
@@ -73,6 +76,7 @@ impl<T: Tracer> Executor<'_, T> {
             })
             .await;
         }
+
         let mut request = RequestGuard::new(&self.trace, self.next_request, || Request::Next);
         self.next_request += 1;
         let result = poll_fn(|cx| {
@@ -95,6 +99,7 @@ impl<T: Tracer> Executor<'_, T> {
         result
     }
 }
+
 impl<T: Tracer> Drop for Executor<'_, T> {
     fn drop(&mut self) {
         self.trace.record(|| ExecutionEvent::ExecutionDropped {
@@ -109,6 +114,7 @@ impl<T: Tracer> Drop for Executor<'_, T> {
 pub fn execute<'index>(plan: &Plan<'index>) -> Executor<'index> {
     execute_traced(plan, &NoopTracer)
 }
+
 /// Record the full cursor protocol. Separate execution contexts disambiguate
 /// identical cursor IDs when several runs share a recording sink.
 pub fn execute_traced<'index, T: Tracer + 'static>(
@@ -117,6 +123,7 @@ pub fn execute_traced<'index, T: Tracer + 'static>(
 ) -> Executor<'index, T> {
     execute_traced_with_options(plan, tracer, ExecutionOptions::default())
 }
+
 /// Execute with explicit traversal, time and cancellation bounds.
 pub fn execute_with_options<'index>(
     plan: &Plan<'index>,
@@ -124,6 +131,7 @@ pub fn execute_with_options<'index>(
 ) -> Executor<'index> {
     execute_traced_with_options(plan, &NoopTracer, options)
 }
+
 pub fn execute_traced_with_options<'index, T: Tracer + 'static>(
     plan: &Plan<'index>,
     tracer: &T,
@@ -146,6 +154,7 @@ pub fn execute_traced_with_options<'index, T: Tracer + 'static>(
         failed: false,
     }
 }
+
 fn instantiate<'index, T: Tracer + 'static>(
     plan: &Plan<'index>,
     node: usize,
@@ -188,6 +197,7 @@ fn instantiate<'index, T: Tracer + 'static>(
             *count,
         )),
     };
+
     let cursor = Box::pin(BudgetCursor {
         cursor,
         budget: budget.clone(),

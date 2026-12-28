@@ -91,6 +91,7 @@ impl Config {
         {
             return Err("limit must be 1..1000, min_terms positive and min_fraction in [0,1]");
         }
+
         if !(0.0..=1.0).contains(&self.b)
             || !(0.0..=100.0).contains(&self.k1)
             || [
@@ -104,6 +105,7 @@ impl Config {
         {
             return Err("invalid BM25 or proximity parameters");
         }
+
         Ok(())
     }
 }
@@ -158,22 +160,27 @@ impl RankIndex {
         if text.len() > 4096 {
             return Err("query exceeds 4096 bytes");
         }
+
         let mut slots = HashMap::<Term, usize>::new();
         let mut sequence = Vec::new();
         let mut words = Vec::new();
         let mut offsets = vec![0; self.docs.len() + 1];
+
         for term in tokenizer::tokenize(text) {
             if sequence.len() >= MAX_WORDS {
                 return Err("query exceeds 64 tokens");
             }
+
             let slot = *slots.entry(term).or_insert_with_key(|key| {
                 let word = words.len();
                 let list = self.terms.get(key);
+
                 if let Some(list) = list {
                     for posting in &list.rows {
                         offsets[posting.row as usize + 1] += 1;
                     }
                 }
+
                 let df = list.map_or([0; 2], |l| l.df);
                 words.push(Word {
                     list,
@@ -186,6 +193,7 @@ impl RankIndex {
             words[slot].needed += 1;
             sequence.push(slot);
         }
+
         // Store one compact row per document in a single allocation. Counts
         // become write cursors, then exclusive ends as we fill in query order.
         let mut count = 0;
@@ -194,6 +202,7 @@ impl RankIndex {
             *offset = count;
             count += n;
         }
+
         let mut matches = vec![Match::default(); count];
         for (word, item) in words.iter().enumerate() {
             if let Some(list) = item.list {
@@ -204,6 +213,7 @@ impl RankIndex {
                 }
             }
         }
+
         Ok(Query {
             index: self,
             total_idf: words.iter().map(|w| w.importance).sum(),
@@ -242,6 +252,7 @@ impl Query<'_> {
             if avg == 0.0 {
                 return 0.0;
             }
+
             let norm = config.k1 * (1. - config.b + config.b * f64::from(lengths[field]) / avg);
             matches
                 .iter()
@@ -263,6 +274,7 @@ impl Query<'_> {
         if n < 2 || matches.len() != self.words.len() {
             return [Proximity::default(); 2];
         }
+
         let eligible = [0, 1].map(|field| {
             matches
                 .iter()
@@ -271,6 +283,7 @@ impl Query<'_> {
         if !eligible[0] && !eligible[1] {
             return [Proximity::default(); 2];
         }
+
         let mut events = [Vec::new(), Vec::new()];
         for m in matches {
             let lists = self.words[m.word].list.unwrap().positions(m.posting);
@@ -291,14 +304,17 @@ impl Query<'_> {
             });
             let mut counts = vec![0; self.words.len()];
             let (mut left, mut satisfied, mut span) = (0, 0, u32::MAX);
+
             for &(end, word) in &hits {
                 counts[word] += 1;
                 if counts[word] == self.words[word].needed {
                     satisfied += 1;
                 }
+
                 while satisfied == self.words.len() {
                     let (start, drop_word) = hits[left];
                     span = span.min(end - start + 1);
+
                     if counts[drop_word] == self.words[drop_word].needed {
                         satisfied -= 1;
                     }
@@ -324,6 +340,7 @@ impl Query<'_> {
                 proximity_bonus: 0.,
             };
         }
+
         let bm25 = self.field_scores(row, matches, config);
         let weights = [config.title_weight, config.body_weight];
         let proximity_bonus = if config.phrase_weight != 0. || config.window_weight != 0. {
@@ -338,6 +355,7 @@ impl Query<'_> {
         } else {
             0.
         };
+
         let score = weights[0] * bm25[0] + weights[1] * bm25[1] + proximity_bonus;
         Hit {
             id,
@@ -373,10 +391,12 @@ impl Query<'_> {
         if config.quorum_budget && config.quorum_margin.is_some() {
             return Err("choose either a learned threshold or fixed budget");
         }
+
         let cutoff = match config.quorum_margin {
             Some(margin) => Some((gate.ok_or("missing learned quorum model")?, margin)),
             None => None,
         };
+
         let minimum = config
             .min_terms
             .max((config.min_fraction * self.words.len() as f64).ceil() as usize);
@@ -387,10 +407,12 @@ impl Query<'_> {
             observe(self.index.docs[row].doc.id);
             hits.push(self.score(row, self.row(row), config));
         };
+
         if config.quorum_budget {
             let model = gate.ok_or("missing learned quorum model")?;
             let mut budget = 0;
             let mut candidates = Vec::new();
+
             for (row, matches) in self.rows().enumerate() {
                 if matches.is_empty() {
                     continue;
@@ -420,6 +442,7 @@ impl Query<'_> {
                 }
             }
         }
+
         let admitted = hits.len();
         keep_best(&mut hits, config.limit, |a, b| {
             b.score.total_cmp(&a.score).then_with(|| a.id.cmp(&b.id))

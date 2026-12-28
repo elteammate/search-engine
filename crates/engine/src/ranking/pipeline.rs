@@ -128,6 +128,7 @@ impl SearchBundle {
         let input = File::open(dir.join("config.json"))?;
         let settings: Settings = serde_json::from_reader(input.take(16384))?;
         let cfg = &settings.lexical;
+
         if cfg.validate().is_err()
             || cfg.limit != 100
             || cfg.order != Order::Bm25
@@ -144,6 +145,7 @@ impl SearchBundle {
                 "invalid ranking settings",
             ));
         }
+
         Ok(Self {
             settings,
             gate: Quorum::open(dir.join("quorum.json"))?,
@@ -182,14 +184,17 @@ impl SearchBundle {
         let started = Instant::now();
         let collection = self.collection(plan.lang);
         let mut timings = Stages::default();
+
         if plan.source == Source::Dense && plan.admission != Admission::Or {
             return Err("quorum applies only to lexical candidates");
         }
+
         if plan.source == Source::Body
             && (plan.admission != Admission::Or || plan.rescore != Rescore::None)
         {
             return Err("the body baseline uses OR with no reranking");
         }
+
         let mut cfg = match plan.source {
             Source::Body => Config {
                 title_weight: 0.,
@@ -197,6 +202,7 @@ impl SearchBundle {
             },
             _ => self.settings.lexical.clone(),
         };
+
         match plan.admission {
             Admission::Or => {}
             Admission::Half => cfg.min_fraction = 0.5,
@@ -207,6 +213,7 @@ impl SearchBundle {
                 cfg.quorum_budget = true;
             }
         }
+
         let need_lexical = plan.source != Source::Dense;
         let query = if need_lexical || plan.rescore != Rescore::None {
             let start = Instant::now();
@@ -216,6 +223,7 @@ impl SearchBundle {
         } else {
             None
         };
+
         let mut matched = None;
         let mut admitted = None;
         let lexical = if need_lexical {
@@ -231,6 +239,7 @@ impl SearchBundle {
         } else {
             Vec::new()
         };
+
         let dense = if matches!(plan.source, Source::Dense | Source::Hybrid) {
             let start = Instant::now();
             let result = collection.dense.search(text, cfg.limit)?;
@@ -239,6 +248,7 @@ impl SearchBundle {
         } else {
             Vec::new()
         };
+
         // Source ranks address only the prefixes actually consumed. Never
         // attach evidence from below the fusion budget, even for a known ID.
         let row = |i, id, score, ranks: [Option<usize>; 2]| PassageScore {
@@ -252,6 +262,7 @@ impl SearchBundle {
             relative: None,
             margin: None,
         };
+
         let mut consumed = [lexical.len(), dense.len()];
         let mut hits: Vec<_> = match plan.source {
             Source::Hybrid => {
@@ -282,6 +293,7 @@ impl SearchBundle {
                 .map(|(i, h)| row(i, h.id, h.score, [Some(i + 1), None]))
                 .collect(),
         };
+
         if plan.rescore != Rescore::None {
             let start = Instant::now();
             let ids: Vec<_> = hits.iter().map(|h| h.id).collect();
@@ -292,7 +304,9 @@ impl SearchBundle {
                 Rescore::Blend => self.reranker.blend(&rows, self.settings.blend)?,
                 _ => self.reranker.rerank(&rows),
             };
+
             let mut pool: HashMap<_, _> = hits.into_iter().map(|h| (h.id, h)).collect();
+
             for row in rows {
                 pool.get_mut(&row.id).unwrap().relative = Some(row.relative());
             }

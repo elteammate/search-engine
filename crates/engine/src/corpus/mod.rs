@@ -88,6 +88,7 @@ impl Corpus {
                 return Err(io::Error::other(format!("duplicate document ID {id}")));
             }
         }
+
         // Classic search and Boolean loads share one analysis of each document.
         let title = FieldIndex::memory(&index, |counts| counts.title > 0);
         let content = FieldIndex::memory(&index, |counts| counts.content > 0);
@@ -106,6 +107,7 @@ impl Corpus {
             content_terms: content.len(),
             auxiliary: Default::default(),
         };
+
         Ok(Self {
             documents: Arc::new(Documents::memory(index, positions)),
             title: FieldIndex::Memory(title),
@@ -143,6 +145,7 @@ impl Corpus {
                         if name != requested || local.contains_key(term) {
                             continue;
                         }
+
                         for shard in shards {
                             if let Some(source) = shard.get(term)?
                                 && local.insert(term.clone(), source).is_some()
@@ -155,6 +158,7 @@ impl Corpus {
                 }
             }
         }
+
         Ok(catalog)
     }
 }

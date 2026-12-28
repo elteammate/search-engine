@@ -45,9 +45,11 @@ impl Request {
             let start = Instant::now();
             let rows = query.rerank_features(config, ids)?;
             result["features_ns"] = json!(start.elapsed().as_nanos() as u64);
+
             if self.features {
                 result["features"] = json!(rows);
             }
+
             if let Some(weight) = self.blend {
                 let start = Instant::now();
                 let scored = rerankers[0].blend(&rows, weight)?;
@@ -55,6 +57,7 @@ impl Request {
                 result["blended"] = json!({"elapsed_ns": elapsed,
                     "ids": scored.iter().map(|h|h.id).collect::<Vec<_>>()});
             }
+
             if self.rerank {
                 let mut models = Vec::new();
                 for model in rerankers {
@@ -72,6 +75,7 @@ impl Request {
                 result["reranked"] = Value::Array(models);
             }
         }
+
         Ok(result)
     }
 }
@@ -86,16 +90,20 @@ fn execute(
     if (req.rerank || req.blend.is_some()) && rerankers.is_empty() {
         return Err("missing reranker");
     }
+
     let started = Instant::now();
     let query = index.prepare(&req.query)?;
     let prepare_ns = started.elapsed().as_nanos() as u64;
     let runs = req.runs.take().unwrap_or_else(|| vec![Config::default()]);
+
     if req.hybrid && runs.len() != 1 {
         return Err("hybrid expects one lexical configuration");
     }
+
     if runs.len() > 64 {
         return Err("at most 64 configurations");
     }
+
     let mut results = Vec::new();
     for config in runs {
         let mut admitted = Vec::new();
@@ -111,9 +119,11 @@ fn execute(
         let mut result = channel(&lexical, elapsed)?;
         result["matched"] = json!(ranked.matched);
         result["admitted"] = json!(ranked.admitted);
+
         if req.details {
             result["hits"] = json!(ranked.hits);
         }
+
         if !req.inspect.is_empty() {
             result["admitted_probes"] = json!(
                 req.inspect
@@ -122,6 +132,7 @@ fn execute(
                     .collect::<Vec<_>>()
             );
         }
+
         if req.hybrid {
             let index = dense.ok_or("missing dense model")?;
             let start = Instant::now();
@@ -129,9 +140,11 @@ fn execute(
             let elapsed = start.elapsed().as_nanos() as u64;
             let ids: Vec<_> = hits.iter().map(|h| h.id).collect();
             result["dense"] = channel(&ids, elapsed)?;
+
             if req.details {
                 result["dense"]["hits"] = json!(hits);
             }
+
             for (name, policy) in [
                 ("union_raw", FusionBudget::Raw),
                 ("union", FusionBudget::Unique),
@@ -142,6 +155,7 @@ fn execute(
                 let pool: Vec<_> = fused.hits.iter().map(|h| h.id).collect();
                 let mut fused_result = channel(&pool, elapsed)?;
                 fused_result["consumed"] = json!(fused.consumed);
+
                 if req.details {
                     fused_result["hits"] = json!(fused.hits);
                 }
@@ -150,11 +164,13 @@ fn execute(
         }
         results.push(result);
     }
+
     let mut answer =
         json!({"distinct": query.distinct_terms(), "prepare_ns": prepare_ns, "results": results});
     if req.features {
         answer["schema"] = json!(RERANK_FEATURES);
     }
+
     if !req.inspect.is_empty() {
         answer["gate_features"] = json!(GATE_FEATURES);
         answer["inspected"] = Value::Array(req.inspect.into_iter().filter_map(|id|{
@@ -162,12 +178,14 @@ fn execute(
             Some(json!({"id":id, "features":features, "margin":gate.map(|m|m.margin(&features))}))
         }).collect());
     }
+
     if let Some(cuts) = req.cuts {
         let (counts, above) =
             query.calibration(gate.ok_or("missing learned quorum model")?, &cuts)?;
         answer["matches"] = json!(counts);
         answer["above"] = json!(above);
     }
+
     Ok(answer)
 }
 
@@ -190,6 +208,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let mut dense = None;
             let mut gate = None;
             let mut rerankers = Vec::new();
+
             for pair in options.chunks(2) {
                 match pair {
                     [flag, file] if flag == "--gate" && gate.is_none() => {
@@ -202,6 +221,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     _ => return Err("expected --gate MODEL, --dense FILE or --l2 MODEL".into()),
                 }
             }
+
             let mut out = io::BufWriter::new(io::stdout().lock());
             for line in io::stdin().lock().lines() {
                 let line = line?;
@@ -223,5 +243,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             );
         }
     }
+
     Ok(())
 }

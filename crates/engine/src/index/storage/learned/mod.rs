@@ -46,6 +46,7 @@ pub enum Codec {
     Learned,
     Delta,
 }
+
 #[derive(Debug, Default)]
 pub struct Statistics {
     pub bytes: usize,
@@ -56,15 +57,19 @@ pub struct Statistics {
     pub residual_bytes: usize,
     pub metadata_bytes: usize,
 }
+
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
+
 fn u32_at(b: &[u8], n: usize) -> u32 {
     u32::from_le_bytes(b[n..n + 4].try_into().unwrap())
 }
+
 fn u64_at(b: &[u8], n: usize) -> u64 {
     u64::from_le_bytes(b[n..n + 8].try_into().unwrap())
 }
+
 fn four(b: &[u8]) -> u32 {
     u32::from_le_bytes(b[..4].try_into().unwrap())
 }
@@ -80,6 +85,7 @@ struct Segment {
     slope: u64,
     max: DocId,
 }
+
 impl Segment {
     fn encode(&self, out: &mut Vec<u8>) {
         out.extend_from_slice(&(self.count as u32).to_le_bytes());
@@ -91,6 +97,7 @@ impl Segment {
         out.extend_from_slice(&self.max.get().to_le_bytes());
     }
 }
+
 /// Immutable encoded page (or tightly packed short list). Iterators borrow bytes.
 pub struct Block {
     pub(crate) data: Vec<u8>,
@@ -99,6 +106,7 @@ pub struct Block {
     pub(crate) max: DocId,
     tiny: bool,
 }
+
 /// Short lists and the raw baseline use the same little-endian words.
 pub(crate) fn words(ids: &[DocId]) -> Vec<u8> {
     let mut data = Vec::with_capacity(ids.len() * 4);
@@ -114,6 +122,7 @@ impl Block {
             if ids.is_empty() {
                 return None;
             }
+
             let (page, used) = Self::build(ids, codec);
             ids = &ids[used..];
             Some(page)
@@ -124,12 +133,14 @@ impl Block {
         let mut segments = Vec::new();
         let mut payloads = Vec::new();
         let (mut docs, mut used) = (0, HEADER);
+
         while docs < ids.len().min(MAX_PAGE_DOCS) && PAGE_BYTES - used >= DESCRIPTOR {
             let tail = &ids[docs..ids.len().min(MAX_PAGE_DOCS)];
             let candidate = match codec {
                 Codec::Learned => model::choose(tail, PAGE_BYTES - used),
                 Codec::Delta => model::delta(tail, PAGE_BYTES - used),
             };
+
             let payload = packing::pack(candidate.values(tail), candidate.count, candidate.width);
             used += DESCRIPTOR + payload.len();
             segments.push(Segment {
@@ -145,6 +156,7 @@ impl Block {
             docs += candidate.count;
             payloads.push(payload);
         }
+
         let mut data = Vec::with_capacity(PAGE_BYTES);
         data.extend_from_slice(b"LPG3");
         data.extend_from_slice(&(docs as u32).to_le_bytes());
@@ -152,11 +164,13 @@ impl Block {
         data.extend_from_slice(&(used as u16).to_le_bytes());
         data.extend_from_slice(&[0; 4]);
         let mut offset = HEADER + DESCRIPTOR * segments.len();
+
         for (segment, payload) in segments.iter_mut().zip(&payloads) {
             segment.payload = offset;
             segment.encode(&mut data);
             offset += payload.len();
         }
+
         for payload in payloads {
             data.extend_from_slice(&payload);
         }
@@ -173,6 +187,7 @@ impl Block {
             docs,
         )
     }
+
     /// Decode trusted disk bytes without validating page contents. File metadata
     /// is checked when opening the index; query reads trust the immutable payload.
     pub(crate) fn decode(data: &[u8]) -> Self {
@@ -205,6 +220,7 @@ impl Block {
             tiny: false,
         }
     }
+
     pub(crate) fn decode_short(data: Vec<u8>, docs: usize) -> Self {
         let max = DocId::new(four(&data[(docs - 1) * 4..])).unwrap();
         Self {
@@ -215,14 +231,17 @@ impl Block {
             tiny: true,
         }
     }
+
     pub(crate) fn parse(data: &[u8]) -> io::Result<Self> {
         if data.len() != PAGE_BYTES || &data[..4] != b"LPG3" || data[12..16] != [0; 4] {
             return Err(invalid("invalid learned page header"));
         }
+
         let docs = u32_at(data, 4) as usize;
         let count = u16::from_le_bytes(data[8..10].try_into().unwrap()) as usize;
         let used = u16::from_le_bytes(data[10..12].try_into().unwrap()) as usize;
         let mut offset = HEADER + count * DESCRIPTOR;
+
         if docs == 0
             || docs > MAX_PAGE_DOCS
             || count == 0
@@ -232,8 +251,10 @@ impl Block {
         {
             return Err(invalid("invalid page sizes"));
         }
+
         let mut segments = Vec::with_capacity(count);
         let mut first = 0;
+
         for entry in data[HEADER..offset].chunks_exact(DESCRIPTOR) {
             let n = u32_at(entry, 0) as usize;
             let payload = u16::from_le_bytes(entry[4..6].try_into().unwrap()) as usize;
@@ -242,6 +263,7 @@ impl Block {
             let intercept = i64::from_le_bytes(entry[8..16].try_into().unwrap());
             let slope = u64_at(entry, 16);
             let max = DocId::new(u32_at(entry, 24)).ok_or_else(|| invalid("zero maximum"))?;
+
             if n == 0
                 || n > docs - first
                 || width > 32
@@ -268,9 +290,11 @@ impl Block {
             });
             first += n;
         }
+
         if first != docs || offset != used {
             return Err(invalid("inconsistent page counts"));
         }
+
         let max = segments.last().unwrap().max;
         let block = Self {
             data: data.to_vec(),
@@ -279,6 +303,7 @@ impl Block {
             max,
             tiny: false,
         };
+
         // Validate once, without allocating decoded documents. Query iterators
         // are infallible resident blocks and can then use unchecked arithmetic.
         let mut previous = 0u64;
@@ -303,8 +328,10 @@ impl Block {
                 previous = last as u64;
                 continue;
             }
+
             let mut running = s.intercept as i128;
             let mut residuals = [0; packing::TILE];
+
             for i in 0..s.count {
                 if i % packing::TILE == 0 {
                     packing::unpack(
@@ -314,11 +341,13 @@ impl Block {
                         &mut residuals,
                     );
                 }
+
                 let residual = residuals[i % packing::TILE];
                 let value = if s.delta {
                     if i == 0 && residual != 0 {
                         return Err(invalid("invalid initial delta"));
                     }
+
                     if i != 0 {
                         running += residual as i128 + 1;
                     }
@@ -328,29 +357,35 @@ impl Block {
                         + ((s.slope * i as u64) >> FRACTION_BITS) as i128
                         + residual as i128
                 };
+
                 if value <= previous as i128 || value > MAX_ID as i128 {
                     return Err(invalid("invalid or unordered document ID"));
                 }
                 previous = value as u64;
             }
+
             if previous != s.max.get() as u64 {
                 return Err(invalid("incorrect segment maximum"));
             }
         }
+
         Ok(block)
     }
 }
+
 /// Resident source backed by encoded bytes. It plugs into existing operators;
 /// production file loading and publication are implemented by separate modules.
 pub struct EncodedList {
     blocks: Vec<Block>,
     pub(crate) docs: usize,
 }
+
 impl EncodedList {
     pub fn encode(ids: &[DocId], codec: Codec) -> io::Result<Self> {
         if ids.windows(2).any(|w| w[0] >= w[1]) {
             return Err(invalid("expected increasing nonzero 32-bit IDs"));
         }
+
         let blocks = if ids.is_empty() {
             Vec::new()
         } else if ids.len() <= SHORT_LIST {
@@ -358,17 +393,20 @@ impl EncodedList {
         } else {
             Block::pages(ids, codec).collect()
         };
+
         Ok(Self {
             blocks,
             docs: ids.len(),
         })
     }
+
     pub fn statistics(&self) -> Statistics {
         let mut stats = Statistics {
             bytes: LIST_HEADER,
             metadata_bytes: LIST_HEADER,
             ..Default::default()
         };
+
         for b in &self.blocks {
             stats.bytes += b.data.len();
             if b.tiny {
@@ -376,12 +414,14 @@ impl EncodedList {
             }
             stats.pages += 1;
             stats.metadata_bytes += HEADER + DESCRIPTOR * b.segments.len();
+
             for s in &b.segments {
                 if s.delta {
                     stats.delta_segments += 1;
                 } else {
                     stats.model_segments += 1;
                 }
+
                 if s.width == 0 {
                     stats.zero_bit_documents += s.count;
                 }
@@ -390,6 +430,7 @@ impl EncodedList {
         }
         stats
     }
+
     /// Self-contained experimental framing. Concatenating short-list frames
     /// never reserves or aligns a separate 4 KiB page for each list.
     pub fn to_bytes(&self) -> Vec<u8> {
@@ -399,11 +440,13 @@ impl EncodedList {
         data.extend_from_slice(&(self.blocks.len() as u32).to_le_bytes());
         data.extend_from_slice(&u32::from(self.docs > SHORT_LIST).to_le_bytes());
         data.extend_from_slice(&(self.statistics().bytes as u64).to_le_bytes());
+
         for b in &self.blocks {
             data.extend_from_slice(&b.data);
         }
         data
     }
+
     pub fn from_bytes(data: &[u8]) -> io::Result<Self> {
         if data.len() < LIST_HEADER
             || &data[..8] != b"L0LEARN3"
@@ -411,10 +454,12 @@ impl EncodedList {
         {
             return Err(invalid("invalid list frame"));
         }
+
         let docs = usize::try_from(u64_at(data, 8)).map_err(|_| invalid("list too large"))?;
         let count = u32_at(data, 16) as usize;
         let kind = u32_at(data, 20);
         let mut blocks = Vec::new();
+
         if kind == 0 {
             if docs > SHORT_LIST
                 || count != usize::from(docs != 0)
@@ -422,6 +467,7 @@ impl EncodedList {
             {
                 return Err(invalid("invalid short list"));
             }
+
             let mut previous = 0;
             for bytes in data[LIST_HEADER..].chunks_exact(4) {
                 let id = four(bytes);
@@ -430,6 +476,7 @@ impl EncodedList {
                 }
                 previous = id;
             }
+
             if docs != 0 {
                 blocks.push(Block::decode_short(data[LIST_HEADER..].to_vec(), docs));
             }
@@ -442,8 +489,10 @@ impl EncodedList {
             {
                 return Err(invalid("invalid page directory"));
             }
+
             let mut total = 0usize;
             let mut previous = 0;
+
             for bytes in data[LIST_HEADER..].chunks_exact(PAGE_BYTES) {
                 let block = Block::parse(bytes)?;
                 if block.first().get() <= previous {
@@ -455,10 +504,12 @@ impl EncodedList {
                     .ok_or_else(|| invalid("count overflow"))?;
                 blocks.push(block);
             }
+
             if total != docs {
                 return Err(invalid("incorrect list count"));
             }
         }
+
         Ok(Self { blocks, docs })
     }
 }
@@ -470,6 +521,7 @@ pub struct BlockIter<B: std::ops::Deref<Target = Block>> {
     cached: Option<(usize, usize)>,
     decoded: [u32; packing::TILE],
 }
+
 impl<B: std::ops::Deref<Target = Block>> BlockIter<B> {
     pub(crate) fn new(block: B) -> Self {
         Self {
@@ -485,8 +537,10 @@ impl<B: std::ops::Deref<Target = Block>> BlockIter<B> {
         if self.block.tiny {
             return DocId::new(four(&self.block.data[position * 4..])).unwrap();
         }
+
         let s = &self.block.segments[self.segment];
         let local = position - s.first;
+
         if !s.delta && s.width == 0 {
             return DocId::new(
                 (s.intercept + ((s.slope * local as u64) >> FRACTION_BITS) as i64) as u32,
@@ -496,10 +550,12 @@ impl<B: std::ops::Deref<Target = Block>> BlockIter<B> {
         self.fill_cache(position);
         DocId::new(self.decoded[local % packing::TILE]).unwrap()
     }
+
     fn fill_cache(&mut self, position: usize) {
         let s = &self.block.segments[self.segment];
         let local = position - s.first;
         let tile = local / packing::TILE;
+
         if self.cached != Some((self.segment, tile)) {
             let payload = &self.block.data[s.payload..];
             if s.delta {
@@ -507,6 +563,7 @@ impl<B: std::ops::Deref<Target = Block>> BlockIter<B> {
             } else {
                 packing::unpack(payload, tile, s.width, &mut self.decoded);
                 let n = (s.count - tile * packing::TILE).min(packing::TILE);
+
                 for (i, residual) in self.decoded[..n].iter_mut().enumerate() {
                     let ordinal = tile * packing::TILE + i;
                     *residual = (s.intercept
@@ -517,6 +574,7 @@ impl<B: std::ops::Deref<Target = Block>> BlockIter<B> {
             self.cached = Some((self.segment, tile));
         }
     }
+
     fn locate(&mut self) {
         if !self.block.tiny && self.position < self.block.docs {
             while self.position
@@ -526,6 +584,7 @@ impl<B: std::ops::Deref<Target = Block>> BlockIter<B> {
             }
         }
     }
+
     // The current segment is already known for a nonempty compressed block.
     fn seek_segment(&mut self, target: DocId) -> AdvanceResult<DocId> {
         let before = self.position;
@@ -534,12 +593,14 @@ impl<B: std::ops::Deref<Target = Block>> BlockIter<B> {
                 self.segment +=
                     self.block.segments[self.segment..].partition_point(|s| s.max < target);
             }
+
             if self.segment == self.block.segments.len() {
                 self.position = self.block.docs;
             } else {
                 self.position = self.position.max(self.block.segments[self.segment].first);
             }
         }
+
         if self.position < self.block.docs {
             let (mut lo, mut hi) = (
                 self.position,
@@ -564,6 +625,7 @@ impl<B: std::ops::Deref<Target = Block>> BlockIter<B> {
                                 .min(s.count as u128) as usize
                         }
                     };
+
                     let relative = target.get() as i128 - s.intercept as i128;
                     lo = lo.max(s.first + ordinal(relative - ((1i128 << s.width) - 1)));
                     hi = hi
@@ -571,6 +633,7 @@ impl<B: std::ops::Deref<Target = Block>> BlockIter<B> {
                         .max(lo);
                 }
             }
+
             while lo < hi {
                 let mid = lo + (hi - lo) / 2;
                 if self.at(mid) < target {
@@ -581,6 +644,7 @@ impl<B: std::ops::Deref<Target = Block>> BlockIter<B> {
             }
             self.position = lo;
         }
+
         let result = match self.peek() {
             Some(id) if id == target => AdvanceDoc::Found(id),
             Some(id) => AdvanceDoc::NotFound(id),
@@ -592,24 +656,29 @@ impl<B: std::ops::Deref<Target = Block>> BlockIter<B> {
         }
     }
 }
+
 impl PostingBlock for Block {
     type D = DocId;
     type Iterator<'a> = BlockIter<&'a Block>;
     fn iter(&self) -> Self::Iterator<'_> {
         BlockIter::new(self)
     }
+
     fn len(&self) -> u64 {
         self.docs as u64
     }
+
     fn last(&self) -> DocId {
         self.max
     }
 }
+
 impl<B: std::ops::Deref<Target = Block>> PostingBlockIter for BlockIter<B> {
     type D = DocId;
     fn document_offset(&self) -> u64 {
         self.position as u64
     }
+
     fn peek(&mut self) -> Option<DocId> {
         if self.position == self.block.docs {
             None
@@ -618,11 +687,13 @@ impl<B: std::ops::Deref<Target = Block>> PostingBlockIter for BlockIter<B> {
             Some(self.at(self.position))
         }
     }
+
     fn next(&mut self) -> Option<DocId> {
         let value = self.peek()?;
         self.position += 1;
         Some(value)
     }
+
     fn next_n(&mut self, out: &mut [Option<DocId>]) -> usize {
         let mut written = 0;
         while written < out.len() && self.position < self.block.docs {
@@ -650,9 +721,11 @@ impl<B: std::ops::Deref<Target = Block>> PostingBlockIter for BlockIter<B> {
         }
         written
     }
+
     fn skip(&mut self, n: u64) {
         self.position += n.min((self.block.docs - self.position) as u64) as usize;
     }
+
     // Scalar and batched seeks share the decoded tile. Gallop from the
     // current ID so repeated and nearby probes avoid another segment search.
     #[inline]
@@ -663,6 +736,7 @@ impl<B: std::ops::Deref<Target = Block>> PostingBlockIter for BlockIter<B> {
             let local = self.position - s.first;
             let tile = local / packing::TILE;
             let end = s.count.min((tile + 1) * packing::TILE);
+
             if self.cached == Some((self.segment, tile))
                 && target.get() <= self.decoded[(end - 1) % packing::TILE]
             {
@@ -670,6 +744,7 @@ impl<B: std::ops::Deref<Target = Block>> PostingBlockIter for BlockIter<B> {
                 let skipped = crate::index::block::seek_offset(tail, target.get());
                 self.position += skipped;
                 let id = DocId::new(tail[skipped]).unwrap();
+
                 return AdvanceResult {
                     skipped: skipped as u64,
                     result: if id == target {
@@ -683,10 +758,12 @@ impl<B: std::ops::Deref<Target = Block>> PostingBlockIter for BlockIter<B> {
         self.seek_segment(target)
     }
 }
+
 pub struct ListIter<'a> {
     list: &'a EncodedList,
     next: usize,
 }
+
 impl PostingSource for EncodedList {
     type D = DocId;
     type Iterator<'a> = ListIter<'a>;
@@ -696,40 +773,49 @@ impl PostingSource for EncodedList {
             next: 0,
         }
     }
+
     fn num_docs(&self) -> u64 {
         self.docs as u64
     }
+
     fn num_blocks(&self) -> u64 {
         self.blocks.len() as u64
     }
 }
+
 impl<'a> PostingIter<'a> for ListIter<'a> {
     type Block = &'a Block;
     fn block_position(&self) -> u64 {
         self.next as u64
     }
+
     async fn next_block(&mut self) -> io::Result<Option<Self::Block>> {
         let b = self.list.blocks.get(self.next);
         self.next += usize::from(b.is_some());
         Ok(b)
     }
+
     async fn advance(&mut self, target: DocId) -> io::Result<Option<Self::Block>> {
         self.next += self.list.blocks[self.next..].partition_point(|b| b.max < target);
         self.next_block().await
     }
 }
+
 impl<'a> PostingSourceSkipSpans<'a> for EncodedList {
     fn num_skip_spans(&self) -> u64 {
         self.blocks.len() as u64
     }
 }
+
 impl<'a> PostingIterSkipSpans<'a> for ListIter<'a> {
     fn span_position(&self) -> u64 {
         self.next as u64
     }
+
     fn skip_spans(&mut self, n: u64) {
         self.next += n.min((self.list.blocks.len() - self.next) as u64) as usize;
     }
+
     async fn advance_in_span(&mut self, _target: DocId) -> io::Result<Option<Self::Block>> {
         self.next_block().await
     }

@@ -23,6 +23,7 @@ pub struct ComplementOptions {
     pub min_document_frequency: f64,
     pub execution: ExecutionOptions,
 }
+
 impl Default for ComplementOptions {
     fn default() -> Self {
         Self {
@@ -33,6 +34,7 @@ impl Default for ComplementOptions {
         }
     }
 }
+
 #[derive(Clone, Debug, Default)]
 pub struct ComplementReport {
     pub terms_built: usize,
@@ -40,40 +42,48 @@ pub struct ComplementReport {
     pub retained_bytes: usize,
     pub build_ms: f64,
 }
+
 /// Identity of one immutable application index/live-document snapshot. Generate
 /// a new ID after any additions, deletions, field replacement, or index reload.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SnapshotId(u64);
+
 impl SnapshotId {
     pub fn new() -> Self {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         Self(NEXT.fetch_add(1, Ordering::Relaxed))
     }
 }
+
 impl Default for SnapshotId {
     fn default() -> Self {
         Self::new()
     }
 }
+
 /// Cheaply shared, immutable prepared lists. This contains no file/runtime handles.
 #[derive(Clone)]
 pub struct PreparedComplements {
     snapshot: SnapshotId,
     cache: Arc<ComplementCache>,
 }
+
 impl PreparedComplements {
     pub fn report(&self) -> &ComplementReport {
         &self.cache.report
     }
+
     pub fn terms(&self) -> impl Iterator<Item = (&DocumentField, &Term)> {
         self.cache.entries.keys().map(|(field, term)| (field, term))
     }
 }
+
 pub(super) struct ComplementCache {
     pub live: Box<[DocId]>,
     pub entries: HashMap<(DocumentField, Term), Box<[DocId]>>,
     pub report: ComplementReport,
 }
+
 impl<'index> Catalog<'index> {
     /// Prepare selected common terms against an explicit, strictly sorted set of
     /// LIVE DocIds. This also restricts every query result to that live universe,
@@ -97,6 +107,7 @@ impl<'index> Catalog<'index> {
                 "complement frequency must be in [0,1]",
             ));
         }
+
         let started = Instant::now();
         let mut work = 0u64;
         let check = |work: u64| -> io::Result<()> {
@@ -106,19 +117,23 @@ impl<'index> Catalog<'index> {
                     "complement preparation cancelled",
                 ));
             }
+
             if started.elapsed() >= options.execution.timeout {
                 return Err(io::Error::new(
                     io::ErrorKind::TimedOut,
                     "complement preparation deadline exceeded",
                 ));
             }
+
             if work > options.execution.max_work {
                 return Err(io::Error::other(
                     "complement preparation work budget exceeded",
                 ));
             }
+
             Ok(())
         };
+
         for (i, chunk) in live_docs.chunks(4096).enumerate() {
             check(i as u64 * 4096)?;
             if chunk.windows(2).any(|w| w[0] >= w[1])
@@ -130,6 +145,7 @@ impl<'index> Catalog<'index> {
                 ));
             }
         }
+
         let bytes = live_docs
             .len()
             .checked_mul(size_of::<DocId>())
@@ -149,7 +165,9 @@ impl<'index> Catalog<'index> {
                 ..ComplementReport::default()
             },
         };
+
         let mut probes: Vec<Option<AdvanceDoc<DocId>>> = (0..256).map(|_| None).collect();
+
         for (field, term) in terms.into_iter().take(options.max_terms) {
             check(work)?;
             let term = crate::tokenizer::query_term(&term)
@@ -157,6 +175,7 @@ impl<'index> Catalog<'index> {
             if cache.entries.contains_key(&(field.clone(), term.clone())) {
                 continue;
             }
+
             let index = self.fields.get(&field).ok_or_else(|| {
                 io::Error::new(io::ErrorKind::InvalidInput, "unknown complement field")
             })?;
@@ -164,6 +183,7 @@ impl<'index> Catalog<'index> {
                 cache.report.terms_skipped += 1;
                 continue;
             };
+
             if cache.live.is_empty()
                 || list.num_docs() as f64 / (cache.live.len() as f64)
                     < options.min_document_frequency
@@ -171,13 +191,16 @@ impl<'index> Catalog<'index> {
                 cache.report.terms_skipped += 1;
                 continue;
             }
+
             let mut cursor = list.cursor();
             let slots = (options.max_bytes - cache.report.retained_bytes) / size_of::<DocId>();
             let mut inverse = Vec::new();
             let mut overflow = false;
+
             for targets in cache.live.chunks(256) {
                 check(work)?;
                 let mut done = 0;
+
                 while done < targets.len() {
                     let n = cursor
                         .advance_batch(&targets[done..], &mut probes[done..targets.len()])
@@ -189,12 +212,14 @@ impl<'index> Catalog<'index> {
                     check(work)?;
                     done += n;
                 }
+
                 for (&id, probe) in targets.iter().zip(probes.iter_mut()) {
                     if !matches!(probe.take().unwrap(), AdvanceDoc::Found(_)) {
                         if inverse.len() == slots {
                             overflow = true;
                             break;
                         }
+
                         if inverse.len() == inverse.capacity() {
                             inverse.reserve_exact(
                                 inverse.capacity().max(256).min(slots - inverse.len()),
@@ -203,6 +228,7 @@ impl<'index> Catalog<'index> {
                         inverse.push(id);
                     }
                 }
+
                 if overflow {
                     break;
                 }
@@ -220,6 +246,7 @@ impl<'index> Catalog<'index> {
                 })
                 .await;
             }
+
             let frequency = 1.0 - inverse.len() as f64 / cache.live.len() as f64;
             if overflow || frequency < options.min_document_frequency {
                 cache.report.terms_skipped += 1;
@@ -237,6 +264,7 @@ impl<'index> Catalog<'index> {
         self.complements = Some(Arc::new(cache));
         Ok(report)
     }
+
     /// Export for query catalogs belonging to the SAME immutable snapshot.
     pub fn prepared_complements(&self) -> Option<PreparedComplements> {
         self.complements.as_ref().map(|cache| PreparedComplements {
@@ -244,6 +272,7 @@ impl<'index> Catalog<'index> {
             cache: cache.clone(),
         })
     }
+
     /// Create query-specific field views of a snapshot. The application must
     /// keep the underlying field indexes and live universe immutable for this ID.
     pub fn for_snapshot(snapshot: SnapshotId) -> Self {
@@ -253,6 +282,7 @@ impl<'index> Catalog<'index> {
             snapshot,
         }
     }
+
     /// Install only after registering this query's fields. Field replacement
     /// afterward invalidates the cache and advances the catalog identity.
     pub fn use_prepared_complements(&mut self, prepared: &PreparedComplements) -> io::Result<()> {
@@ -265,6 +295,7 @@ impl<'index> Catalog<'index> {
         self.complements = Some(prepared.cache.clone());
         Ok(())
     }
+
     pub fn complement_report(&self) -> Option<&ComplementReport> {
         self.complements.as_ref().map(|c| &c.report)
     }

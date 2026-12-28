@@ -42,6 +42,7 @@ fn json_lines<T: serde::Serialize>(
             .map_err(|e| io::Error::new(e.kind(), format!("request {}: {e}", i + 1)))?;
         serde_json::to_writer(&mut out, &response)?;
         writeln!(out)?;
+
         if interactive {
             out.flush()?;
         }
@@ -52,10 +53,12 @@ fn json_lines<T: serde::Serialize>(
 fn driver() -> io::Result<()> {
     let mut args = env::args().skip(1);
     let action = args.next().ok_or_else(|| bad(HELP))?;
+
     if action == "--help" || action == "-h" {
         println!("{HELP}");
         return Ok(());
     }
+
     if action == "schema" {
         println!(
             "{}",
@@ -63,15 +66,18 @@ fn driver() -> io::Result<()> {
         );
         return Ok(());
     }
+
     if action == "analyze" {
         return json_lines(false, |line| {
             let text: String = serde_json::from_str(line)?;
             if text.len() > 2048 {
                 return Err(bad("text exceeds 2048 bytes"));
             }
+
             Ok(engine::tokenizer::tokenize(&text).collect::<Vec<_>>())
         });
     }
+
     let path = args.next().ok_or_else(|| bad(HELP))?;
     let path = Path::new(&path);
     let mut args = args.peekable();
@@ -83,10 +89,12 @@ fn driver() -> io::Result<()> {
                 .map_err(|_| bad("expected unsigned integer"))?
         };
     }
+
     match action.as_str() {
         "build" => {
             let dest = args.next().ok_or_else(|| bad(HELP))?;
             let mut opts = BuildOptions::default();
+
             while let Some(flag) = args.next() {
                 match flag.as_str() {
                     "--workers" => opts.workers = number!(),
@@ -100,6 +108,7 @@ fn driver() -> io::Result<()> {
                     _ => return Err(bad(HELP)),
                 }
             }
+
             let report = build(path, Path::new(&dest), &opts)?;
             println!("{}", json!(report));
         }
@@ -108,6 +117,7 @@ fn driver() -> io::Result<()> {
             if args.next().is_some() {
                 return Err(bad(HELP));
             }
+
             let t = Instant::now();
             let mut idx = ArticleIndex::open(path)?;
             let opened = t.elapsed().as_secs_f64();
@@ -125,6 +135,7 @@ fn driver() -> io::Result<()> {
         "check" => {
             let mut samples = 0;
             let mut deep = false;
+
             while let Some(flag) = args.next() {
                 match flag.as_str() {
                     "--samples" => samples = number!(),
@@ -132,10 +143,12 @@ fn driver() -> io::Result<()> {
                     _ => return Err(bad(HELP)),
                 }
             }
+
             let t = Instant::now();
             let idx = ArticleIndex::open(path)?;
             let opened = t.elapsed().as_secs_f64();
             let checks = idx.audit(samples)?;
+
             if deep {
                 idx.verify_all()?;
             }
@@ -148,9 +161,11 @@ fn driver() -> io::Result<()> {
         "coords" => {
             let id = number!();
             let term = args.next().ok_or_else(|| bad(HELP))?;
+
             if args.next().is_some() {
                 return Err(bad(HELP));
             }
+
             let idx = ArticleIndex::open(path)?;
             let page = idx.page(id)?;
             println!(
@@ -166,6 +181,7 @@ fn driver() -> io::Result<()> {
                 #[serde(default)]
                 probe_ids: Vec<u32>,
             }
+
             let idx = ArticleIndex::open(path)?;
             json_lines(true, |line| {
                 let input: PoolRequest = serde_json::from_str(line)?;
@@ -179,6 +195,7 @@ fn driver() -> io::Result<()> {
                 query_features: Vec<f32>,
                 candidates: Vec<Vec<f32>>,
             }
+
             let model = ArticleModel::open(path)?;
             json_lines(false, |line| {
                 let data: Prediction = serde_json::from_str(line)?;
@@ -214,6 +231,7 @@ fn driver() -> io::Result<()> {
                     _ => return Err(bad(HELP)),
                 }
             }
+
             let mut idx = ArticleIndex::open(path)?;
             if let Some(file) = blocks {
                 match idx.enable_blocks(Path::new(&file)) {
@@ -221,6 +239,7 @@ fn driver() -> io::Result<()> {
                     Err(e) => eprintln!("block directory unavailable, scanning full lists: {e}"),
                 }
             }
+
             if action == "audit-search" {
                 json_lines(true, |line| {
                     let request = serde_json::from_str(line)?;
@@ -244,6 +263,7 @@ fn driver() -> io::Result<()> {
         }
         _ => return Err(bad(HELP)),
     }
+
     Ok(())
 }
 

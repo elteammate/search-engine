@@ -68,6 +68,7 @@ impl Index {
             if line.trim().is_empty() {
                 continue;
             }
+
             let document = serde_json::from_str(&line).map_err(|error| {
                 io::Error::new(
                     io::ErrorKind::InvalidData,
@@ -76,18 +77,22 @@ impl Index {
             })?;
             index.insert(document);
         }
+
         Ok(index)
     }
 
     pub fn insert(&mut self, document: Document) {
         let position = self.documents.len();
         let mut frequencies = HashMap::<_, Frequencies>::new();
+
         for token in tokenizer::tokenize(&document.text) {
             frequencies.entry(token).or_default().content += 1;
         }
+
         for token in tokenizer::tokenize(&document.title) {
             frequencies.entry(token).or_default().title += 1;
         }
+
         for (token, frequency) in frequencies {
             self.postings
                 .entry(token)
@@ -110,14 +115,17 @@ impl Index {
     pub fn search(&self, query: &str, limit: usize) -> Vec<SearchHit<'_>> {
         let mut scores: HashMap<usize, f64> = HashMap::new();
         let mut seen = HashSet::new();
+
         for token in tokenizer::tokenize(query) {
             if !seen.insert(token.clone()) {
                 continue;
             }
+
             if let Some(postings) = self.postings.get(&token) {
                 // Each posting names a distinct document, even if other terms overlap.
                 scores.reserve(postings.len().saturating_sub(scores.len()));
                 let idf = (1.0 + self.len() as f64 / postings.len() as f64).ln();
+
                 for (position, counts) in postings {
                     let frequency = counts.content + 5 * counts.title;
                     *scores.entry(*position).or_default() +=
@@ -125,6 +133,7 @@ impl Index {
                 }
             }
         }
+
         let mut scores: Vec<_> = scores.into_iter().collect();
         scores.sort_unstable_by(|(a, x), (b, y)| y.total_cmp(x).then(a.cmp(b)));
         scores

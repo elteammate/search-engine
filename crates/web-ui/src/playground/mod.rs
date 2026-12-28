@@ -24,9 +24,11 @@ pub struct RunRequest {
     #[serde(default = "default_batch")]
     pub batch_size: usize,
 }
+
 fn default_limit() -> usize {
     100_000
 }
+
 fn default_batch() -> usize {
     32
 }
@@ -64,6 +66,7 @@ pub struct FieldInfo {
     pub name: String,
     pub terms: usize,
 }
+
 #[derive(Clone, Serialize)]
 pub struct Info {
     pub wiki: String,
@@ -107,12 +110,14 @@ struct Job {
     queued: Instant,
     reply: oneshot::Sender<RunResponse>,
 }
+
 #[derive(Clone)]
 pub struct QueryService {
     sender: mpsc::SyncSender<Job>,
     pub info: Info,
     pub documents: Arc<Documents>,
 }
+
 impl QueryService {
     pub fn start(path: impl AsRef<Path>, auxiliary: AuxConfig) -> io::Result<Self> {
         let path = path.as_ref().to_owned();
@@ -134,11 +139,14 @@ impl QueryService {
                         return;
                     }
                 };
+
                 let _ = ready.send(Ok((Info::from_corpus(&corpus), corpus.documents())));
+
                 while let Ok(job) = requests.recv() {
                     if job.reply.is_closed() {
                         continue;
                     }
+
                     let result = runtime.block_on(run(
                         &corpus,
                         &job.request,
@@ -157,6 +165,7 @@ impl QueryService {
             documents,
         })
     }
+
     pub fn submit(
         &self,
         request: QueryRequest,
@@ -177,6 +186,7 @@ impl QueryService {
         Ok(response)
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -198,6 +208,7 @@ mod tests {
         }
         Corpus::from_index(index).unwrap()
     }
+
     #[test]
     fn all_levels_run_same_query_and_report_cap_errors_and_lossless_ids() {
         let mut runtime = monoio::RuntimeBuilder::<monoio::FusionDriver>::new()
@@ -238,6 +249,7 @@ mod tests {
             }
         });
     }
+
     #[test]
     fn executes_more_than_one_hundred_thousand_documents() {
         let mut index = Index::default();
@@ -250,6 +262,7 @@ mod tests {
                 metadata: Default::default(),
             });
         }
+
         let corpus = Corpus::from_index(index).unwrap();
         let documents = corpus.documents();
         let mut runtime = monoio::RuntimeBuilder::<monoio::FusionDriver>::new()

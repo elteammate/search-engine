@@ -42,7 +42,9 @@ impl Field {
             tf,
             ..Default::default()
         };
+
         let mut previous = 0u32;
+
         for (i, slot) in field.first.iter_mut().take(tf as usize).enumerate() {
             let delta = take_position(input)?;
             if i > 0 && delta == 0 {
@@ -53,6 +55,7 @@ impl Field {
                 .ok_or_else(|| invalid("coordinate overflow"))?;
             *slot = previous;
         }
+
         Ok(field)
     }
 }
@@ -76,6 +79,7 @@ pub struct Coordinates {
 pub(super) fn analyze(document: &Document, terms: &mut HashMap<Term, Coordinates>) -> [u32; 2] {
     terms.clear();
     let mut lengths = [0; 2];
+
     for (f, text) in [&document.title, &document.text].into_iter().enumerate() {
         for term in tokenizer::tokenize(text) {
             let hit = terms.entry(term).or_default();
@@ -109,6 +113,7 @@ impl Coordinates {
         if code == 0 {
             return Err(invalid("empty coordinate posting"));
         }
+
         let title = if code & 1 == 0 {
             Field::default()
         } else {
@@ -118,6 +123,7 @@ impl Coordinates {
             }
             Field::decode(tf, input)?
         };
+
         Ok(Self {
             title,
             body: Field::decode(code >> 1, input)?,
@@ -135,6 +141,7 @@ fn take_position(input: &mut &[u8]) -> io::Result<u32> {
     {
         let more = a >> 7;
         *input = &input[1 + more as usize..];
+
         return Ok(u32::from(a & 127) | ((u32::from(b) * u32::from(more)) << 7));
     }
     take(input)
@@ -149,6 +156,7 @@ mod tests {
         for prefix in 0..=u16::MAX {
             let [a, b] = prefix.to_le_bytes();
             let bytes = [a, b, 0x81, 0x80, 0x0f, 42];
+
             for len in [1, 2, bytes.len()] {
                 let mut slow = &bytes[..len];
                 let mut fast = slow;
@@ -174,6 +182,7 @@ mod tests {
             url: String::new(),
             metadata: Default::default(),
         };
+
         let mut terms = HashMap::new();
         assert_eq!(analyze(&d, &mut terms), [6, 1304]);
         let hit = terms["café"];
@@ -181,12 +190,14 @@ mod tests {
         assert_eq!(hit.title.positions(), [0, 2, 3]);
         assert_eq!(hit.body.tf, 1002);
         assert_eq!(hit.body.positions(), [1, 3, 304]);
+
         for (term, hit) in &terms {
             let mut bytes = Vec::new();
             hit.encode(&mut bytes);
             let mut cursor = bytes.as_slice();
             assert_eq!(*hit, Coordinates::decode(&mut cursor).unwrap());
             assert!(cursor.is_empty());
+
             for (s, f) in [(&d.title, hit.title), (&d.text, hit.body)] {
                 let positions: Vec<_> = tokenizer::tokenize(s)
                     .enumerate()
@@ -214,10 +225,12 @@ mod tests {
         ] {
             assert!(Coordinates::decode(&mut &bad[..]).is_err(), "{bad:?}");
         }
+
         let mut bytes = Vec::new();
         for value in [0, 127, 128, 16384, u32::MAX] {
             put(&mut bytes, value);
         }
+
         let mut input = &bytes[..];
         for value in [0, 127, 128, 16384, u32::MAX] {
             assert_eq!(take(&mut input).unwrap(), value);

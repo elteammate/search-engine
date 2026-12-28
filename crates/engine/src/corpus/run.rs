@@ -34,12 +34,15 @@ impl QueryRequest {
         if script.len() > MAX_SCRIPT_BYTES {
             return Err("Script exceeds 256 KiB");
         }
+
         if !(1..=1_000_000).contains(&result_limit) {
             return Err("Result cap must be between 1 and 1000000");
         }
+
         if !(1..=4096).contains(&batch_size) {
             return Err("Batch size must be between 1 and 4096");
         }
+
         Ok(Self {
             script,
             result_limit,
@@ -110,17 +113,20 @@ impl Corpus {
             stage: QueryStage::Planner,
             message: error.to_string(),
         };
+
         let loads = query.nodes().iter().filter_map(|node| match node {
             Node::Load { field, term, .. } => Some((field.as_str(), term)),
             _ => None,
         });
         let mut local = Default::default();
         let mut catalog = self.catalog(&mut local, loads).map_err(resolve_error)?;
+
         if let Some(auxiliary) = &self.auxiliary {
             catalog
                 .use_prepared_complements(auxiliary)
                 .map_err(resolve_error)?;
         }
+
         let plan = plan_traced(&query, &catalog, trace);
         output.timings.plan = mark.elapsed();
         let plan = plan.map_err(|error| QueryError {
@@ -153,6 +159,7 @@ async fn collect<T: Tracer + 'static>(
     let mut executor = execute_traced(plan, trace);
     let mut ids = Vec::new();
     let mut batch = vec![None; request.batch_size];
+
     // Read at most one extra ID to distinguish an exact fit from truncation.
     while ids.len() <= request.result_limit {
         if started.elapsed() > Duration::from_secs(30) {
@@ -161,12 +168,15 @@ async fn collect<T: Tracer + 'static>(
                 "Execution exceeded the 30 second budget",
             ));
         }
+
         let room = batch.len().min(request.result_limit + 1 - ids.len());
         let n = executor.next_batch(&mut batch[..room]).await?;
+
         if n == 0 {
             break;
         }
         ids.extend(batch[..n].iter().map(|id| id.unwrap()));
     }
+
     Ok(ids)
 }

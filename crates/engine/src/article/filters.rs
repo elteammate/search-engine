@@ -49,15 +49,18 @@ impl Filters {
         let day = |s: &str| date::parse(s).map_err(|e| bad(e.to_string()));
         let from = self.edited_from.as_deref().map(day).transpose()?;
         let to = self.edited_to.as_deref().map(day).transpose()?;
+
         if matches!((from,to),(Some(a),Some(b)) if a>b) {
             return Err(bad("edited_from must be on or before edited_to"));
         }
+
         let tokens = |v: &Option<String>| {
             v.as_deref()
                 .map(analyze_text)
                 .transpose()
                 .map(Option::unwrap_or_default)
         };
+
         Ok(Predicate {
             wiki: self.wiki,
             from: from.unwrap_or(1),
@@ -132,6 +135,7 @@ impl Predicate {
         for t in &self.include {
             *counts.entry(t).or_default() += 1;
         }
+
         let mut rows = Vec::new();
         for (term, count) in counts {
             rows.push(Required {
@@ -153,16 +157,19 @@ impl Predicate {
     pub fn possible(&self, row: u32, cursors: &mut [(u32, Cursor<'_>)]) -> io::Result<bool> {
         let mut title = !matches!(self.field, Scope::Body);
         let mut body = !matches!(self.field, Scope::Title);
+
         for (tf, c) in cursors {
             if !c.seek(row)? || c.row != row {
                 return Ok(false);
             }
             title &= c.hit.title.tf >= *tf;
             body &= c.hit.body.tf >= *tf;
+
             if !title && !body {
                 return Ok(false);
             }
         }
+
         Ok(true)
     }
 
@@ -174,7 +181,9 @@ impl Predicate {
             };
             (present(&self.include), present(&self.exclude))
         };
+
         let mut found = self.include.is_empty();
+
         // The forward page directory already has the entire original title.
         // An exclusion in the body can still veto a title match in Either.
         if !matches!(self.field, Scope::Body) {
@@ -207,15 +216,18 @@ impl MetaBlock {
     pub fn new(pages: &[Page]) -> Self {
         debug_assert!(pages.len() <= 64);
         let mut m = Self::default();
+
         for (i, page) in pages.iter().enumerate() {
             let bit = 1 << i;
             if page.wiki == Wiki::En {
                 m.english |= bit;
             }
+
             let mut day = page.day;
             if day == 0 {
                 m.missing |= bit;
             }
+
             while day != 0 {
                 m.day_bits[day.trailing_zeros() as usize] |= bit;
                 day &= day - 1;
@@ -247,12 +259,15 @@ impl MetaBlock {
         } else {
             self.at_least(p.from)
         };
+
         if p.to != u32::MAX {
             keep &= !self.at_least(p.to + 1);
         }
+
         if p.undated {
             keep |= self.missing;
         }
+
         match p.wiki {
             None => keep,
             Some(Wiki::En) => keep & self.english,
@@ -296,6 +311,7 @@ mod block_tests {
                     if from.zip(to).is_some_and(|(a, b)| a > b) {
                         continue;
                     }
+
                     for include_missing_dates in [false, true] {
                         let pred = Filters {
                             wiki,
@@ -307,6 +323,7 @@ mod block_tests {
                         .prepare()
                         .unwrap();
                         let got = m.eligible(&pred);
+
                         for (i, page) in pages.iter().enumerate() {
                             assert_eq!(got & (1 << i) != 0, pred.meta(page));
                         }

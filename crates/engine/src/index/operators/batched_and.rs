@@ -29,6 +29,7 @@ pub struct BatchedAnd<L: Cursor<D = DocId>, R: Cursor<D = DocId>> {
     ended: bool,
     failure: Option<(io::ErrorKind, String)>,
 }
+
 impl<L: Cursor<D = DocId> + Unpin, R: Cursor<D = DocId> + Unpin> BatchedAnd<L, R> {
     pub fn with_strategy(lhs: L, rhs: R, strategy: AndStrategy) -> Self {
         Self {
@@ -46,22 +47,26 @@ impl<L: Cursor<D = DocId> + Unpin, R: Cursor<D = DocId> + Unpin> BatchedAnd<L, R
             failure: None,
         }
     }
+
     fn fill(&mut self, cx: &mut Context<'_>, demand: usize) -> Poll<io::Result<()>> {
         if let Some((kind, message)) = &self.failure {
             return Poll::Ready(Err(io::Error::new(*kind, message.clone())));
         }
+
         let result = self.fill_inner(cx, demand);
         if let Poll::Ready(Err(error)) = &result {
             self.failure = Some((error.kind(), error.to_string()));
         }
         result
     }
+
     fn fill_inner(&mut self, cx: &mut Context<'_>, demand: usize) -> Poll<io::Result<()>> {
         if self.head < self.matches.len() || self.ended {
             return Poll::Ready(Ok(()));
         }
         self.matches.clear();
         self.head = 0;
+
         loop {
             if self.targets.is_empty() {
                 if !self.reading && (self.floor > DocId::MIN || self.seeking.is_some()) {
@@ -76,6 +81,7 @@ impl<L: Cursor<D = DocId> + Unpin, R: Cursor<D = DocId> + Unpin> BatchedAnd<L, R
                         };
                     let positioned = std::task::ready!(result)?;
                     self.seeking = None;
+
                     if matches!(positioned, AdvanceDoc::End) {
                         self.ended = true;
                         return Poll::Ready(Ok(()));
@@ -92,8 +98,10 @@ impl<L: Cursor<D = DocId> + Unpin, R: Cursor<D = DocId> + Unpin> BatchedAnd<L, R
                     }
                     AndStrategy::Leapfrog => unreachable!(),
                 };
+
                 let n = std::task::ready!(result)?;
                 self.reading = n < out.len();
+
                 if n == 0 {
                     self.ended = true;
                     return Poll::Ready(Ok(()));
@@ -102,6 +110,7 @@ impl<L: Cursor<D = DocId> + Unpin, R: Cursor<D = DocId> + Unpin> BatchedAnd<L, R
                     .extend(self.candidates[..n].iter_mut().map(|v| v.take().unwrap()));
                 self.probed = 0;
             }
+
             while self.probed < self.targets.len() {
                 let targets = &self.targets[self.probed..];
                 let out = &mut self.probes[self.probed..self.targets.len()];
@@ -112,10 +121,12 @@ impl<L: Cursor<D = DocId> + Unpin, R: Cursor<D = DocId> + Unpin> BatchedAnd<L, R
                         .poll_advance_batch(cx, targets, out),
                     AndStrategy::Leapfrog => unreachable!(),
                 };
+
                 let n = std::task::ready!(result)?;
                 assert!(n > 0, "nonempty advance batch must make progress");
                 self.probed += n;
             }
+
             for (target, probe) in self.targets.drain(..).zip(self.probes.iter_mut()) {
                 match probe.take().unwrap() {
                     AdvanceDoc::Found(id) => {
@@ -128,12 +139,14 @@ impl<L: Cursor<D = DocId> + Unpin, R: Cursor<D = DocId> + Unpin> BatchedAnd<L, R
                     }
                 }
             }
+
             if !self.matches.is_empty() || self.ended {
                 return Poll::Ready(Ok(()));
             }
         }
     }
 }
+
 impl<L: Cursor<D = DocId> + Unpin, R: Cursor<D = DocId> + Unpin> Cursor for BatchedAnd<L, R> {
     type D = DocId;
     fn poll_peek(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>> {
@@ -144,6 +157,7 @@ impl<L: Cursor<D = DocId> + Unpin, R: Cursor<D = DocId> + Unpin> Cursor for Batc
         std::task::ready!(this.fill(cx, 1))?;
         Poll::Ready(Ok(this.matches.get(this.head).copied()))
     }
+
     fn poll_next_n(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -153,22 +167,26 @@ impl<L: Cursor<D = DocId> + Unpin, R: Cursor<D = DocId> + Unpin> Cursor for Batc
         if this.scalar.strategy == AndStrategy::Leapfrog {
             return Pin::new(&mut this.scalar).poll_next_n(cx, out);
         }
+
         if out.is_empty() {
             return Poll::Ready(Ok(0));
         }
         std::task::ready!(this.fill(cx, out.len()))?;
         let n = out.len().min(this.matches.len() - this.head);
+
         for (slot, id) in out.iter_mut().zip(&this.matches[this.head..this.head + n]) {
             *slot = Some(*id);
         }
         this.head += n;
         Poll::Ready(Ok(n))
     }
+
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<DocId>>> {
         let mut out = [None];
         std::task::ready!(self.poll_next_n(cx, &mut out))?;
         Poll::Ready(Ok(out[0]))
     }
+
     fn poll_advance(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -179,11 +197,13 @@ impl<L: Cursor<D = DocId> + Unpin, R: Cursor<D = DocId> + Unpin> Cursor for Batc
             return Pin::new(&mut this.scalar).poll_advance(cx, target);
         }
         this.floor = this.floor.max(target);
+
         // Finish any in-flight batch before positioning. Buffered IDs let a
         // seek remain non-consuming even though children have advanced ahead.
         loop {
             std::task::ready!(this.fill(cx, 1))?;
             this.head += this.matches[this.head..].partition_point(|&id| id < target);
+
             if let Some(&id) = this.matches.get(this.head) {
                 return Poll::Ready(Ok(if id == target {
                     AdvanceDoc::Found(id)
@@ -191,6 +211,7 @@ impl<L: Cursor<D = DocId> + Unpin, R: Cursor<D = DocId> + Unpin> Cursor for Batc
                     AdvanceDoc::NotFound(id)
                 }));
             }
+
             if this.ended {
                 return Poll::Ready(Ok(AdvanceDoc::End));
             }

@@ -29,10 +29,13 @@
 
 mod batched_or;
 pub use batched_or::BatchedOr;
+
 mod batched_and;
 pub use batched_and::BatchedAnd;
+
 mod and_not;
 pub use and_not::AndNot;
+
 mod limit;
 pub use limit::Limit;
 
@@ -54,17 +57,20 @@ pub trait Union<D: DocStep>: DocStep {
     type Output: DocStep;
     fn union(self, other: D) -> Self::Output;
 }
+
 /// Combine equal-ID steps for a document intersection. Preserve the document ID.
 pub trait Intersect<D: DocStep>: DocStep {
     type Output: DocStep;
     fn intersect(self, other: D) -> Self::Output;
 }
+
 impl Union<DocId> for DocId {
     type Output = DocId;
     fn union(self, _other: DocId) -> DocId {
         self
     }
 }
+
 impl Intersect<DocId> for DocId {
     type Output = DocId;
     fn intersect(self, _other: DocId) -> DocId {
@@ -78,6 +84,7 @@ enum Operation {
     Peek,
     Advance(DocId),
 }
+
 impl Operation {
     fn target(self) -> DocId {
         match self {
@@ -95,6 +102,7 @@ struct Child<C: Cursor> {
     value: Option<C::D>,
     read: bool,
 }
+
 impl<C: Cursor + Unpin> Child<C> {
     fn new(cursor: C) -> Self {
         Self {
@@ -106,12 +114,14 @@ impl<C: Cursor + Unpin> Child<C> {
             read: false,
         }
     }
+
     // Cache only the position and any owned value supplied by advance. A
     // suspended seek keeps its original target even if alignment restarts.
     fn seek(&mut self, cx: &mut Context<'_>, target: DocId) -> Poll<io::Result<()>> {
         if self.ended || (self.seeking.is_none() && self.position.is_some_and(|id| id >= target)) {
             return Poll::Ready(Ok(()));
         }
+
         let target = *self.seeking.get_or_insert(target);
         let result = ready!(Pin::new(&mut self.cursor).poll_advance(cx, target))?;
         self.seeking = None;
@@ -130,6 +140,7 @@ impl<C: Cursor + Unpin> Child<C> {
         };
         Poll::Ready(Ok(()))
     }
+
     // Keep the first child's completed value while the second is Pending.
     fn materialize(&mut self, cx: &mut Context<'_>, consume: bool) -> Poll<io::Result<()>> {
         if consume {
@@ -150,6 +161,7 @@ impl<C: Cursor + Unpin> Child<C> {
         }
         Poll::Ready(Ok(()))
     }
+
     fn take(&mut self, consume: bool) -> C::D {
         let value = self.value.take().unwrap();
         if consume {
@@ -168,6 +180,7 @@ struct Inputs<L: Cursor, R: Cursor> {
     ended: bool,
     failure: Option<(io::ErrorKind, String)>,
 }
+
 impl<L: Cursor + Unpin, R: Cursor + Unpin> Inputs<L, R> {
     fn new(lhs: L, rhs: R) -> Self {
         Self {
@@ -179,10 +192,12 @@ impl<L: Cursor + Unpin, R: Cursor + Unpin> Inputs<L, R> {
             failure: None,
         }
     }
+
     fn begin(&mut self, operation: Operation) -> io::Result<()> {
         if let Some((kind, message)) = &self.failure {
             return Err(io::Error::new(*kind, message.clone()));
         }
+
         if let Some(pending) = self.operation {
             assert_eq!(
                 pending, operation,
@@ -192,10 +207,12 @@ impl<L: Cursor + Unpin, R: Cursor + Unpin> Inputs<L, R> {
         self.operation = Some(operation);
         Ok(())
     }
+
     fn finish<D>(&mut self, result: &Poll<io::Result<AdvanceDoc<D>>>) {
         if let Poll::Ready(result) = result {
             self.operation = None;
             self.selected = None;
+
             match result {
                 Ok(AdvanceDoc::End) => self.ended = true,
                 Err(error) => self.failure = Some((error.kind(), error.to_string())),
@@ -223,6 +240,7 @@ pub struct And<L: Cursor, R: Cursor> {
     inputs: Inputs<L, R>,
     strategy: AndStrategy,
 }
+
 // Buffered steps are not structurally pinned; only the child handles matter.
 impl<L: Cursor + Unpin, R: Cursor + Unpin> Unpin for And<L, R> {}
 impl<L: Cursor + Unpin, R: Cursor + Unpin> And<L, R> {
@@ -243,6 +261,7 @@ impl<L: Cursor + Unpin, R: Cursor + Unpin> And<L, R> {
         self.strategy
     }
 }
+
 impl<L: Cursor + Unpin, R: Cursor + Unpin> And<L, R>
 where
     L::D: Intersect<R::D>,
@@ -256,6 +275,7 @@ where
         if inputs.ended {
             return Poll::Ready(Ok(AdvanceDoc::End));
         }
+
         if inputs.selected.is_none() {
             loop {
                 match self.strategy {
@@ -264,6 +284,7 @@ where
                         let Some(left) = inputs.lhs.position else {
                             return Poll::Ready(Ok(AdvanceDoc::End));
                         };
+
                         let target = if self.strategy == AndStrategy::LeftFirst {
                             left
                         } else {
@@ -279,9 +300,11 @@ where
                         ready!(inputs.lhs.seek(cx, right))?;
                     }
                 }
+
                 let (Some(l), Some(r)) = (inputs.lhs.position, inputs.rhs.position) else {
                     return Poll::Ready(Ok(AdvanceDoc::End));
                 };
+
                 if l < r {
                     ready!(inputs.lhs.seek(cx, r))?;
                 } else if r < l {
@@ -292,12 +315,14 @@ where
                 }
             }
         }
+
         let id = inputs.selected.unwrap();
         if let Operation::Advance(target) = operation {
             if id != target {
                 return Poll::Ready(Ok(AdvanceDoc::NotFound(id)));
             }
         }
+
         let consume = operation == Operation::Next;
         ready!(inputs.lhs.materialize(cx, consume))?;
         ready!(inputs.rhs.materialize(cx, consume))?;
@@ -310,6 +335,7 @@ where
         Poll::Ready(Ok(AdvanceDoc::Found(step)))
     }
 }
+
 impl<L: Cursor + Unpin, R: Cursor + Unpin> Cursor for And<L, R>
 where
     L::D: Intersect<R::D>,
@@ -328,6 +354,7 @@ where
             })
         })
     }
+
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>> {
         let this = self.get_mut();
         this.inputs.begin(Operation::Next)?;
@@ -341,6 +368,7 @@ where
             })
         })
     }
+
     fn poll_advance(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -358,6 +386,7 @@ where
 pub struct Or<L: Cursor, R: Cursor> {
     inputs: Inputs<L, R>,
 }
+
 // Buffered steps are not structurally pinned; only the child handles matter.
 impl<L: Cursor + Unpin, R: Cursor + Unpin> Unpin for Or<L, R> {}
 impl<L: Cursor + Unpin, R: Cursor + Unpin> Or<L, R> {
@@ -367,6 +396,7 @@ impl<L: Cursor + Unpin, R: Cursor + Unpin> Or<L, R> {
         }
     }
 }
+
 impl<L: Cursor + Unpin, R: Cursor + Unpin> Or<L, R>
 where
     L::D: Union<R::D>,
@@ -381,6 +411,7 @@ where
         if inputs.ended {
             return Poll::Ready(Ok(AdvanceDoc::End));
         }
+
         if inputs.selected.is_none() {
             ready!(inputs.lhs.seek(cx, operation.target()))?;
             ready!(inputs.rhs.seek(cx, operation.target()))?;
@@ -390,21 +421,26 @@ where
                 (None, None) => return Poll::Ready(Ok(AdvanceDoc::End)),
             };
         }
+
         let id = inputs.selected.unwrap();
         if let Operation::Advance(target) = operation {
             if id != target {
                 return Poll::Ready(Ok(AdvanceDoc::NotFound(id)));
             }
         }
+
         let consume = operation == Operation::Next;
         let left = inputs.lhs.position == Some(id);
         let right = inputs.rhs.position == Some(id);
+
         if left {
             ready!(inputs.lhs.materialize(cx, consume))?;
         }
+
         if right {
             ready!(inputs.rhs.materialize(cx, consume))?;
         }
+
         let step = match (left, right) {
             (true, true) => inputs.lhs.take(consume).union(inputs.rhs.take(consume)),
             (true, false) => inputs.lhs.take(consume).into(),
@@ -419,6 +455,7 @@ where
         Poll::Ready(Ok(AdvanceDoc::Found(step)))
     }
 }
+
 impl<L: Cursor + Unpin, R: Cursor + Unpin> Cursor for Or<L, R>
 where
     L::D: Union<R::D>,
@@ -438,6 +475,7 @@ where
             })
         })
     }
+
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>> {
         let this = self.get_mut();
         this.inputs.begin(Operation::Next)?;
@@ -451,6 +489,7 @@ where
             })
         })
     }
+
     fn poll_advance(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,

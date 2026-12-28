@@ -29,6 +29,7 @@ async fn search(
     if !(1..=10).contains(&req.page) {
         return Err(api_error(StatusCode::BAD_REQUEST, "page must be 1..10"));
     }
+
     let permit = demo.slots.try_acquire_owned().map_err(|_| {
         api_error(
             StatusCode::TOO_MANY_REQUESTS,

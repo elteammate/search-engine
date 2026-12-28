@@ -50,6 +50,7 @@ pub trait PostingIter<'a> {
                 };
                 *slot = Some(block);
             }
+
             Ok(out.len())
         }
     }
@@ -70,6 +71,7 @@ pub trait PostingIter<'a> {
             for (&target, slot) in targets.iter().zip(out.iter_mut()) {
                 *slot = self.advance(target).await?;
             }
+
             Ok(targets.len().min(out.len()))
         }
     }
@@ -136,6 +138,7 @@ pub trait PostingIterSkipSpans<'a>: PostingIter<'a> {
             for (&target, slot) in targets.iter().zip(out.iter_mut()) {
                 *slot = self.advance_in_span(target).await?;
             }
+
             Ok(targets.len().min(out.len()))
         }
     }
@@ -227,6 +230,7 @@ const fn d(value: u64) -> crate::core::DocId {
     assert!(value <= u32::MAX as u64);
     crate::core::DocId::new(value as u32).unwrap()
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;

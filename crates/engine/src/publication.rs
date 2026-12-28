@@ -21,6 +21,7 @@ pub fn destination(root: &Path) -> io::Result<PathBuf> {
                 .ok_or_else(|| io::Error::other("invalid output path"))?,
         )
     };
+
     for dir in path.ancestors().skip(1) {
         if dir.join("manifest.json").try_exists()? {
             return Err(io::Error::other(format!(
@@ -29,6 +30,7 @@ pub fn destination(root: &Path) -> io::Result<PathBuf> {
             )));
         }
     }
+
     Ok(path)
 }
 

@@ -8,6 +8,7 @@ use std::{
     path::Path,
     sync::Mutex,
 };
+
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
@@ -28,6 +29,7 @@ const INDEX_MAGIC: &[u8; 8] = b"DOCIDX01";
 const BLOCK_TARGET: usize = 256 * 1024;
 const MAX_DOCUMENT: usize = 16 * 1024 * 1024;
 const ENTRY_BYTES: u64 = 28;
+
 #[derive(Clone, Copy)]
 struct Entry {
     id: u32,
@@ -37,16 +39,19 @@ struct Entry {
     start: u32,
     len: u32,
 }
+
 struct DiskDocuments {
     reader: Mutex<Reader>,
     entries: Vec<Entry>,
 }
+
 struct Reader {
     file: File,
     compressed: Vec<u8>,
     decoded: Vec<u8>,
     cached: Option<u64>,
 }
+
 /// Bounded raw-document buffer; complete original JSON records are retained.
 /// Each independent zstd frame groups documents up to 256 KiB. Oversized
 /// documents occupy a frame of their own, bounded by MAX_DOCUMENT.
@@ -57,6 +62,7 @@ pub(super) struct DocumentWriter {
     pending: usize,
     offset: u64,
 }
+
 impl DocumentWriter {
     pub fn create(directory: &Path) -> io::Result<Self> {
         use std::io::Write;
@@ -70,13 +76,16 @@ impl DocumentWriter {
             offset: 8,
         })
     }
+
     pub fn len(&self) -> usize {
         self.entries.len()
     }
+
     pub fn push(&mut self, id: u32, raw: &[u8]) -> io::Result<()> {
         if raw.len() > MAX_DOCUMENT {
             return Err(invalid("document exceeds 16 MiB"));
         }
+
         if !self.buffer.is_empty() && self.buffer.len() + raw.len() > BLOCK_TARGET {
             self.flush_block()?;
         }
@@ -89,18 +98,23 @@ impl DocumentWriter {
             len: raw.len() as u32,
         });
         self.buffer.extend_from_slice(raw);
+
         if self.buffer.len() >= BLOCK_TARGET {
             self.flush_block()?;
         }
+
         Ok(())
     }
+
     fn flush_block(&mut self) -> io::Result<()> {
         use std::io::Write;
         if self.buffer.is_empty() {
             return Ok(());
         }
+
         let compressed = zstd::bulk::compress(&self.buffer, 3)?;
         self.file.write_all(&compressed)?;
+
         for entry in &mut self.entries[self.pending..] {
             entry.compressed = compressed.len() as u32;
             entry.decoded = self.buffer.len() as u32;
@@ -110,21 +124,26 @@ impl DocumentWriter {
         self.buffer.clear();
         Ok(())
     }
+
     pub fn finish(mut self, directory: &Path) -> io::Result<()> {
         use std::io::Write;
         self.flush_block()?;
         self.file.flush()?;
         self.file.get_ref().sync_all()?;
         self.entries.sort_unstable_by_key(|e| e.id);
+
         if self.entries.windows(2).any(|w| w[0].id == w[1].id) {
             return Err(invalid("duplicate document ID"));
         }
+
         let mut index = std::io::BufWriter::new(File::create_new(directory.join("documents.idx"))?);
         index.write_all(INDEX_MAGIC)?;
         index.write_all(&(self.entries.len() as u64).to_le_bytes())?;
+
         for e in self.entries {
             index.write_all(&e.id.to_le_bytes())?;
             index.write_all(&e.block.to_le_bytes())?;
+
             for n in [e.compressed, e.decoded, e.start, e.len] {
                 index.write_all(&n.to_le_bytes())?;
             }
@@ -133,6 +152,7 @@ impl DocumentWriter {
         index.get_ref().sync_all()
     }
 }
+
 impl Documents {
     pub(super) fn memory(index: Index, positions: HashMap<DocId, usize>) -> Self {
         Self(Store::Memory { index, positions })
@@ -159,6 +179,7 @@ impl Documents {
                 if doc.id != id.get() {
                     return Err(invalid("document ID differs from directory entry"));
                 }
+
                 Ok(Cow::Owned(doc))
             }
         }
@@ -178,6 +199,7 @@ impl Documents {
             Store::Memory { positions, .. } => positions.len(),
             Store::Disk(docs) => docs.entries.len(),
         };
+
         if count
             .checked_mul(size_of::<DocId>())
             .is_none_or(|bytes| bytes > max_bytes)
@@ -186,6 +208,7 @@ impl Documents {
                 "live document universe exceeds SEARCH_AUX_MEMORY_MIB",
             ));
         }
+
         let mut ids = Vec::with_capacity(count);
         match &self.0 {
             Store::Memory { positions, .. } => {
@@ -198,6 +221,7 @@ impl Documents {
                     .map(|entry| DocId::new(entry.id).unwrap()),
             ),
         }
+
         Ok(ids)
     }
 
@@ -206,6 +230,7 @@ impl Documents {
         let Store::Disk(docs) = &self.0 else {
             return Err(invalid("article construction requires a disk store"));
         };
+
         Ok(docs.entries.iter().map(|entry| (entry.id, entry.len)))
     }
 
@@ -214,9 +239,11 @@ impl Documents {
         let length = file.metadata()?.len();
         let mut magic = [0; 8];
         file.read_exact(&mut magic)?;
+
         if &magic != DATA_MAGIC {
             return Err(invalid("unsupported document store"));
         }
+
         let mut index = BufReader::new(File::open(directory.join("documents.idx"))?);
         if count > u32::MAX as usize
             || index.get_ref().metadata()?.len() != 16 + count as u64 * ENTRY_BYTES
@@ -227,13 +254,17 @@ impl Documents {
         if &magic != INDEX_MAGIC {
             return Err(invalid("unsupported document directory"));
         }
+
         let mut n = [0; 8];
         index.read_exact(&mut n)?;
+
         if u64::from_le_bytes(n) != count as u64 {
             return Err(invalid("document count mismatch"));
         }
+
         let mut entries = Vec::with_capacity(count);
         let mut previous = 0;
+
         for _ in 0..count {
             let mut record = [0; ENTRY_BYTES as usize];
             index.read_exact(&mut record)?;
@@ -246,6 +277,7 @@ impl Documents {
                 start: u32_at(20),
                 len: u32_at(24),
             };
+
             if e.id <= previous
                 || e.block < 8
                 || e.compressed == 0
@@ -260,6 +292,7 @@ impl Documents {
             previous = e.id;
             entries.push(e);
         }
+
         Ok(Self(Store::Disk(DiskDocuments {
             reader: Mutex::new(Reader {
                 file,
@@ -271,6 +304,7 @@ impl Documents {
         })))
     }
 }
+
 impl DiskDocuments {
     fn raw(&self, id: u32) -> io::Result<Vec<u8>> {
         let i = self
@@ -296,11 +330,13 @@ impl DiskDocuments {
             *decoded = zstd::bulk::decompress(compressed, e.decoded as usize)?;
             *cached = Some(e.block);
         }
+
         // Entries are bounds-checked against the declared frame size on open.
         // Check that size against the actual frame, including on cache hits.
         if decoded.len() != e.decoded as usize {
             return Err(invalid("document frame size mismatch"));
         }
+
         Ok(decoded[e.start as usize..(e.start + e.len) as usize].to_vec())
     }
 }
@@ -314,6 +350,7 @@ mod tests {
         std::fs::create_dir(&root).unwrap();
         let mut writer = DocumentWriter::create(&root).unwrap();
         let mut expected = Vec::new();
+
         for id in [u32::MAX, 1, 300, 301] {
             let raw = serde_json::to_vec(&serde_json::json!({"id":id,"title":"Café","url":"wiki","text":"λ repeated text ".repeat(if id==1 {30000} else {10}),"metadata":{"revision_id":123}})).unwrap();
             writer.push(id, &raw).unwrap();
@@ -324,6 +361,7 @@ mod tests {
         let Store::Disk(ref disk) = docs.0 else {
             unreachable!()
         };
+
         for (id, raw) in expected.iter().rev().chain(expected.iter()) {
             assert_eq!(disk.raw(*id).unwrap(), *raw);
             let original: Document = serde_json::from_slice(raw).unwrap();
@@ -338,6 +376,7 @@ mod tests {
         drop(docs);
         assert!(Documents::open(&root, usize::MAX).is_err());
         let mut index = std::fs::read(root.join("documents.idx")).unwrap();
+
         // A sorted but incorrect directory key must not return another article.
         index[16..20].copy_from_slice(&2_u32.to_le_bytes());
         std::fs::write(root.join("documents.idx"), &index).unwrap();

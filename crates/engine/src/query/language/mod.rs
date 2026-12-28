@@ -3,6 +3,7 @@
 use super::limits::*;
 use super::{PostingProperties, Query, QueryDag, QueryDraft};
 use crate::tracing::{NoopTracer, Tracer};
+
 #[derive(Clone)]
 struct Exclusion(Query);
 
@@ -25,10 +26,12 @@ pub fn evaluate_traced<T: Tracer>(
     let trace = tracer.span("language");
     trace.record(|| serde_json::json!({"event": "script_started", "script": script, "trace_version": super::trace::TRACE_VERSION}));
     let result = evaluate_inner(script);
+
     match &result {
         Ok(query) => {
             trace.record(|| serde_json::json!({"event": "script_finished", "query": query}))
         }
+
         Err(error) => trace
             .record(|| serde_json::json!({"event": "script_failed", "message": error.to_string()})),
     }
@@ -39,6 +42,7 @@ fn evaluate_inner(script: &str) -> Result<QueryDag, Box<EvalAltResult>> {
     if script.len() > MAX_SCRIPT_BYTES {
         return Err(format!("query script exceeds {MAX_SCRIPT_BYTES} bytes").into());
     }
+
     let draft = QueryDraft::new();
     let mut engine = Engine::new();
     engine.set_max_operations(MAX_SCRIPT_OPERATIONS);
@@ -83,6 +87,7 @@ fn evaluate_inner(script: &str) -> Result<QueryDag, Box<EvalAltResult>> {
             lhs.or(&rhs).map_err(|e| e.to_string().into())
         },
     );
+
     // An exclusion is not executable on its own: no implicit all-documents scan.
     engine.register_type_with_name::<Exclusion>("Exclusion");
     engine.register_fn("!", |query: Query| Exclusion(query));

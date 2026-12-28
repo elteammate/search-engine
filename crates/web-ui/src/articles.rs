@@ -103,15 +103,18 @@ fn model_label(dir: &FilePath) -> io::Result<Option<String>> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(error) => return Err(error),
     };
+
     let mut label = String::new();
     file.take(257).read_to_string(&mut label)?;
     let trimmed = label.trim();
+
     if label.len() > 256 || trimmed.is_empty() || trimmed.chars().any(char::is_control) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "invalid model label",
         ));
     }
+
     Ok(Some(trimmed.to_owned()))
 }
 
@@ -129,6 +132,7 @@ pub fn router(dir: &str, options: &[&str]) -> io::Result<Router> {
             }
         }
     }
+
     let mut index = ArticleIndex::open(FilePath::new(dir))?;
     let label = model
         .map(|path| model_label(FilePath::new(path)))
@@ -144,6 +148,7 @@ pub fn router(dir: &str, options: &[&str]) -> io::Result<Router> {
             Err(e) => eprintln!("block directory unavailable, scanning full lists: {e}"),
         }
     }
+
     let index = Arc::new(index);
     Ok(Router::new()
         .route("/api/articles", get(Json(info)).post(search))

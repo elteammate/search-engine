@@ -45,6 +45,7 @@ impl PostingList {
         let size = word(header, 0) as usize;
         self.df = word(header, 4);
         let count = word(header, 8) as usize;
+
         if self.df == 0
             || self.df > rows
             || count > 2048
@@ -72,6 +73,7 @@ impl PostingList {
             }
             prior = *end;
         }
+
         if !self.ends.is_empty() && (prior[1] != self.df || prior[2] as usize != self.payload.len())
         {
             return Err(invalid("incomplete posting skip table"));
@@ -92,14 +94,18 @@ impl PostingList {
         // other searchers' file cursors alone.
         let mut first = [0; 4096];
         let n = part.file.read_at(&mut first, offset)?;
+
         if n < 12 {
             return Err(invalid("short posting header"));
         }
+
         let mut list = Self::default();
         let size = list.header(&first, rows)?;
+
         if offset < 8 || size as u64 + 12 > part.meta.data_bytes.saturating_sub(offset) {
             return Err(invalid("posting outside segment"));
         }
+
         if size + 12 <= n {
             list.load(&mut &first[12..12 + size], rows)?;
         } else {
@@ -108,6 +114,7 @@ impl PostingList {
             let tail = BufReader::new(At(&part.file, offset + n as u64));
             list.load(&mut first[12..n].chain(tail), rows)?;
         }
+
         Ok(list)
     }
 
@@ -149,8 +156,10 @@ impl Cursor<'_> {
             if !self.data.is_empty() {
                 return Err(invalid("trailing posting data"));
             }
+
             return Ok(false);
         }
+
         let delta = crate::varint::take(&mut self.data)?;
         if delta == 0 {
             return Err(invalid("zero row delta"));
@@ -168,19 +177,23 @@ impl Cursor<'_> {
         if self.row >= target {
             return Ok(true);
         }
+
         let ends = &self.list.ends;
         let i = ends.partition_point(|e| e[0] < target);
+
         if i > 0 && ends[i - 1][1] > self.count {
             let [row, count, end] = ends[i - 1];
             self.row = row;
             self.count = count;
             self.data = &self.list.payload[end as usize..];
         }
+
         while self.row < target {
             if !self.next()? {
                 return Ok(false);
             }
         }
+
         Ok(true)
     }
 
@@ -193,6 +206,7 @@ impl Cursor<'_> {
         {
             return Err(invalid("skip entry does not match stream"));
         }
+
         Ok(())
     }
 }
@@ -209,17 +223,21 @@ mod tests {
         const RUNS: u32 = 491;
         const DF: u32 = 20 * RUNS;
         let mut bytes = POST.to_vec();
+
         for n in [3 * DF + 12 * RUNS, DF, RUNS] {
             bytes.extend(n.to_le_bytes());
         }
+
         for r in 1..=RUNS {
             for n in [20 * r, 20 * r, 60 * r] {
                 bytes.extend(n.to_le_bytes());
             }
         }
+
         for _ in 0..DF {
             bytes.extend([1, 2, 7]); // delta 1, body tf 1, position 7
         }
+
         let path = std::env::temp_dir().join(format!("article-tail-{}", std::process::id()));
         let file = File::options()
             .read(true)
@@ -241,6 +259,7 @@ mod tests {
             file,
             lexicon: fst::Map::from_iter([("x", 8)]).unwrap(),
         };
+
         let data = PostingList::at(&part, 8, DF)?;
         let mut cur = data.cursor();
         assert!(cur.seek(DF)?);

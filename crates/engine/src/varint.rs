@@ -27,6 +27,7 @@ fn decode(input: &mut &[u8]) -> io::Result<u32> {
             return Err(io::Error::new(io::ErrorKind::InvalidData, "short varint"));
         };
         *input = rest;
+
         if shift == 28 && b >= 16 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,

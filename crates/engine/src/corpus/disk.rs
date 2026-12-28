@@ -24,6 +24,7 @@ const RUN_BUFFER_BYTES: usize = 1024 * 1024;
 fn invalid(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
+
 #[derive(Serialize, Deserialize)]
 struct Manifest {
     wiki: String,
@@ -46,9 +47,11 @@ pub(super) async fn open(directory: &Path) -> io::Result<Corpus> {
             "incompatible corpus tokenizer/version: rebuild into a NEW /hdd/search-engine/ directory with this binary; existing index is unchanged",
         ));
     }
+
     let documents = Arc::new(Documents::open(directory, manifest.documents)?);
     let mut title = Vec::new();
     let mut content = Vec::new();
+
     for (field, count, index) in [
         ("title", manifest.title_files, &mut title),
         ("content", manifest.content_files, &mut content),
@@ -56,6 +59,7 @@ pub(super) async fn open(directory: &Path) -> io::Result<Corpus> {
         if count == 0 {
             return Err(invalid("missing posting files"));
         }
+
         for shard in 0..count {
             index.push(
                 loader::open_shared(directory.join(format!("{field}-{shard}.bin")))
@@ -64,6 +68,7 @@ pub(super) async fn open(directory: &Path) -> io::Result<Corpus> {
             );
         }
     }
+
     Ok(Corpus {
         snapshot: Default::default(),
         auxiliary: None,
@@ -85,10 +90,12 @@ struct Run {
     path: PathBuf,
     temporary: bool,
 }
+
 fn discard_temporary(runs: &[Run]) -> io::Result<()> {
     for run in runs.iter().filter(|r| r.temporary) {
         fs::remove_file(&run.path)?;
     }
+
     Ok(())
 }
 
@@ -101,10 +108,12 @@ fn spill(
     if map.is_empty() {
         return Ok(());
     }
+
     let path = directory.join(format!("{field}-{}.run", paths.len()));
     let mut output = BufWriter::with_capacity(RUN_BUFFER_BYTES, File::create_new(&path)?);
     let mut terms: Vec<_> = map.drain().collect();
     terms.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+
     for (term, mut ids) in terms {
         ids.sort_unstable();
         for id in ids {
@@ -136,6 +145,7 @@ impl Merge {
             ));
             merged.read(i)?;
         }
+
         Ok(merged)
     }
 
@@ -152,6 +162,7 @@ impl Merge {
             let id = id.parse::<DocId>().map_err(|_| invalid("bad posting ID"))?;
             self.heap.push(Reverse((Term::new(term), id, i)));
         }
+
         Ok(())
     }
 
@@ -167,8 +178,10 @@ impl Merge {
                     std::cmp::Ordering::Greater => {}
                 }
             }
+
             return Ok(Some((term, id)));
         }
+
         Ok(None)
     }
 }
@@ -182,6 +195,7 @@ fn compact(mut runs: Vec<Run>, directory: &Path, field: &str) -> io::Result<Vec<
             let path = directory.join(format!("{field}-merge-{pass}-{group}.run"));
             let mut output = BufWriter::with_capacity(RUN_BUFFER_BYTES, File::create_new(&path)?);
             let mut merged = Merge::open(chunk)?;
+
             while let Some((term, id)) = merged.pop()? {
                 writeln!(output, "{term}\t{id}")?;
             }
@@ -200,6 +214,7 @@ fn compact(mut runs: Vec<Run>, directory: &Path, field: &str) -> io::Result<Vec<
         runs = next;
         pass += 1;
     }
+
     Ok(runs)
 }
 
@@ -217,14 +232,17 @@ async fn merge(
             Codec::Learned,
         )
     };
+
     let mut shard = 0;
     let mut directory_bytes = 0;
     let mut writer = create(shard).await?;
     let mut ids = Vec::new();
     let mut count = 0;
+
     while let Some((term, first)) = merged.pop()? {
         ids.clear();
         ids.push(first);
+
         while merged
             .heap
             .peek()
@@ -232,11 +250,13 @@ async fn merge(
         {
             ids.push(merged.pop()?.unwrap().1);
         }
+
         if let Some(live) = live
             && ids.iter().any(|id| live.binary_search(id).is_err())
         {
             return Err(invalid("saved posting refers to an unknown document"));
         }
+
         let entry = ENTRY_SIZE + term.len();
         if directory_bytes != 0 && directory_bytes + entry > directory_budget {
             writer.finish().await?;
@@ -247,6 +267,7 @@ async fn merge(
         directory_bytes += entry;
         writer.append(term, &ids).await?;
         count += 1;
+
         if count % 100_000 == 0 {
             eprintln!("  {field}: {count} lists across {} files", shard + 1);
         }
@@ -274,17 +295,20 @@ pub async fn build(source: &Path, directory: &Path) -> io::Result<()> {
     } else {
         Box::new(BufReader::new(File::open(source)?))
     };
+
     for line in input.lines() {
         let line = line?;
         if line.trim().is_empty() {
             continue;
         }
+
         let doc: Document = serde_json::from_str(&line).map_err(io::Error::other)?;
         if doc.id == 0 {
             return Err(invalid(
                 "compressed document IDs must be nonzero and fit 32 bits",
             ));
         }
+
         let en = doc.url.starts_with("https://en.wikipedia.org/");
         let fr = doc.url.starts_with("https://fr.wikipedia.org/");
         wiki = match wiki {
@@ -298,6 +322,7 @@ pub async fn build(source: &Path, directory: &Path) -> io::Result<()> {
             _ => wiki,
         };
         docs.push(doc.id, line.as_bytes())?;
+
         // A spill never splits a document. Repeated tokens therefore see
         // this ID at the tail without a second per-document term set.
         for (map, text) in maps.iter_mut().zip([&doc.title, &doc.text]) {
@@ -309,6 +334,7 @@ pub async fn build(source: &Path, directory: &Path) -> io::Result<()> {
                 }
             }
         }
+
         // Bound temporary posting memory independently of corpus size.
         if pairs >= 250_000 {
             for i in 0..2 {
@@ -316,13 +342,16 @@ pub async fn build(source: &Path, directory: &Path) -> io::Result<()> {
             }
             pairs = 0;
         }
+
         if docs.len() % 10_000 == 0 {
             eprintln!("Tokenized {} documents", docs.len());
         }
     }
+
     for i in 0..2 {
         spill(&mut maps[i], directory, fields[i], &mut paths[i])?;
     }
+
     let documents = docs.len();
     docs.finish(directory)?;
     finish_index(source, directory, wiki, documents, paths, None).await
@@ -344,14 +373,17 @@ struct MergePlan {
 pub async fn resume(directory: &Path, plan: &Path) -> io::Result<()> {
     let directory = &crate::publication::destination(directory)?;
     let plan: MergePlan = serde_json::from_reader(File::open(plan)?).map_err(io::Error::other)?;
+
     if plan.analyzer != crate::tokenizer::ANALYZER_ID
         || plan.documents == 0
         || directory.join("manifest.json").try_exists()?
     {
         return Err(invalid("invalid or already completed merge recovery"));
     }
+
     let live = Documents::open(directory, plan.documents)?.live_ids(usize::MAX)?;
     let mut paths = [Vec::new(), Vec::new()];
+
     for ((field, names), runs) in [("title", plan.title), ("content", plan.content)]
         .into_iter()
         .zip(&mut paths)
@@ -359,8 +391,10 @@ pub async fn resume(directory: &Path, plan: &Path) -> io::Result<()> {
         if names.is_empty() {
             return Err(invalid("empty merge recovery field"));
         }
+
         let prefix = format!("{field}-source-");
         let mut seen = HashSet::new();
+
         for name in &names {
             if Path::new(name).file_name().and_then(|n| n.to_str()) != Some(name)
                 || !name.starts_with(&prefix)
@@ -369,8 +403,10 @@ pub async fn resume(directory: &Path, plan: &Path) -> io::Result<()> {
             {
                 return Err(invalid("unsafe merge recovery run name"));
             }
+
             let path = directory.join(name);
             let metadata = path.symlink_metadata()?;
+
             if !metadata.is_file() || metadata.len() == 0 {
                 return Err(invalid("missing or empty merge recovery input"));
             }
@@ -405,6 +441,7 @@ async fn finish_index(
         let runs = compact(runs, directory, field)?;
         merge(&runs, directory, field, 64 * 1024 * 1024, live).await
     };
+
     let (title_terms, title_files) = finish(titles, "title").await?;
     let (content_terms, content_files) = finish(contents, "content").await?;
     let manifest = Manifest {
@@ -442,6 +479,7 @@ mod tests {
             path: path.clone(),
             temporary: false,
         };
+
         let mut merged = Merge::open(&[run]).unwrap();
         assert_eq!(
             merged.pop().unwrap(),
@@ -460,6 +498,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("posting-merge-{}", std::process::id()));
         fs::create_dir(&root).unwrap();
         let mut paths = vec![];
+
         for n in 1..=65 {
             let path = root.join(format!("{n}.run"));
             fs::write(&path, format!("a\t1\nb\t{n}\n")).unwrap();
@@ -468,6 +507,7 @@ mod tests {
                 temporary: true,
             });
         }
+
         let paths = compact(paths, &root, "test").unwrap();
         assert_eq!(paths.len(), 2);
         monoio::RuntimeBuilder::<monoio::FusionDriver>::new()

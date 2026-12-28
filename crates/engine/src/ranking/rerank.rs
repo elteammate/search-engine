@@ -3,38 +3,44 @@ use super::{Config, Match, Order, Query, trees::Ensemble};
 use serde::Serialize;
 use std::{collections::HashSet, io, path::Path};
 
+// Ordered model schema: keep this in sync with the numeric input vector.
 pub const RERANK_FEATURES: [&str; 31] = [
-    "l1_score",
-    "l1_reciprocal_rank",
-    "l1_relative",
-    "coverage_words",
-    "coverage_hits",
-    "coverage_word_fraction",
-    "coverage_total_idf",
-    "coverage_idf",
-    "coverage_idf_fraction",
-    "coverage_max_idf",
-    "coverage_rarest",
-    "title_bm25",
-    "title_length",
-    "title_hits",
-    "title_tf",
-    "title_idf",
-    "title_density",
-    "body_bm25",
-    "body_length",
-    "body_hits",
-    "body_tf",
-    "body_density",
-    "position_title_phrase",
-    "position_body_phrase",
-    "position_title_window",
-    "position_body_window",
-    "position_title_pairs",
-    "position_body_pairs",
-    "position_title_near",
-    "position_body_near",
-    "position_first_body",
+    // L1 fixed-pool scores.
+    "l1_score",           // Raw BM25-based L1 score.
+    "l1_reciprocal_rank", // 1 / (1-based L1 rank).
+    "l1_relative",        // L1 score divided by the best pool score.
+    // Document-level coverage.
+    "coverage_words",         // Distinct query words.
+    "coverage_hits",          // Distinct matched query words.
+    "coverage_word_fraction", // Matched words / distinct query words.
+    "coverage_total_idf",     // Sum of query-word importance.
+    "coverage_idf",           // Sum of importance over matched words.
+    "coverage_idf_fraction",  // Matched importance / total importance.
+    "coverage_max_idf",       // Maximum matched importance.
+    "coverage_rarest",        // 1 if a highest-importance word matches.
+    // Title evidence.
+    "title_bm25",    // BM25 score in title field.
+    "title_length",  // Title token count.
+    "title_hits",    // Distinct matched query words in title.
+    "title_tf",      // Sum of query-term frequencies in title.
+    "title_idf",     // Sum of importance over title matches.
+    "title_density", // Title TF / title length (denominator at least 1).
+    // Body evidence.
+    "body_bm25",    // BM25 score in body field.
+    "body_length",  // Body token count.
+    "body_hits",    // Distinct matched query words in body.
+    "body_tf",      // Sum of query-term frequencies in body.
+    "body_density", // Body TF / body length (denominator at least 1).
+    // Positions: phrase, window, adjacent/near pairs and first body match.
+    "position_title_phrase", // 1 if exact query phrase occurs in title.
+    "position_body_phrase",  // 1 if exact query phrase occurs in body.
+    "position_title_window", // Query length / smallest complete-query title span.
+    "position_body_window",  // Query length / smallest complete-query body span.
+    "position_title_pairs",  // Fraction of ordered adjacent query pairs in title.
+    "position_body_pairs",   // Fraction of ordered adjacent query pairs in body.
+    "position_title_near",   // Fraction of query pairs within eight positions in title.
+    "position_body_near",    // Fraction of query pairs within eight positions in body.
+    "position_first_body",   // Reciprocal position of earliest body match.
 ];
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -78,6 +84,7 @@ impl Reranker {
         if !(0.0..=100.0).contains(&weight) {
             return Err("invalid L2 weight");
         }
+
         Ok(self.order(rows, Some(weight)))
     }
 
@@ -113,21 +120,26 @@ impl Query<'_> {
         for m in matches {
             positions[m.word] = self.words[m.word].list.unwrap().positions(m.posting);
         }
+
         let mut adjacent = [0.; 2];
         let mut nearby = [0.; 2];
+
         for pair in self.sequence.windows(2) {
             for field in 0..2 {
                 let a = &positions[pair[0]][field];
                 let b = &positions[pair[1]][field];
                 let gap = forward_gap(a, b);
+
                 if gap == 1 {
                     adjacent[field] += 1.;
                 }
+
                 if gap.min(forward_gap(b, a)) <= 8 {
                     nearby[field] += 1.;
                 }
             }
         }
+
         let denom = self.sequence.len().saturating_sub(1).max(1) as f32;
         let first = positions.iter().filter_map(|p| p[1].first()).min();
         (
@@ -148,12 +160,15 @@ impl Query<'_> {
         if config.order != Order::Bm25 || ids.len() > 1000 {
             return Err("L2 expects BM25 features and up to 1000 candidates");
         }
+
         let mut seen = HashSet::new();
         let mut pool = Vec::with_capacity(ids.len());
+
         for &id in ids {
             if !seen.insert(id) {
                 return Err("duplicate L2 candidate");
             }
+
             let row = self
                 .index
                 .docs

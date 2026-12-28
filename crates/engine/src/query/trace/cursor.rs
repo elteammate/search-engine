@@ -21,6 +21,7 @@ pub(crate) struct TracedCursor<'a, T: Tracer> {
     poll: u64,
     pending: bool,
 }
+
 // Neither the context nor bookkeeping is structurally pinned. The child stays
 // pinned behind its owned handle.
 impl<T: Tracer> Unpin for TracedCursor<'_, T> {}
@@ -34,6 +35,7 @@ impl<'a, T: Tracer + 'static> TracedCursor<'a, T> {
             pending: false,
         }
     }
+
     fn begin<R: std::fmt::Debug + serde::Serialize>(
         &mut self,
         cx: &Context<'_>,
@@ -53,6 +55,7 @@ impl<'a, T: Tracer + 'static> TracedCursor<'a, T> {
             poll: self.poll,
         }))
     }
+
     fn returned<O: std::fmt::Debug + serde::Serialize>(
         &mut self,
         pending: bool,
@@ -67,12 +70,14 @@ impl<'a, T: Tracer + 'static> TracedCursor<'a, T> {
         });
     }
 }
+
 struct ObservedWake<T: Tracer> {
     inner: Waker,
     trace: T,
     cursor: u64,
     poll: u64,
 }
+
 impl<T: Tracer> Wake for ObservedWake<T> {
     fn wake(self: Arc<Self>) {
         self.trace.record(|| ExecutionEvent::Wake {
@@ -82,6 +87,7 @@ impl<T: Tracer> Wake for ObservedWake<T> {
         });
         self.inner.wake_by_ref();
     }
+
     fn wake_by_ref(self: &Arc<Self>) {
         self.trace.record(|| ExecutionEvent::Wake {
             cursor: self.cursor,
@@ -91,6 +97,7 @@ impl<T: Tracer> Wake for ObservedWake<T> {
         self.inner.wake_by_ref();
     }
 }
+
 impl<T: Tracer> Drop for TracedCursor<'_, T> {
     fn drop(&mut self) {
         self.trace.record(|| ExecutionEvent::CursorDropped {
@@ -100,6 +107,7 @@ impl<T: Tracer> Drop for TracedCursor<'_, T> {
         });
     }
 }
+
 impl<T: Tracer + 'static> Cursor for TracedCursor<'_, T> {
     type D = DocId;
     fn poll_peek(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<DocId>>> {
@@ -114,6 +122,7 @@ impl<T: Tracer + 'static> Cursor for TracedCursor<'_, T> {
         });
         result
     }
+
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<DocId>>> {
         let this = self.get_mut();
         let wake = this.begin(cx, || Request::Next);
@@ -126,6 +135,7 @@ impl<T: Tracer + 'static> Cursor for TracedCursor<'_, T> {
         });
         result
     }
+
     fn poll_advance(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -142,6 +152,7 @@ impl<T: Tracer + 'static> Cursor for TracedCursor<'_, T> {
         });
         result
     }
+
     fn poll_next_n(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -159,6 +170,7 @@ impl<T: Tracer + 'static> Cursor for TracedCursor<'_, T> {
         this.returned(result.is_pending(), || BatchOutput::new(&result, out, full));
         result
     }
+
     fn poll_advance_batch(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -194,6 +206,7 @@ mod tests {
         let child = BlockCursor::new(PostingBlockHandle::into_iter(vec![id]));
         let mut cursor = TracedCursor::new(Box::pin(child), trace.fork(), 0);
         let cx = &mut Context::from_waker(Waker::noop());
+
         for _ in 0..2 {
             assert!(matches!(Pin::new(&mut cursor).poll_peek(cx),
                 Poll::Ready(Ok(Some(value))) if value == id));

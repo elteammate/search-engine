@@ -38,6 +38,7 @@ impl Source {
             let m = part.file.metadata()?;
             segments.push((m.dev(), m.ino(), m.len(), m.ctime(), m.ctime_nsec()));
         }
+
         Ok(Self {
             version: index.info.version,
             documents: index.info.documents,
@@ -75,6 +76,7 @@ impl Entry {
         let size = u32_in(&mut bytes)?;
         let df = u32_in(&mut bytes)?;
         let runs = u32_in(&mut bytes)?;
+
         if df == 0
             || df > index.info.documents
             || runs > df.min(2048)
@@ -84,6 +86,7 @@ impl Entry {
         {
             return Err(invalid("bad directory source header"));
         }
+
         Ok(Self {
             word: std::str::from_utf8(word)
                 .map_err(io::Error::other)?
@@ -102,9 +105,11 @@ impl Header {
         let lanes = u64::from(self.source.documents).div_ceil(WIDTH as u64);
         let table_bytes = self.entries.len() as u64 * lanes * BYTES as u64;
         let filter_memory_bytes = lanes * size_of::<MetaBlock>() as u64;
+
         if self.entries.len() > MAX_TERMS || table_bytes + filter_memory_bytes > 1024 * MIB {
             return Err(invalid("block metadata exceeds budget"));
         }
+
         Ok(BlockInfo {
             terms: self.entries.len(),
             smallest_df: self.entries.iter().map(|e| e.df).min().unwrap_or(0),
@@ -124,6 +129,7 @@ impl Header {
         let source = Source::inspect(index)?;
         let cutoff = (3 * u64::from(source.documents)).div_ceil(100);
         let mut entries = Vec::new();
+
         for (part, p) in index.parts.iter().enumerate() {
             let mut stream = p.lexicon.stream();
             let mut last = Vec::new();
@@ -132,17 +138,21 @@ impl Header {
                 if end <= prior {
                     return Err(invalid("non-increasing dictionary offsets"));
                 }
+
                 if prior != 0 && end - prior >= 12 + 2 * cutoff {
                     let e = Entry::inspect(index, part, word, prior)?;
                     if e.start + u64::from(e.length) != end {
                         return Err(invalid("posting size differs from dictionary span"));
                     }
+
                     if u64::from(e.df) >= cutoff {
                         entries.push(e);
                     }
                 }
+
                 Ok(())
             };
+
             while let Some((word, next)) = stream.next() {
                 visit(next, offset, &last)?;
                 last.clear();
@@ -163,9 +173,11 @@ impl Block {
         dest.write_all(&self.present.to_le_bytes())?;
         dest.write_all(&self.titles.to_le_bytes())?;
         dest.write_all(&self.end.to_le_bytes())?;
+
         for n in self.max_tf {
             dest.write_all(&n.to_le_bytes())?;
         }
+
         Ok(())
     }
 
@@ -189,13 +201,16 @@ fn write_list(out: &mut impl Write, e: &Entry, p: &Part, rows: u32) -> io::Resul
     if list.df != e.df || list.payload_bytes() != e.length as usize {
         return Err(invalid("source changed during block build"));
     }
+
     let mut cursor = list.cursor();
     let mut block = Block::default();
     let mut lane = 0;
+
     while cursor.next()? {
         if cursor.row > rows {
             return Err(invalid("bad row in block source"));
         }
+
         let pos = cursor.row as usize - 1;
         while lane < pos / WIDTH {
             block.write(out)?;
@@ -207,14 +222,17 @@ fn write_list(out: &mut impl Write, e: &Entry, p: &Part, rows: u32) -> io::Resul
         }
         block.present |= 1 << (pos % WIDTH);
         let tf = [cursor.hit.title.tf, cursor.hit.body.tf];
+
         if tf[0] != 0 {
             block.titles |= 1 << (pos % WIDTH);
         }
+
         for (m, n) in block.max_tf.iter_mut().zip(tf) {
             *m = (*m).max(n.try_into().unwrap_or(u16::MAX));
         }
         block.end = cursor.byte_offset() as u32;
     }
+
     while lane < (rows as usize).div_ceil(WIDTH) {
         block.write(out)?;
         block = Block {
@@ -223,6 +241,7 @@ fn write_list(out: &mut impl Write, e: &Entry, p: &Part, rows: u32) -> io::Resul
         };
         lane += 1;
     }
+
     Ok(())
 }
 
@@ -232,9 +251,11 @@ fn read_list(index: &ArticleIndex, input: &mut impl Read, e: &Entry) -> io::Resu
     {
         return Err(invalid("block directory entry differs from snapshot"));
     }
+
     let rows = index.pages.len();
     let mut blocks = Vec::with_capacity(rows.div_ceil(WIDTH));
     let (mut df, mut english, mut end) = (0, 0, 0);
+
     for base in (0..rows).step_by(WIDTH) {
         let block = Block::read(input)?;
         let hits = block.present.count_ones();
@@ -255,6 +276,7 @@ fn read_list(index: &ArticleIndex, input: &mut impl Read, e: &Entry) -> io::Resu
             return Err(invalid("invalid block mask or span"));
         }
         df += hits;
+
         // Compute against the live page directory. Do not trust a saved
         // language split or assume both editions are contiguous.
         if index.english_first {
@@ -272,9 +294,11 @@ fn read_list(index: &ArticleIndex, input: &mut impl Read, e: &Entry) -> io::Resu
         end = block.end;
         blocks.push(block);
     }
+
     if df != e.df || end != e.length {
         return Err(invalid("incomplete block directory"));
     }
+
     Ok(List {
         df,
         english,
@@ -293,9 +317,11 @@ impl ArticleIndex {
         let h = Header::frequent(self)?;
         h.info(0)?;
         let json = serde_json::to_vec(&h)?;
+
         if json.len() > MAX_HEADER {
             return Err(invalid("too many block entries"));
         }
+
         let f = File::create_new(path)?;
         let mut encoder = zstd::Encoder::new(f, 1)?;
         encoder.include_checksum(true)?;
@@ -303,12 +329,15 @@ impl ArticleIndex {
         out.write_all(MAGIC)?;
         out.write_all(&(json.len() as u32).to_le_bytes())?;
         out.write_all(&json)?;
+
         for e in &h.entries {
             write_list(&mut out, e, &self.parts[e.part], self.info.documents)?;
         }
+
         if Source::inspect(self)? != h.source {
             return Err(invalid("source changed during block build"));
         }
+
         let f = out.into_inner().map_err(|e| e.into_error())?.finish()?;
         f.sync_all()?;
         h.info(f.metadata()?.len())
@@ -326,17 +355,22 @@ impl ArticleIndex {
         let mut magic = [0; 8];
         input.read_exact(&mut magic)?;
         let size_header = u32_in(&mut input)? as usize;
+
         if &magic != MAGIC || size_header > MAX_HEADER {
             return Err(invalid("unsupported block directory"));
         }
+
         let mut data = vec![0; size_header];
         input.read_exact(&mut data)?;
         let h: Header = serde_json::from_slice(&data)?;
+
         if h.source != Source::inspect(self)? {
             return Err(invalid("block source differs from open snapshot"));
         }
+
         let info = h.info(size)?;
         let mut terms = std::collections::HashMap::new();
+
         for e in &h.entries {
             let list = read_list(self, &mut input, e)?;
             if terms
@@ -346,9 +380,11 @@ impl ArticleIndex {
                 return Err(invalid("duplicate block term"));
             }
         }
+
         if input.read(&mut [0])? != 0 {
             return Err(invalid("trailing block data"));
         }
+
         let filters = self.pages.chunks(WIDTH).map(MetaBlock::new).collect();
         self.blocks = Some(Directory { terms, filters });
         Ok(info)

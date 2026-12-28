@@ -9,6 +9,7 @@ use std::{
     task::{Context, Poll},
 };
 const CAPACITY: usize = 256;
+
 struct Input<C> {
     cursor: C,
     buffer: Box<[Option<DocId>; CAPACITY]>,
@@ -18,6 +19,7 @@ struct Input<C> {
     reading: bool,
     seeking: Option<DocId>,
 }
+
 impl<C: Cursor<D = DocId> + Unpin> Input<C> {
     fn new(cursor: C) -> Self {
         Self {
@@ -30,19 +32,23 @@ impl<C: Cursor<D = DocId> + Unpin> Input<C> {
             seeking: None,
         }
     }
+
     fn peek(&self) -> Option<DocId> {
         self.buffer[..self.len].get(self.head).copied().flatten()
     }
+
     fn copy_to(&mut self, out: &mut [Option<DocId>]) -> usize {
         let n = out.len().min(self.len - self.head);
         out[..n].copy_from_slice(&self.buffer[self.head..self.head + n]);
         self.head += n;
         n
     }
+
     fn fill(&mut self, cx: &mut Context<'_>, demand: usize) -> Poll<io::Result<()>> {
         if self.head < self.len || self.ended {
             return Poll::Ready(Ok(()));
         }
+
         let size = demand.clamp(1, CAPACITY);
         self.reading = true;
         let n = std::task::ready!(
@@ -54,6 +60,7 @@ impl<C: Cursor<D = DocId> + Unpin> Input<C> {
         self.reading = n > 0 && n < size;
         Poll::Ready(Ok(()))
     }
+
     fn seek(&mut self, cx: &mut Context<'_>, target: DocId) -> Poll<io::Result<()>> {
         loop {
             self.head += self.buffer[self.head..self.len].partition_point(|v| v.unwrap() < target);
@@ -76,12 +83,14 @@ impl<C: Cursor<D = DocId> + Unpin> Input<C> {
         }
     }
 }
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Operation {
     Next,
     Peek,
     Advance(DocId),
 }
+
 /// Bounded, reusable input buffers; seeking leaves the selected DocId unread.
 /// Children may be dynamic or suspend midway through a batch.
 pub struct BatchedOr<L, R> {
@@ -90,6 +99,7 @@ pub struct BatchedOr<L, R> {
     operation: Option<Operation>,
     failure: Option<(io::ErrorKind, String)>,
 }
+
 impl<L: Cursor<D = DocId> + Unpin, R: Cursor<D = DocId> + Unpin> BatchedOr<L, R> {
     pub fn new(lhs: L, rhs: R) -> Self {
         Self {
@@ -99,16 +109,19 @@ impl<L: Cursor<D = DocId> + Unpin, R: Cursor<D = DocId> + Unpin> BatchedOr<L, R>
             failure: None,
         }
     }
+
     fn begin(&mut self, op: Operation) -> io::Result<()> {
         if let Some((kind, message)) = &self.failure {
             return Err(io::Error::new(*kind, message.clone()));
         }
+
         if let Some(pending) = self.operation {
             assert_eq!(pending, op, "resume the pending union operation");
         }
         self.operation = Some(op);
         Ok(())
     }
+
     fn finish<T>(&mut self, result: &Poll<io::Result<T>>) {
         if let Poll::Ready(value) = result {
             self.operation = None;
@@ -117,16 +130,19 @@ impl<L: Cursor<D = DocId> + Unpin, R: Cursor<D = DocId> + Unpin> BatchedOr<L, R>
             }
         }
     }
+
     fn fill(&mut self, cx: &mut Context<'_>, demand: usize) -> Poll<io::Result<()>> {
         std::task::ready!(self.lhs.fill(cx, demand))?;
         self.rhs.fill(cx, demand)
     }
+
     fn first(&self) -> Option<DocId> {
         match (self.lhs.peek(), self.rhs.peek()) {
             (Some(l), Some(r)) => Some(l.min(r)),
             (l, r) => l.or(r),
         }
     }
+
     fn read(&mut self, cx: &mut Context<'_>, out: &mut [Option<DocId>]) -> Poll<io::Result<usize>> {
         let mut written = 0;
         while written < out.len() {
@@ -149,9 +165,11 @@ impl<L: Cursor<D = DocId> + Unpin, R: Cursor<D = DocId> + Unpin> BatchedOr<L, R>
                             break;
                         };
                         *slot = Some(l.min(r));
+
                         if l <= r {
                             self.lhs.head += 1;
                         }
+
                         if r <= l {
                             self.rhs.head += 1;
                         }
@@ -163,6 +181,7 @@ impl<L: Cursor<D = DocId> + Unpin, R: Cursor<D = DocId> + Unpin> BatchedOr<L, R>
         Poll::Ready(Ok(written))
     }
 }
+
 impl<L: Cursor<D = DocId> + Unpin, R: Cursor<D = DocId> + Unpin> Cursor for BatchedOr<L, R> {
     type D = DocId;
     fn poll_peek(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>> {
@@ -172,6 +191,7 @@ impl<L: Cursor<D = DocId> + Unpin, R: Cursor<D = DocId> + Unpin> Cursor for Batc
         this.finish(&result);
         result
     }
+
     fn poll_next_n(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -180,17 +200,20 @@ impl<L: Cursor<D = DocId> + Unpin, R: Cursor<D = DocId> + Unpin> Cursor for Batc
         if out.is_empty() {
             return Poll::Ready(Ok(0));
         }
+
         let this = self.get_mut();
         this.begin(Operation::Next)?;
         let result = this.read(cx, out);
         this.finish(&result);
         result
     }
+
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<DocId>>> {
         let mut out = [None];
         std::task::ready!(self.poll_next_n(cx, &mut out))?;
         Poll::Ready(Ok(out[0]))
     }
+
     fn poll_advance(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,

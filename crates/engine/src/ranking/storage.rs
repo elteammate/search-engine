@@ -63,6 +63,7 @@ impl List {
             row + 1 - self.rows.last().map_or(0, |p| p.row + 1),
         );
         let tf = positions.each_ref().map(|v| v.len() as u32);
+
         for count in tf {
             put(&mut self.bytes, count);
         }
@@ -81,10 +82,12 @@ impl List {
         let mut list = Self::default();
         let mut input = bytes.as_slice();
         let mut id = 0;
+
         while !input.is_empty() {
             id = next(&mut input, id, docs.len() as u32)?;
             let row = (id - 1) as usize;
             let counts = [take(&mut input)?, take(&mut input)?];
+
             if counts == [0, 0] {
                 return Err(invalid("empty posting"));
             }
@@ -159,11 +162,14 @@ fn read_block(reader: &mut impl Read, max: usize) -> io::Result<Vec<u8>> {
     if n > max {
         return Err(invalid("oversized rank block"));
     }
+
     let mut bytes = Vec::new();
     reader.take(n as u64).read_to_end(&mut bytes)?;
+
     if bytes.len() != n {
         return Err(invalid("truncated rank block"));
     }
+
     Ok(bytes)
 }
 
@@ -174,12 +180,14 @@ impl RankIndex {
         if !file.metadata()?.is_file() || file.metadata()?.len() > MAX_INPUT as u64 {
             return Err(invalid("expected a JSONL file up to 128 MiB"));
         }
+
         let mut docs = Vec::new();
         for (i, line) in BufReader::new(file).lines().enumerate() {
             let line = line?;
             if line.trim().is_empty() {
                 continue;
             }
+
             if line.len() > MAX_RECORD || docs.len() >= MAX_DOCS {
                 return Err(invalid("rank fixture exceeds document limits"));
             }
@@ -199,23 +207,29 @@ impl RankIndex {
         if input[0].id == 0 || input.windows(2).any(|w| w[0].id == w[1].id) {
             return Err(invalid("rank document IDs must be nonzero and unique"));
         }
+
         let mut docs = Vec::with_capacity(input.len());
         let mut terms = BTreeMap::<Term, List>::new();
         let mut size = 0;
+
         for doc in input {
             let len = serde_json::to_vec(&doc)?.len();
             size += len;
+
             if len > MAX_RECORD || size > MAX_INPUT {
                 return Err(invalid("rank input exceeds scratch limits"));
             }
+
             let mut seen = HashMap::<Term, [Vec<u32>; 2]>::new();
             let mut lengths = [0u32; 2];
+
             for (field, text) in [&doc.title, &doc.text].into_iter().enumerate() {
                 for word in tokenizer::tokenize(text) {
                     lengths[field] += 1;
                     seen.entry(word).or_default()[field].push(lengths[field]);
                 }
             }
+
             for (term, positions) in seen {
                 terms
                     .entry(term)
@@ -241,6 +255,7 @@ impl RankIndex {
         if size > MAX_PAYLOAD - MAX_INPUT - 16 * MAX_DOCS - 1024 {
             return Err(invalid("rank snapshot exceeds payload budget"));
         }
+
         Ok(Self {
             docs,
             terms,
@@ -286,6 +301,7 @@ impl RankIndex {
         out.include_checksum(true)?;
         block(&mut out, tokenizer::ANALYZER_ID.as_bytes())?;
         out.write_all(&(self.docs.len() as u32).to_le_bytes())?;
+
         for row in &self.docs {
             block(&mut out, &serde_json::to_vec(&row.doc)?)?;
             for len in row.lengths {
@@ -304,26 +320,33 @@ impl RankIndex {
         let mut file = File::open(path)?;
         let mut magic = [0; 8];
         file.read_exact(&mut magic)?;
+
         if &magic != MAGIC {
             return Err(invalid("expected SERANK01 snapshot"));
         }
+
         let mut decoder = zstd::stream::Decoder::new(file)?;
         decoder.window_log_max(27)?;
         let mut r = decoder.take(MAX_PAYLOAD as u64 + 1);
+
         if read_block(&mut r, 128)? != tokenizer::ANALYZER_ID.as_bytes() {
             return Err(invalid("incompatible rank analyzer"));
         }
+
         let n = number(&mut r)? as usize;
         if !(1..=MAX_DOCS).contains(&n) {
             return Err(invalid("invalid document count"));
         }
+
         let mut docs = Vec::with_capacity(n);
         let mut last = 0;
         let mut total = 0;
+
         for _ in 0..n {
             let raw = read_block(&mut r, MAX_RECORD)?;
             total += raw.len();
             let doc: Document = serde_json::from_slice(&raw)?;
+
             if doc.id <= last || total > MAX_INPUT {
                 return Err(invalid("invalid rank document directory"));
             }
@@ -331,8 +354,10 @@ impl RankIndex {
             let lengths = [number(&mut r)?, number(&mut r)?];
             docs.push(Row { doc, lengths });
         }
+
         let mut totals = vec![[0; 2]; n];
         let mut terms = BTreeMap::new();
+
         for _ in 0..number(&mut r)? {
             let term = String::from_utf8(read_block(&mut r, MAX_INPUT)?)
                 .map_err(|_| invalid("invalid rank term"))?;
@@ -342,6 +367,7 @@ impl RankIndex {
             }
             terms.insert(Term::new(term), List::decode(bytes, &docs, &mut totals)?);
         }
+
         if r.read(&mut [0])? != 0
             || r.limit() == 0
             || totals.iter().zip(&docs).any(|(t, d)| *t != d.lengths)
@@ -362,6 +388,7 @@ mod tests {
         for n in [0, 1, 127, 128, 16383, 16384, u32::MAX] {
             put(&mut data, n);
         }
+
         let mut bytes = &data[..];
         for n in [0, 1, 127, 128, 16383, 16384, u32::MAX] {
             assert_eq!(take(&mut bytes).unwrap(), n);
@@ -393,15 +420,19 @@ mod tests {
             (299, [vec![5], vec![3, 1024, 198000]]),
         ];
         let mut list = List::default();
+
         for (row, positions) in reference.clone() {
             list.push(row, positions);
         }
+
         let opened = List::decode(list.bytes, &docs, &mut vec![[0; 2]; docs.len()]).unwrap();
         assert_eq!(opened.df, [2, 2]);
+
         for (posting, (row, positions)) in opened.rows.iter().zip(reference) {
             assert_eq!(posting.row, row);
             assert_eq!(opened.positions(*posting), positions);
         }
+
         for malformed in [
             vec![1, 0, 0],
             vec![0, 1, 0, 1],

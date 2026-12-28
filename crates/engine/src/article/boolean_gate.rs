@@ -16,16 +16,19 @@ use std::{
     path::Path,
 };
 
+// Ordered model schema: keep this in sync with the numeric input vector.
 pub const BOOLEAN_FEATURES: [&str; 9] = [
-    "query_words",
-    "query_idf",
-    "query_max_idf",
-    "coverage_words",
-    "coverage_fraction",
-    "coverage_idf_fraction",
-    "coverage_rarest",
-    "title_hits",
-    "title_idf_fraction",
+    // Query constants.
+    "query_words",   // Distinct query words.
+    "query_idf",     // Sum of their IDFs.
+    "query_max_idf", // Largest query-word IDF.
+    // Document membership: all values are computable from postings.
+    "coverage_words",        // Distinct matched words in either field.
+    "coverage_fraction",     // Matched words / query words.
+    "coverage_idf_fraction", // Matched word IDF / total query IDF.
+    "coverage_rarest",       // 1 if a maximum-IDF query word matches.
+    "title_hits",            // Distinct query words present in title.
+    "title_idf_fraction",    // Title-matched IDF / total query IDF.
 ];
 
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -48,15 +51,21 @@ impl BooleanModel {
                 if dir.join("boolean-gate.json").exists() {
                     return Err(invalid("missing Boolean gate settings"));
                 }
+
                 return Ok(None);
             }
+
             Err(e) => return Err(e),
         };
+
         let settings: Settings = serde_json::from_reader(file.take(16384))?;
+
         if !settings.threshold.is_finite() || !(1..=128).contains(&settings.max_clauses) {
             return Err(invalid("invalid Boolean gate settings"));
         }
+
         let ensemble = Ensemble::open(dir.join("boolean-gate.json"), &BOOLEAN_FEATURES)?;
+
         // Bound compiler work even with a user-selected maximum clause cap.
         // The trained model has 64 depth-three trees; reject arbitrary large
         // rerankers mistakenly installed as a shallow gate.
@@ -65,8 +74,10 @@ impl BooleanModel {
                 "Boolean gate supports at most 128 trees of depth four",
             ));
         }
+
         Ok(Some(Self { ensemble, settings }))
     }
+
     pub(super) fn defaults(&self) -> (f64, usize) {
         (self.settings.threshold, self.settings.max_clauses)
     }
@@ -80,11 +91,13 @@ impl BooleanModel {
     ) -> io::Result<Gate<'a>> {
         let threshold = threshold.unwrap_or(self.settings.threshold);
         let limit = limit.unwrap_or(self.settings.max_clauses);
+
         if !threshold.is_finite() || !(1..=128).contains(&limit) {
             return Err(super::search::bad(
                 "Boolean gate threshold must be finite and clause limit in 1..=128",
             ));
         }
+
         Ok(Gate::new(self, Cover::new(q), threshold, limit, mode))
     }
 }
@@ -104,17 +117,20 @@ pub(super) struct Cover {
     pub(super) max: f64,
     pub(super) order: Vec<usize>,
 }
+
 impl Cover {
     fn new(q: &Query) -> Self {
         let n = q.words.len();
         let mut idf = [0.; MAX_WORDS];
         let mut available = 0;
+
         for (i, w) in q.words.iter().enumerate() {
             idf[i] = w.idf;
             if w.df() != 0 {
                 available |= 1 << i;
             }
         }
+
         let total = idf[..n].iter().sum();
         let max = idf[..n].iter().copied().fold(0., f64::max);
         let mut order: Vec<_> = (0..n).filter(|&i| available & (1 << i) != 0).collect();
@@ -127,6 +143,7 @@ impl Cover {
             order,
         }
     }
+
     pub(super) fn weight_fraction(&self, mask: u32) -> f32 {
         let mut s = 0.;
         for (i, &w) in self.idf[..self.n].iter().enumerate() {
@@ -136,19 +153,23 @@ impl Cover {
         }
         (s / self.total) as f32
     }
+
     pub(super) fn features(&self, any: u32, title: u32) -> [f32; BOOLEAN_FEATURES.len()] {
         let mut idf = 0.;
         let mut max = 0.0_f64;
         let mut title_idf = 0.;
+
         for (i, &w) in self.idf[..self.n].iter().enumerate() {
             if any & (1 << i) != 0 {
                 idf += w;
                 max = max.max(w);
             }
+
             if title & (1 << i) != 0 {
                 title_idf += w;
             }
         }
+
         let hits = any.count_ones() as f64;
         let n = self.n as f64;
         [
@@ -164,6 +185,7 @@ impl Cover {
         ]
         .map(|x| x as f32)
     }
+
     pub(super) fn global_bounds(
         &self,
     ) -> ([f32; BOOLEAN_FEATURES.len()], [f32; BOOLEAN_FEATURES.len()]) {
@@ -171,6 +193,7 @@ impl Cover {
         for &i in &self.order {
             root[i] = ALL;
         }
+
         let (mut lo, hi) = self.bounds(&root);
         if !self.order.is_empty() {
             // Every admitted row is in the lexical union.
@@ -197,6 +220,7 @@ impl Cover {
             title_lo |= u32::from(v == TITLE) << i;
             title_hi |= u32::from(v & TITLE != 0) << i;
         }
+
         // The numerical inputs are monotone in membership. Computation order
         // matches Context::features, including the cast to f32.
         (
@@ -205,6 +229,7 @@ impl Cover {
         )
     }
 }
+
 #[derive(Clone, Copy, Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum Mode {
@@ -226,6 +251,7 @@ pub struct BooleanClause {
     pub no_title: u32,
     pub certified: bool,
 }
+
 impl BooleanClause {
     fn from_domain(d: &[u8; MAX_WORDS], cover: &Cover, certified: bool) -> Self {
         let mut c = Self {
@@ -235,6 +261,7 @@ impl BooleanClause {
             no_title: 0,
             certified,
         };
+
         for &i in &cover.order {
             let bit = 1 << i;
             match d[i] {
@@ -252,6 +279,7 @@ impl BooleanClause {
         }
         c
     }
+
     fn lane(&self, hits: &[u64], titles: &[u64], valid: u64) -> u64 {
         let mut keep = valid;
         for (mut mask, sets, negate) in [
@@ -302,6 +330,7 @@ struct Cube {
     lower: f64,
     upper: f64,
 }
+
 impl Cube {
     fn new(domains: [u8; MAX_WORDS], cover: &Cover, model: &Ensemble) -> Self {
         let (lo, hi) = cover.bounds(&domains);
@@ -312,6 +341,7 @@ impl Cube {
             upper,
         }
     }
+
     fn splits(&self, cover: &Cover) -> impl Iterator<Item = (usize, u8)> + '_ {
         // Probe both field and any-word comparisons. Title branches can
         // express a rare title hit without enumerating all other words.
@@ -340,13 +370,17 @@ fn compile(
     for &i in &cover.order {
         root[i] = ALL;
     }
+
     let first = Cube::new(root, cover, model);
     let mut frontier = vec![];
+
     if first.upper >= threshold {
         frontier.push(first);
     }
+
     let mut nodes: usize = 1;
     let mut splits: usize = 0;
+
     // Bounding frontier means the maximum OR length is independent of
     // query length; bounding work prevents an expensive long-query compiler.
     while splits < limit.saturating_mul(4) && !frontier.is_empty() {
@@ -367,8 +401,10 @@ fn compile(
         else {
             break;
         };
+
         let c = frontier[j].clone();
         let mut best: Option<(Vec<Cube>, f64)> = None;
+
         for (i, state) in c.splits(cover) {
             let mut keep = c.domains;
             keep[i] &= state;
@@ -377,18 +413,22 @@ fn compile(
             let a = Cube::new(keep, cover, model);
             let b = Cube::new(rest, cover, model);
             nodes += 2;
+
             // Do not expand beyond the published clause cap unless one
             // child can be conclusively dropped.
             let mut kids = vec![];
             if a.upper >= threshold {
                 kids.push(a);
             }
+
             if b.upper >= threshold {
                 kids.push(b);
             }
+
             if frontier.len() - 1 + kids.len() > limit {
                 continue;
             }
+
             let score = kids
                 .iter()
                 .map(|x| {
@@ -405,6 +445,7 @@ fn compile(
                 best = Some((kids, score));
             }
         }
+
         let Some((kids, _)) = best else {
             break;
         };
@@ -412,6 +453,7 @@ fn compile(
         frontier.extend(kids);
         splits += 1;
     }
+
     let clauses = frontier
         .iter()
         .map(|c| BooleanClause::from_domain(&c.domains, cover, c.lower >= threshold))
@@ -428,6 +470,7 @@ pub(super) struct Gate<'a> {
     native: Option<NativeFormula>,
     pub(super) inspection: BooleanInspection,
 }
+
 impl<'a> Gate<'a> {
     fn new(
         model: &'a BooleanModel,
@@ -454,6 +497,7 @@ impl<'a> Gate<'a> {
             }
             _ => compile(&model.ensemble, &cover, threshold, limit),
         };
+
         let unresolved = native.as_ref().map_or_else(
             || clauses.iter().filter(|c| !c.certified).count(),
             |f| f.unresolved,
@@ -461,6 +505,7 @@ impl<'a> Gate<'a> {
         if mode == Mode::Strict {
             clauses.retain(|c| c.certified);
         }
+
         let inspection = BooleanInspection {
             mode: match mode {
                 Mode::Upper => "upper",
@@ -487,6 +532,7 @@ impl<'a> Gate<'a> {
             certified_rows: 0,
             exact_refined_rows: 0,
         };
+
         Self {
             model: &model.ensemble,
             cover,
@@ -497,10 +543,12 @@ impl<'a> Gate<'a> {
             inspection,
         }
     }
+
     fn exact_lane(&mut self, hits: &[u64], titles: &[u64], valid: u64) -> u64 {
         self.inspection.exact_refined_rows += u64::from(valid.count_ones());
         let mut rest = valid;
         let mut selected = 0;
+
         while rest != 0 {
             let bit = 1 << rest.trailing_zeros();
             rest &= rest - 1;
@@ -509,29 +557,34 @@ impl<'a> Gate<'a> {
                     .enumerate()
                     .fold(0u32, |x, (i, &v)| x | (u32::from(v & bit != 0) << i))
             };
+
             let key = (mask(hits), mask(titles));
             let admit = if let Some(&v) = self.cache.get(&key) {
                 v
             } else {
                 let f = self.cover.features(key.0, key.1);
                 let yes = self.model.margin(&f) >= self.threshold;
+
                 if self.cache.len() < 65536 {
                     self.cache.insert(key, yes);
                 }
                 yes
             };
+
             if admit {
                 selected |= bit;
             }
         }
         selected
     }
+
     pub(super) fn lane(&mut self, hits: &[u64], titles: &[u64], valid: u64) -> u64 {
         let valid = valid & hits.iter().fold(0, |a, b| a | b);
         self.inspection.union_rows += u64::from(valid.count_ones());
         let selected = if let Some(f) = self.native.as_mut() {
             let (upper, certified) = f.lane(&self.cover, hits, titles, valid);
             self.inspection.certified_rows += u64::from(certified.count_ones());
+
             if self.mode == Mode::NativeHybrid {
                 certified | self.exact_lane(hits, titles, upper & !certified)
             } else {
@@ -542,13 +595,16 @@ impl<'a> Gate<'a> {
         } else {
             let mut selected = 0;
             let mut certified = 0;
+
             // Word cubes are disjoint by construction.
             for clause in &self.inspection.clauses {
                 let m = clause.lane(hits, titles, valid & !selected);
                 selected |= m;
+
                 if clause.certified {
                     certified |= m;
                 }
+
                 if selected == valid {
                     break;
                 }
@@ -584,6 +640,7 @@ mod tests {
                 max_clauses: 16,
             },
         };
+
         // Last query word is absent from the index, but counts in IDF and
         // coverage denominators. Include duplicate IDF maxima and mixed signs.
         let mut idf = [0.; MAX_WORDS];
@@ -595,6 +652,7 @@ mod tests {
             max: 6.,
             order: vec![3, 4, 2, 1, 0],
         };
+
         for threshold in [-1., -0.1, 0.1, 0.5, 1.5, 10.] {
             for limit in [1, 4, 16, 128] {
                 let mut up = Gate::new(&model, cover.clone(), threshold, limit, Mode::Upper);
@@ -611,28 +669,35 @@ mod tests {
                 assert!(up.inspection.clauses.len() <= limit);
                 assert!(strict.inspection.clauses.len() <= limit);
                 let mut code = 0;
+
                 while code < 3usize.pow(5) {
                     let mut hits = [0u64; 6];
                     let mut title = [0u64; 6];
                     let mut valid = 0;
+
                     for row in 0..64 {
                         if code >= 3usize.pow(5) {
                             break;
                         }
+
                         let mut digits = code;
                         code += 1;
                         valid |= 1u64 << row;
+
                         for i in 0..5 {
                             let state = digits % 3;
                             digits /= 3;
+
                             if state != 0 {
                                 hits[i] |= 1u64 << row;
                             }
+
                             if state == 2 {
                                 title[i] |= 1u64 << row;
                             }
                         }
                     }
+
                     let a = up.lane(&hits, &title, valid);
                     let b = strict.lane(&hits, &title, valid);
                     let c = exact.lane(&hits, &title, valid);
@@ -645,12 +710,14 @@ mod tests {
                     );
                     assert_eq!(c & !d, 0, "native upper missed a qualified row");
                     assert_eq!(e & !c, 0, "native strict admitted an unqualified row");
+
                     if native_up.inspection.exact_formula {
                         assert_eq!(d, c);
                         assert_eq!(e, c);
                     }
                     assert_eq!(c & !a, 0, "upper envelope missed a qualified row");
                     assert_eq!(b & !c, 0, "strict envelope admitted a below-threshold row");
+
                     if up.inspection.exact_formula {
                         assert_eq!(a, c);
                         assert_eq!(b, c);

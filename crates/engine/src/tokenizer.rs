@@ -13,6 +13,7 @@ pub fn normalize(text: &str) -> String {
     fn fold(chars: impl Iterator<Item = char>) -> String {
         chars.default_case_fold().nfkc().collect()
     }
+
     // Only skip work the analyzer would leave unchanged. A Maybe still
     // needs full normalization, and folding can introduce combining marks.
     if text.is_ascii() {
@@ -44,6 +45,7 @@ pub fn query_term(text: &str) -> Result<Term, &'static str> {
     if words.next().is_some() {
         return Err("load requires exactly one Unicode word; compose multiple loads with & or |");
     }
+
     Ok(first)
 }
 
@@ -84,6 +86,7 @@ mod tests {
             ]
         );
         assert!(words.len() > 8);
+
         for word in words {
             assert_eq!(query_term(&word).unwrap(), word);
         }
@@ -91,6 +94,7 @@ mod tests {
         assert!(query_term("two words").is_err());
         assert!(query_term("!!!").is_err());
     }
+
     #[test]
     fn keeps_repetitions_stopwords_and_accents() {
         assert_eq!(

@@ -24,16 +24,19 @@ use serde::{Deserialize, Serialize};
 use std::{io, task::Poll};
 
 pub const TRACE_VERSION: u32 = 2;
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PlanSnapshot {
     pub root: usize,
     pub nodes: Vec<NodeSnapshot>,
 }
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct NodeSnapshot {
     pub operation: OperationSnapshot,
     pub estimated_docs: u64,
 }
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "operator", rename_all = "snake_case")]
 pub enum OperationSnapshot {
@@ -60,6 +63,7 @@ pub enum OperationSnapshot {
         count: usize,
     },
 }
+
 impl OperationSnapshot {
     pub(crate) fn from_operation(op: &PlanOperation<'_>) -> Self {
         match op {
@@ -88,6 +92,7 @@ impl OperationSnapshot {
         }
     }
 }
+
 impl PlanSnapshot {
     pub fn from_plan(plan: &Plan<'_>) -> Self {
         Self {
@@ -161,6 +166,7 @@ pub enum Request {
         before: Vec<Option<AdvanceSnapshot>>,
     },
 }
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "result", content = "doc", rename_all = "snake_case")]
 pub enum AdvanceSnapshot {
@@ -168,6 +174,7 @@ pub enum AdvanceSnapshot {
     NotFound(DocId),
     End,
 }
+
 impl From<&AdvanceDoc<DocId>> for AdvanceSnapshot {
     fn from(result: &AdvanceDoc<DocId>) -> Self {
         match result {
@@ -177,12 +184,14 @@ impl From<&AdvanceDoc<DocId>> for AdvanceSnapshot {
         }
     }
 }
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct ErrorSnapshot {
     pub kind: String,
     pub raw_os_error: Option<i32>,
     pub message: String,
 }
+
 impl From<&io::Error> for ErrorSnapshot {
     fn from(error: &io::Error) -> Self {
         Self {
@@ -192,6 +201,7 @@ impl From<&io::Error> for ErrorSnapshot {
         }
     }
 }
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "status", content = "value", rename_all = "snake_case")]
 pub enum Completion<T> {
@@ -199,6 +209,7 @@ pub enum Completion<T> {
     Ready(T),
     Error(ErrorSnapshot),
 }
+
 impl<T> Completion<T> {
     pub(crate) fn from_poll<U>(poll: &Poll<io::Result<U>>, convert: impl FnOnce(&U) -> T) -> Self {
         match poll {
@@ -208,6 +219,7 @@ impl<T> Completion<T> {
         }
     }
 }
+
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "operation", rename_all = "snake_case")]
 pub enum Outcome {
@@ -298,6 +310,7 @@ pub(crate) struct Omitted {
     buffer_len: usize,
     payload_omitted: bool,
 }
+
 #[derive(Debug, Serialize)]
 pub(crate) struct BatchInput<'a> {
     operation: &'static str,
@@ -306,6 +319,7 @@ pub(crate) struct BatchInput<'a> {
     #[serde(flatten)]
     omitted: Option<Omitted>,
 }
+
 impl<'a> BatchInput<'a> {
     pub fn new(out: &'a [Option<DocId>], full: bool) -> Self {
         Self {
@@ -318,6 +332,7 @@ impl<'a> BatchInput<'a> {
         }
     }
 }
+
 #[derive(Debug, Serialize)]
 pub(crate) struct BatchOutput<'a> {
     operation: &'static str,
@@ -327,6 +342,7 @@ pub(crate) struct BatchOutput<'a> {
     #[serde(flatten)]
     omitted: Option<Omitted>,
 }
+
 impl<'a> BatchOutput<'a> {
     pub fn new(result: &Poll<io::Result<usize>>, out: &'a [Option<DocId>], full: bool) -> Self {
         Self {
@@ -340,7 +356,9 @@ impl<'a> BatchOutput<'a> {
         }
     }
 }
+
 pub(crate) struct AdvanceBuffer<'a>(&'a [Option<AdvanceDoc<DocId>>]);
+
 impl std::fmt::Debug for AdvanceBuffer<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_list()
@@ -348,11 +366,13 @@ impl std::fmt::Debug for AdvanceBuffer<'_> {
             .finish()
     }
 }
+
 impl Serialize for AdvanceBuffer<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.collect_seq(self.0.iter().map(|v| v.as_ref().map(AdvanceSnapshot::from)))
     }
 }
+
 #[derive(Debug, Serialize)]
 pub(crate) struct AdvanceInput<'a> {
     operation: &'static str,
@@ -362,6 +382,7 @@ pub(crate) struct AdvanceInput<'a> {
     #[serde(flatten)]
     omitted: Option<Omitted>,
 }
+
 impl<'a> AdvanceInput<'a> {
     pub fn new(targets: &'a [DocId], out: &'a [Option<AdvanceDoc<DocId>>], full: bool) -> Self {
         Self {
@@ -375,6 +396,7 @@ impl<'a> AdvanceInput<'a> {
         }
     }
 }
+
 #[derive(Debug, Serialize)]
 pub(crate) struct AdvanceOutput<'a> {
     operation: &'static str,
@@ -384,6 +406,7 @@ pub(crate) struct AdvanceOutput<'a> {
     #[serde(flatten)]
     omitted: Option<Omitted>,
 }
+
 impl<'a> AdvanceOutput<'a> {
     pub fn new(
         result: &Poll<io::Result<usize>>,
@@ -401,6 +424,7 @@ impl<'a> AdvanceOutput<'a> {
         }
     }
 }
+
 #[derive(Debug, Serialize)]
 pub(crate) struct CursorPollEvent<R> {
     pub event: &'static str,
@@ -408,6 +432,7 @@ pub(crate) struct CursorPollEvent<R> {
     pub poll: u64,
     pub request: R,
 }
+
 #[derive(Debug, Serialize)]
 pub(crate) struct CursorReturnedEvent<O> {
     pub event: &'static str,
@@ -415,12 +440,14 @@ pub(crate) struct CursorReturnedEvent<O> {
     pub poll: u64,
     pub outcome: O,
 }
+
 #[derive(Debug, Serialize)]
 struct RequestStartedEvent<R> {
     event: &'static str,
     request: u64,
     input: R,
 }
+
 #[derive(Debug, Serialize)]
 pub(crate) struct RequestReturnedEvent<O> {
     pub event: &'static str,
@@ -437,6 +464,7 @@ pub(crate) struct RequestGuard<T: Tracer> {
     pub poll: u64,
     finished: bool,
 }
+
 impl<T: Tracer> RequestGuard<T> {
     pub fn new<R: std::fmt::Debug + Serialize>(
         trace: &T,
@@ -456,6 +484,7 @@ impl<T: Tracer> RequestGuard<T> {
             finished: false,
         }
     }
+
     pub fn begin_poll(&mut self) {
         self.poll += 1;
         self.trace.record(|| ExecutionEvent::RequestPoll {
@@ -463,12 +492,14 @@ impl<T: Tracer> RequestGuard<T> {
             poll: self.poll,
         });
     }
+
     pub fn finish(&mut self) {
         self.finished = true;
         self.trace
             .record(|| ExecutionEvent::RequestFinished { request: self.id });
     }
 }
+
 impl<T: Tracer> Drop for RequestGuard<T> {
     fn drop(&mut self) {
         if !self.finished {
@@ -485,6 +516,7 @@ const fn d(value: u64) -> crate::core::DocId {
     assert!(value <= u32::MAX as u64);
     crate::core::DocId::new(value as u32).unwrap()
 }
+
 #[cfg(test)]
 mod batch_wire_tests {
     use super::*;

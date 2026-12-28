@@ -154,6 +154,7 @@ pub trait CursorExt: Cursor {
     {
         poll_fn(|cx| Pin::new(&mut *self).poll_advance_batch(cx, targets, out))
     }
+
     fn next(&mut self) -> impl Future<Output = io::Result<Option<Self::D>>>
     where
         Self: Unpin,
@@ -198,6 +199,7 @@ where
     fn poll_peek(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>> {
         self.get_mut().as_mut().poll_peek(cx)
     }
+
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>> {
         self.get_mut().as_mut().poll_next(cx)
     }
@@ -234,6 +236,7 @@ impl<I: Cursor + Unpin + ?Sized> Cursor for Box<I> {
     fn poll_peek(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>> {
         Pin::new(&mut **self.get_mut()).poll_peek(cx)
     }
+
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>> {
         Pin::new(&mut **self.get_mut()).poll_next(cx)
     }
@@ -290,6 +293,7 @@ impl<I: PostingBlockIter> Cursor for BlockCursor<I> {
     fn poll_peek(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>> {
         Poll::Ready(Ok(self.get_mut().0.peek()))
     }
+
     fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<Option<Self::D>>> {
         Poll::Ready(Ok(self.get_mut().0.next()))
     }
@@ -308,6 +312,7 @@ const fn d(value: u64) -> crate::core::DocId {
     assert!(value <= u32::MAX as u64);
     crate::core::DocId::new(value as u32).unwrap()
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -332,6 +337,7 @@ mod tests {
         id: DocId,
         label: &'static str,
     }
+
     impl DocStep for Step {
         fn doc(&self) -> DocId {
             self.id
@@ -351,6 +357,7 @@ mod tests {
                 })
             })
         }
+
         fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<Step>>> {
             Pin::new(&mut self.get_mut().0).poll_next(cx).map(|doc| {
                 doc.map(|doc| {
@@ -386,6 +393,7 @@ mod tests {
     fn runtime_selected_children_compose_directly_and_preserve_metadata() {
         let docs = vec![d(1), d(3), d(5)];
         let slice = docs.as_slice();
+
         // Both a resident block and a source-backed cursor have the same erased interface.
         for source_backed in [false, true] {
             let child: Pin<Box<dyn Cursor<D = DocId> + '_>> = if source_backed {
@@ -394,6 +402,7 @@ mod tests {
             } else {
                 Box::pin(BlockCursor::new(PostingBlockHandle::into_iter(slice)))
             };
+
             let mut parent: Box<dyn Cursor<D = Step> + Unpin + '_> = Box::new(WithMetadata(child));
             let step = ready(parent.next()).unwrap();
             assert_eq!((step.doc(), step.label), (d(1), "matched"));
@@ -425,6 +434,7 @@ mod tests {
             let mut inner = self.as_ref().get_ref().inner.borrow_mut();
             Pin::new(&mut *inner).poll_peek(cx)
         }
+
         fn poll_next(
             self: Pin<&mut Self>,
             cx: &mut Context<'_>,
@@ -432,6 +442,7 @@ mod tests {
             let mut inner = self.as_ref().get_ref().inner.borrow_mut();
             Pin::new(&mut *inner).poll_next(cx)
         }
+
         fn poll_advance(
             self: Pin<&mut Self>,
             cx: &mut Context<'_>,
@@ -451,6 +462,7 @@ mod tests {
             ]))),
             _pinned: std::marker::PhantomPinned,
         };
+
         let mut pinned = std::pin::pin!(cursor);
         let mut erased: Pin<&mut dyn Cursor<D = DocId>> = pinned.as_mut();
         assert!(

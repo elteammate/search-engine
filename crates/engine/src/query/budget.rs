@@ -25,6 +25,7 @@ pub struct ExecutionOptions {
     pub work_per_poll: u64,
     pub cancellation: Arc<AtomicBool>,
 }
+
 impl Default for ExecutionOptions {
     fn default() -> Self {
         Self {
@@ -35,8 +36,10 @@ impl Default for ExecutionOptions {
         }
     }
 }
+
 #[derive(Clone)]
 pub(crate) struct Budget(Rc<State>);
+
 struct State {
     options: ExecutionOptions,
     started: Instant,
@@ -44,6 +47,7 @@ struct State {
     quantum: Cell<u64>,
     failed: Cell<Option<io::ErrorKind>>,
 }
+
 impl Budget {
     pub fn new(options: ExecutionOptions) -> Self {
         Self(Rc::new(State {
@@ -54,9 +58,11 @@ impl Budget {
             failed: Cell::new(None),
         }))
     }
+
     pub fn begin_poll(&self) {
         self.0.quantum.set(self.0.options.work_per_poll.max(1));
     }
+
     fn check(&self, cx: &mut Context<'_>, cost: usize, cooperative: bool) -> Poll<io::Result<()>> {
         let state = &self.0;
         let failure = state.failed.get().or_else(|| {
@@ -77,11 +83,14 @@ impl Budget {
                 "query execution cancelled or exceeded its time/work budget",
             )));
         }
+
         if cooperative && state.quantum.get() == 0 {
             cx.waker().wake_by_ref();
             return Poll::Pending;
         }
+
         let cost = (cost as u64).max(1);
+
         // Charge only when admitting an operation. A request larger than the
         // per-poll quantum is admitted once, avoiding permanent starvation.
         if cost > state.remaining.get() {
@@ -97,12 +106,14 @@ impl Budget {
         Poll::Ready(Ok(()))
     }
 }
+
 pub(crate) struct BudgetCursor<C> {
     pub cursor: C,
     pub budget: Budget,
     pub cooperative: bool,
     pub ended: bool,
 }
+
 impl<C: Cursor<D = DocId> + Unpin> Cursor for BudgetCursor<C> {
     type D = DocId;
     fn poll_peek(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<DocId>>> {
@@ -115,6 +126,7 @@ impl<C: Cursor<D = DocId> + Unpin> Cursor for BudgetCursor<C> {
         this.ended |= matches!(result, Poll::Ready(Ok(None)));
         result
     }
+
     fn poll_next(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<Option<DocId>>> {
         let this = self.get_mut();
         if this.ended {
@@ -125,6 +137,7 @@ impl<C: Cursor<D = DocId> + Unpin> Cursor for BudgetCursor<C> {
         this.ended |= matches!(result, Poll::Ready(Ok(None)));
         result
     }
+
     fn poll_next_n(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -133,6 +146,7 @@ impl<C: Cursor<D = DocId> + Unpin> Cursor for BudgetCursor<C> {
         if out.is_empty() {
             return Poll::Ready(Ok(0));
         }
+
         let this = self.get_mut();
         if this.ended {
             return Poll::Ready(Ok(0));
@@ -142,6 +156,7 @@ impl<C: Cursor<D = DocId> + Unpin> Cursor for BudgetCursor<C> {
         this.ended |= matches!(result, Poll::Ready(Ok(0)));
         result
     }
+
     fn poll_advance(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -156,6 +171,7 @@ impl<C: Cursor<D = DocId> + Unpin> Cursor for BudgetCursor<C> {
         this.ended |= matches!(result, Poll::Ready(Ok(AdvanceDoc::End)));
         result
     }
+
     fn poll_advance_batch(
         self: Pin<&mut Self>,
         cx: &mut Context<'_>,
@@ -165,12 +181,14 @@ impl<C: Cursor<D = DocId> + Unpin> Cursor for BudgetCursor<C> {
         if targets.is_empty() || out.is_empty() {
             return Poll::Ready(Ok(0));
         }
+
         let this = self.get_mut();
         if this.ended {
             let n = targets.len().min(out.len());
             for slot in &mut out[..n] {
                 *slot = Some(AdvanceDoc::End);
             }
+
             return Poll::Ready(Ok(n));
         }
         std::task::ready!(
@@ -178,6 +196,7 @@ impl<C: Cursor<D = DocId> + Unpin> Cursor for BudgetCursor<C> {
                 .check(cx, targets.len().min(out.len()), this.cooperative)
         )?;
         let result = Pin::new(&mut this.cursor).poll_advance_batch(cx, targets, out);
+
         if let Poll::Ready(Ok(n)) = result {
             this.ended |= out[..n].iter().any(|v| matches!(v, Some(AdvanceDoc::End)));
         }

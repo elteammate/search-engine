@@ -20,10 +20,12 @@ pub struct Catalog<'index> {
     pub(super) complements: Option<std::sync::Arc<super::complement::ComplementCache>>,
     pub(super) fields: HashMap<DocumentField, &'index InvertedIndex<'index>>,
 }
+
 impl<'index> Catalog<'index> {
     pub fn new() -> Self {
         Self::default()
     }
+
     pub fn insert(
         &mut self,
         field: impl Into<DocumentField>,
@@ -34,6 +36,7 @@ impl<'index> Catalog<'index> {
         }
         self.fields.insert(field.into(), index);
     }
+
     fn lookup(
         &self,
         field: &DocumentField,
@@ -54,6 +57,7 @@ pub enum PlanError {
     NestedLimit,
     TooManyCursors,
 }
+
 impl fmt::Display for PlanError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -73,6 +77,7 @@ impl fmt::Display for PlanError {
         }
     }
 }
+
 impl std::error::Error for PlanError {}
 
 /// Child indexes refer to earlier entries in `Plan::nodes()`.
@@ -101,6 +106,7 @@ pub enum PlanOperation<'index> {
         count: usize,
     },
 }
+
 pub struct PlanNode<'index> {
     pub operation: PlanOperation<'index>,
     pub estimated_docs: u64,
@@ -113,25 +119,31 @@ pub struct Plan<'index> {
     pub(super) nodes: Vec<PlanNode<'index>>,
     pub(super) root: usize,
 }
+
 impl<'index> Plan<'index> {
     pub fn nodes(&self) -> &[PlanNode<'index>] {
         &self.nodes
     }
+
     pub fn root(&self) -> usize {
         self.root
     }
+
     pub fn estimated_docs(&self) -> u64 {
         self.nodes[self.root].estimated_docs
     }
+
     /// Show only nodes reachable after simplification, without opening cursors.
     pub fn explain(&self) -> String {
         use std::fmt::Write;
         let mut seen = vec![false; self.nodes.len()];
         let mut pending = vec![self.root];
+
         while let Some(id) = pending.pop() {
             if std::mem::replace(&mut seen[id], true) {
                 continue;
             }
+
             match self.nodes[id].operation {
                 PlanOperation::And { lhs, rhs, .. }
                 | PlanOperation::Or { lhs, rhs }
@@ -140,6 +152,7 @@ impl<'index> Plan<'index> {
                 _ => {}
             }
         }
+
         let mut text = format!("root #{}\n", self.root);
         for (id, node) in self.nodes.iter().enumerate().filter(|(id, _)| seen[*id]) {
             write!(text, "#{id} ").unwrap();
@@ -201,7 +214,9 @@ pub fn plan_traced<'index, T: Tracer>(
             nodes: Vec::new(),
             memo: vec![None; normalized.nodes.len()],
         };
+
         let mut root = planner.compile(normalized.root)?;
+
         if let Some(cache) = &catalog.complements
             && planner.nodes[root].estimated_docs != 0
         {
@@ -219,10 +234,12 @@ pub fn plan_traced<'index, T: Tracer>(
                 _ => planner.and(root, live),
             };
         }
+
         let nodes = planner.nodes;
         if nodes[root].expanded_nodes > MAX_EXECUTION_CURSORS {
             return Err(PlanError::TooManyCursors);
         }
+
         Ok(Plan { nodes, root })
     })();
     match &result {
@@ -239,10 +256,12 @@ pub fn plan_traced<'index, T: Tracer>(
 fn validate(query: &QueryDag, catalog: &Catalog<'_>) -> Result<(), PlanError> {
     let mut pending = vec![query.root];
     let mut seen = vec![false; query.nodes.len()];
+
     while let Some(id) = pending.pop() {
         if std::mem::replace(&mut seen[id.index()], true) {
             continue;
         }
+
         match &query.nodes[id.index()] {
             Node::Load {
                 field,
@@ -266,6 +285,7 @@ fn validate(query: &QueryDag, catalog: &Catalog<'_>) -> Result<(), PlanError> {
             Node::Empty => {}
         }
     }
+
     Ok(())
 }
 
@@ -288,6 +308,7 @@ impl<'index, T: Tracer> Planner<'_, 'index, T> {
                 .expanded_nodes
                 .saturating_add(nodes[b].expanded_nodes)
         };
+
         let (estimated_docs, descendants) = match operation {
             Empty => (0, 0),
             Load { source, .. } => (source.num_docs(), 0),
@@ -307,6 +328,7 @@ impl<'index, T: Tracer> Planner<'_, 'index, T> {
                 nodes[input].expanded_nodes,
             ),
         };
+
         let id = nodes.len();
         self.nodes.push(PlanNode {
             operation,
@@ -329,6 +351,7 @@ impl<'index, T: Tracer> Planner<'_, 'index, T> {
         if sorted.len() == 1 {
             return sorted[0];
         }
+
         let (left, right) = sorted.split_at(sorted.len() / 2);
         let lhs = self.join(left);
         let rhs = self.join(right);
@@ -352,6 +375,7 @@ impl<'index, T: Tracer> Planner<'_, 'index, T> {
                 .record(|| PlannerEvent::Reused { logical, physical });
             return Ok(physical);
         }
+
         let query = self.query;
         let node = &query.nodes[logical];
         let result = match node {
@@ -381,6 +405,7 @@ impl<'index, T: Tracer> Planner<'_, 'index, T> {
             {
                 let mut pending = vec![*lhs, *rhs];
                 let mut operands = Vec::new();
+
                 while let Some(child) = pending.pop() {
                     if let Node::And { lhs, rhs } = query.nodes[child.index()] {
                         pending.extend([lhs, rhs]);
@@ -390,10 +415,12 @@ impl<'index, T: Tracer> Planner<'_, 'index, T> {
                 }
                 operands.sort_unstable_by_key(|&child| (self.nodes[child].estimated_docs, child));
                 operands.dedup();
+
                 if operands.len() == 1 {
                     self.memo[logical] = Some(operands[0]);
                     return Ok(operands[0]);
                 }
+
                 if self.nodes[operands[0]].estimated_docs == 0 {
                     self.push(PlanOperation::Empty)
                 } else {
@@ -403,11 +430,14 @@ impl<'index, T: Tracer> Planner<'_, 'index, T> {
             Node::And { lhs, rhs } | Node::Or { lhs, rhs } => {
                 let lhs = self.compile(*lhs)?;
                 let rhs = self.compile(*rhs)?;
+
                 if lhs == rhs {
                     return Ok(self.simplify(id, lhs, "identical operands"));
                 }
+
                 let left_empty = self.nodes[lhs].estimated_docs == 0;
                 let right_empty = self.nodes[rhs].estimated_docs == 0;
+
                 if matches!(node, Node::Or { .. }) {
                     if left_empty || right_empty {
                         let other = if left_empty { rhs } else { lhs };
@@ -424,6 +454,7 @@ impl<'index, T: Tracer> Planner<'_, 'index, T> {
                 let negative = &query.nodes[rhs.index()];
                 let lhs = self.compile(*lhs)?;
                 let rhs = self.compile(*rhs)?;
+
                 if let Node::Load { field, term, .. } = negative
                     && let Some(cache) = &self.catalog.complements
                     && let Some(inverse) = cache.entries.get(&(field.clone(), term.clone()))
@@ -434,8 +465,10 @@ impl<'index, T: Tracer> Planner<'_, 'index, T> {
                         source: inverse,
                     });
                     let physical = self.and(lhs, inverse);
+
                     return Ok(self.simplify(id, physical, "prepared snapshot complement"));
                 }
+
                 if self.nodes[lhs].estimated_docs == 0 {
                     self.push(PlanOperation::Empty)
                 } else if self.nodes[rhs].estimated_docs == 0 {
@@ -456,6 +489,7 @@ impl<'index, T: Tracer> Planner<'_, 'index, T> {
                 }
             }
         };
+
         let planned = &self.nodes[result];
         self.trace.record(|| PlannerEvent::Planned {
             logical,
@@ -474,6 +508,7 @@ impl<'index, T: Tracer> Planner<'_, 'index, T> {
                 Node::Limit { .. } => "empty limited input",
                 _ => "empty result",
             };
+
             return Ok(self.simplify(id, result, reason));
         }
         self.memo[logical] = Some(result);

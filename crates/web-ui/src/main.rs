@@ -75,9 +75,11 @@ struct AppState {
     queries: playground::QueryService,
     sessions: Arc<Mutex<playground::sessions::Sessions>>,
 }
+
 async fn info(State(state): State<AppState>) -> Json<playground::Info> {
     Json(state.queries.info)
 }
+
 async fn run_query(
     State(state): State<AppState>,
     Json(request): Json<playground::RunRequest>,
@@ -112,9 +114,11 @@ async fn run_query(
 }
 
 type ApiError = (StatusCode, Json<serde_json::Value>);
+
 fn api_error(status: StatusCode, message: &str) -> ApiError {
     (status, Json(serde_json::json!({"error":message})))
 }
+
 fn session(state: &AppState, id: &str) -> Result<Arc<playground::sessions::Session>, ApiError> {
     state.sessions.lock().unwrap().get(id).ok_or_else(|| {
         api_error(
@@ -123,6 +127,7 @@ fn session(state: &AppState, id: &str) -> Result<Arc<playground::sessions::Sessi
         )
     })
 }
+
 async fn run_page(
     State(state): State<AppState>,
     Path((id, view)): Path<(String, String)>,
@@ -143,6 +148,7 @@ async fn run_page(
     .await
     .map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, "Page processing failed"))?
 }
+
 async fn document_raw(
     State(state): State<AppState>,
     Path(id): Path<u32>,
@@ -183,6 +189,7 @@ async fn run_record(
         .map(|r| Json(serde_json::json!(r)))
         .ok_or_else(|| api_error(StatusCode::NOT_FOUND, "Record not present in this trace"))
 }
+
 async fn run_export(
     State(state): State<AppState>,
     Path(id): Path<String>,
@@ -264,6 +271,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             {
                 return Err("ranked search requires a loopback address (explicit opt-in: SEARCH_ALLOW_NON_LOOPBACK=1)".into());
             }
+
             let demo = match *mode {
                 "--articles" => articles::router(dir, options)?,
                 _ if options.is_empty() => ranked::router(dir)?,

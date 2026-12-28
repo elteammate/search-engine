@@ -15,12 +15,14 @@ enum Expr {
     AndNot(usize, usize),
     Limit(usize, usize),
 }
+
 #[derive(Default)]
 struct Arena {
     nodes: Vec<Expr>,
     interned: HashMap<Expr, usize>,
     order: RefCell<HashMap<(usize, usize), Ordering>>,
 }
+
 impl Arena {
     // Exact structural ordering, independent of source encounter order. Memoize
     // comparisons so repeated DAG branches cannot cause exponential comparison.
@@ -28,9 +30,11 @@ impl Arena {
         if lhs == rhs {
             return Ordering::Equal;
         }
+
         if let Some(&order) = self.order.borrow().get(&(lhs, rhs)) {
             return order;
         }
+
         fn rank(expr: &Expr) -> u8 {
             match expr {
                 Expr::Empty => 0,
@@ -41,6 +45,7 @@ impl Arena {
                 Expr::Limit(..) => 5,
             }
         }
+
         let a = &self.nodes[lhs];
         let b = &self.nodes[rhs];
         let result = rank(a).cmp(&rank(b)).then_with(|| match (a, b) {
@@ -72,15 +77,18 @@ impl Arena {
         self.order.borrow_mut().insert((rhs, lhs), result.reverse());
         result
     }
+
     fn intern(&mut self, expr: Expr) -> usize {
         if let Some(&id) = self.interned.get(&expr) {
             return id;
         }
+
         let id = self.nodes.len();
         self.interned.insert(expr.clone(), id);
         self.nodes.push(expr);
         id
     }
+
     fn factors(&self, id: usize, and: bool) -> Vec<usize> {
         match &self.nodes[id] {
             Expr::And(xs) if and => xs.clone(),
@@ -88,9 +96,11 @@ impl Arena {
             _ => vec![id],
         }
     }
+
     fn combine(&mut self, and: bool, inputs: Vec<usize>) -> usize {
         let mut operands = Vec::new();
         let mut excluded = Vec::new();
+
         for id in inputs {
             for item in self.factors(id, and) {
                 match &self.nodes[item] {
@@ -106,10 +116,12 @@ impl Arena {
         }
         operands.sort_unstable_by(|a, b| self.compare(*a, *b));
         operands.dedup();
+
         // X & (X | Y) = X; X | (X & Y) = X. General subset absorption:
         // (X & Y) | (X & Y & Z) = (X & Y), and its dual.
         let factors: Vec<_> = operands.iter().map(|&id| self.factors(id, !and)).collect();
         let mut absorbed = HashSet::new();
+
         for i in 0..operands.len() {
             for j in 0..operands.len() {
                 if i != j
@@ -134,6 +146,7 @@ impl Arena {
                 Expr::Or(operands)
             }),
         };
+
         if excluded.is_empty() {
             positive
         } else {
@@ -141,20 +154,25 @@ impl Arena {
             self.difference(positive, negative)
         }
     }
+
     fn difference(&mut self, lhs: usize, rhs: usize) -> usize {
         if matches!(self.nodes[lhs], Expr::Empty) || lhs == rhs {
             return self.intern(Expr::Empty);
         }
+
         if matches!(self.nodes[rhs], Expr::Empty) {
             return lhs;
         }
+
         // (A \\ B) \\ C = A \\ (B | C).
         if let Expr::AndNot(a, b) = self.nodes[lhs] {
             let negative = self.combine(false, vec![b, rhs]);
             return self.difference(a, negative);
         }
+
         let required = self.factors(lhs, true);
         let alternatives = self.factors(rhs, false);
+
         // Every document in lhs matches a negative conjunctive clause.
         if alternatives.iter().any(|&clause| {
             self.factors(clause, true).iter().all(|x| {
@@ -167,10 +185,12 @@ impl Arena {
         }
         self.intern(Expr::AndNot(lhs, rhs))
     }
+
     fn visit(&mut self, id: NodeId, query: &QueryDag, memo: &mut [Option<usize>]) -> usize {
         if let Some(found) = memo[id.index()] {
             return found;
         }
+
         let result = match &query.nodes[id.index()] {
             Node::Empty => self.intern(Expr::Empty),
             load @ Node::Load { .. } => self.intern(Expr::Load(load.clone())),
@@ -199,6 +219,7 @@ impl Arena {
         memo[id.index()] = Some(result);
         result
     }
+
     fn lower(
         &self,
         id: usize,
@@ -209,15 +230,18 @@ impl Arena {
         if let Some(found) = memo[id] {
             return found;
         }
+
         fn push(node: Node, out: &mut Vec<Node>, interned: &mut HashMap<Node, NodeId>) -> NodeId {
             if let Some(&id) = interned.get(&node) {
                 return id;
             }
+
             let id = NodeId(out.len());
             interned.insert(node.clone(), id);
             out.push(node);
             id
         }
+
         fn balanced(
             ids: &[NodeId],
             and: bool,
@@ -227,6 +251,7 @@ impl Arena {
             if ids.len() == 1 {
                 return ids[0];
             }
+
             let mid = ids.len() / 2;
             let lhs = balanced(&ids[..mid], and, out, interned);
             let rhs = balanced(&ids[mid..], and, out, interned);
@@ -240,6 +265,7 @@ impl Arena {
                 interned,
             )
         }
+
         let node = match &self.nodes[id] {
             Expr::Empty => Node::Empty,
             Expr::Load(node) => node.clone(),
@@ -250,6 +276,7 @@ impl Arena {
                     .collect();
                 let result = balanced(&ids, matches!(self.nodes[id], Expr::And(_)), out, interned);
                 memo[id] = Some(result);
+
                 return result;
             }
             Expr::AndNot(a, b) => Node::AndNot {
@@ -261,11 +288,13 @@ impl Arena {
                 count: *count,
             },
         };
+
         let result = push(node, out, interned);
         memo[id] = Some(result);
         result
     }
 }
+
 pub(super) fn normalize(query: &QueryDag) -> QueryDag {
     let mut arena = Arena::default();
     let root = arena.visit(query.root, query, &mut vec![None; query.nodes.len()]);
@@ -306,6 +335,7 @@ mod tests {
             );
         }
     }
+
     #[test]
     fn bounded_rewrites_preserve_document_set_semantics() {
         use crate::query::{PostingProperties, QueryDraft};
@@ -328,9 +358,11 @@ mod tests {
             }
             values[query.root.index()]
         }
+
         for seed in 1..129u64 {
             let draft = QueryDraft::new();
             let mut queries = vec![draft.empty().unwrap()];
+
             for name in ["a", "b", "c"] {
                 queries.push(
                     draft
@@ -338,6 +370,7 @@ mod tests {
                         .unwrap(),
                 );
             }
+
             let mut random = seed;
             for _ in 0..32 {
                 random = random.wrapping_mul(6364136223846793005).wrapping_add(1);

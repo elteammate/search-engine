@@ -52,6 +52,7 @@ const fn d(value: u64) -> crate::core::DocId {
     assert!(value <= u32::MAX as u64);
     crate::core::DocId::new(value as u32).unwrap()
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -81,9 +82,11 @@ mod tests {
                 position: 0,
             }
         }
+
         fn num_docs(&self) -> u64 {
             self.0.iter().map(|b| b.len() as u64).sum()
         }
+
         fn num_blocks(&self) -> u64 {
             self.0.len() as u64
         }
@@ -94,6 +97,7 @@ mod tests {
         fn block_position(&self) -> u64 {
             self.position as u64
         }
+
         async fn next_block(&mut self) -> io::Result<Option<Self::Block>> {
             let Some(block) = self.source.0.get(self.position).cloned() else {
                 return Ok(None);
@@ -101,6 +105,7 @@ mod tests {
             self.position += 1;
             Ok(Some(block))
         }
+
         async fn advance(&mut self, _: DocId) -> io::Result<Option<Self::Block>> {
             self.next_block().await
         }
